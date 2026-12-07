@@ -116,7 +116,6 @@ def _make_ctx(document: Document, cursor_li: int, base: int,
         set_cursor_li=lambda li: calls.append(("set_cursor_li", li)),
         set_cursor_line=lambda li: calls.append(("set_cursor_line", li)),
         set_nav_seq=lambda n: calls.append(("set_nav_seq", n)),
-        set_clear_value_seq=lambda n: None,
         clear_secondary_cursors=lambda: calls.append("clear_secondary_cursors"),
         broadcast_submit=lambda v: None,
     )

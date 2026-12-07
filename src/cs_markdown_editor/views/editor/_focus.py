@@ -1,15 +1,12 @@
 """聚焦工厂（从 views/editor.py 闭包抽取）。
 
-闭包组：_focus_cursor_field / _clear_cursor_value / _focus_math_field
+闭包组：_focus_cursor_field / _focus_math_field
 
 跨组依赖（通过 ctx 装配槽，调用时读取）：
 - cursor_li / cursor_field_ref（cursor 组共享 state/ref）
 - math_focus_li / math_field_ref（math 组共享 state/ref）
 - ensure_visible / line_heights_ref（scroll 组）：ListView 懒构建下视口外行
   未挂载，需滚动使其可见后重试聚焦
-
-注：clear_value_seq 作为 use_effect 依赖数组项留在 __init__.py，
-闭包体内仅引用 cursor_field_ref，不直接读取 clear_value_seq。
 
 ListView 懒构建下的聚焦策略：
 - build_controls_on_demand=True 时视口外的行未挂载到 Flutter 侧，cursor
@@ -37,7 +34,7 @@ def build_focus(ctx: FocusEnv):
     """构造聚焦闭包组。
 
     返回 dict[str, Callable]：
-    focus_cursor_field / clear_cursor_value / focus_math_field
+    focus_cursor_field / focus_math_field
     """
 
     async def _focus_cursor_field():
@@ -81,16 +78,6 @@ def build_focus(ctx: FocusEnv):
         cache = ctx.line_heights_ref.current
         return cache.get(li, 0.0) > 0
 
-    async def _clear_cursor_value():
-        """已废弃（no-op）：保留仅为兼容 ctx.clear_cursor_value 装配槽接口。
-
-        cursor TextField value 清空已改由 _end_input_session 递增 nav_seq 重建控件
-        实现（key 含 nav_seq → 新控件 value="" 天然清空）。原 ref.value="";
-        ref.update() 命令式清空在 Flet 0.86 声明式模型下控件冻结会抛
-        Frozen controls cannot be updated，故移除实现体。
-        """
-        pass
-
     async def _focus_math_field():
         if ctx.math_focus_li is not None and ctx.math_field_ref.current is not None:
             with contextlib.suppress(Exception):
@@ -98,6 +85,5 @@ def build_focus(ctx: FocusEnv):
 
     return {
         "focus_cursor_field": _focus_cursor_field,
-        "clear_cursor_value": _clear_cursor_value,
         "focus_math_field": _focus_math_field,
     }

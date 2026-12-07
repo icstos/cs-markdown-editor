@@ -53,7 +53,7 @@ def _compute_counts(document: Document) -> tuple[int, int, int, int]:
 
     供状态栏初值渲染与防抖异步任务复用。
 
-    `para_count` 的单位随文档类型变（见 `is_plain_document` 的调用说明）：
+    `para_count` 的单位随文档类型变：
     - Markdown：非空段落数 → 状态栏写「N 段」
     - 纯文本（整篇一个 CODE 行）：非空逻辑行数 → 状态栏写「N 行」。
       源码里数"段"没有意义，而按 `document.lines` 数出来恒为 0（整篇就一行），

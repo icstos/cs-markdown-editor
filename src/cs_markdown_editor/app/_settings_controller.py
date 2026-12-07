@@ -2,7 +2,7 @@
 
 闭包组：apply_theme / mount_picker / toggle_theme / open_settings /
 close_settings / select_settings_tab / update_setting / on_capture /
-on_cancel_capture / schedule_autosave / reset_settings / reset_shortcuts /
+on_cancel_capture / reset_settings / reset_shortcuts /
 export_shortcuts / import_shortcuts / toggle_sidebar / toggle_word_wrap /
 change_sidebar_panel / change_sidebar_width / open_recovery_panel /
 pick_backup_dir
@@ -10,8 +10,6 @@ pick_backup_dir
 跨组依赖（通过 ctx 装配槽，调用时读取）：
 - focus_router 组：apply_content_layout（update_setting 后刷新布局）
 - file_dialogs 组：show_snack（导入/导出提示）
-- file_io_ops 组：save_doc（schedule_autosave 注入）
-- tab_management 组：cur_tab_fn（schedule_autosave 注入）
 - backup_controller 组：scan_recent_backups（恢复面板入口）
 
 设计要点：
@@ -23,15 +21,11 @@ pick_backup_dir
   与 update_setting 前向引用），本控制器通过 ctx.shortcut_mgr 访问。
 - update_setting 持久化后调用 apply_content_layout 刷新布局；快捷键变更时
   定位首个冲突项并聚焦。
-- schedule_autosave 已改为间隔触发模型（_backup_controller 启动定时器），
-  此处保留入口供 _focus_router.on_dirty_change 调用，实现为空操作。
-
 依赖项：
 - json / flet
 - config.settings（DEFAULT_SETTINGS / save_settings）
 - services.file_io（read_text / write_text）
 - styles（get_colors）
-- app.autosave（AutosaveContext / schedule_autosave）
 """
 
 import json
@@ -39,7 +33,6 @@ import json
 import ui
 
 from cs_markdown_editor.app._contracts import SettingsEnv
-from cs_markdown_editor.app.autosave import AutosaveContext, schedule_autosave
 from cs_markdown_editor.config.settings import DEFAULT_SETTINGS, save_settings
 from cs_markdown_editor.services.file_io import read_text, write_text
 from cs_markdown_editor.styles import get_colors
@@ -51,7 +44,7 @@ def build_settings_controller(ctx: SettingsEnv):
     返回 dict[str, Callable]：
     apply_theme / mount_picker / toggle_theme / open_settings / close_settings /
     select_settings_tab / update_setting / on_capture / on_cancel_capture /
-    schedule_autosave / reset_settings / reset_shortcuts / export_shortcuts /
+    reset_settings / reset_shortcuts / export_shortcuts /
     import_shortcuts / toggle_sidebar / toggle_word_wrap /
     change_sidebar_panel / change_sidebar_width
     """
@@ -130,21 +123,6 @@ def build_settings_controller(ctx: SettingsEnv):
 
     def on_cancel_capture():
         ctx.set_capturing((None, None))
-
-    def schedule_autosave_cb():
-        """间隔触发模型的兼容入口（空操作）。
-
-        历史上 on_dirty_change 触发 2s debounce 保存；现由 _backup_controller
-        启动定时器扫描脏标签，变脏事件无需立即调度。保留入口避免改动
-        _focus_router 调用链。实际调度由 start_backup_loop 启动的定时器负责。
-        """
-        schedule_autosave(AutosaveContext(
-            settings=ctx.settings,
-            page_ref=ctx.page_ref,
-            tabs_ref=ctx.tabs_ref,
-            save_doc_fn=ctx.save_doc,
-            set_status_fn=ctx.set_status_message,
-        ))
 
     def open_recovery_panel():
         """打开恢复面板：扫描最近 N 天全量备份并展示。
@@ -290,7 +268,6 @@ def build_settings_controller(ctx: SettingsEnv):
         "update_setting": update_setting,
         "on_capture": on_capture,
         "on_cancel_capture": on_cancel_capture,
-        "schedule_autosave": schedule_autosave_cb,
         "open_recovery_panel": open_recovery_panel,
         "pick_backup_dir": pick_backup_dir,
         "reset_settings": reset_settings,

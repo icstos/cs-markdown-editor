@@ -2,7 +2,6 @@
 
 覆盖：
 - autosave_enabled_for：纯函数，检查 settings.auto_save + tab 可写路径
-- schedule_autosave：兼容入口，间隔触发模型下为空操作
 - autosave_all_dirty：扫描 tabs_ref，对所有脏且可自动保存的标签异步触发 save_doc
 
 不依赖 UI 渲染，用 Mock 模拟 page_ref / tabs_ref / save_doc_fn / set_status_fn。
@@ -22,7 +21,6 @@ from cs_markdown_editor.app.autosave import (
     autosave_all_dirty_sync,
     autosave_enabled_for,
     autosave_on_switch_enabled,
-    schedule_autosave,
 )
 
 
@@ -119,20 +117,6 @@ def test_enabled_diff_no_paths():
     assert autosave_enabled_for(
         {"auto_save": True}, _diff_tab(left_path=None, right_path=None)
     ) is False
-
-
-# ---------------- schedule_autosave（空操作） ----------------
-def test_schedule_autosave_is_noop():
-    """间隔触发模型下 schedule_autosave 为空操作，不调度任何任务。"""
-    page_ref, ctx = _make_ctx()
-    schedule_autosave(ctx)
-    page_ref.current.run_task.assert_not_called()
-
-
-def test_schedule_autosave_returns_none():
-    """schedule_autosave 返回 None。"""
-    _, ctx = _make_ctx()
-    assert schedule_autosave(ctx) is None
 
 
 # ---------------- autosave_all_dirty：前置守卫 ----------------

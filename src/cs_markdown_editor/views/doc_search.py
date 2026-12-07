@@ -41,20 +41,3 @@ def compute_doc_matches(
             if len(flat) >= limit:
                 return flat
     return flat
-
-
-def group_matches_by_line(
-    matches: list[tuple[int, int, int]],
-) -> dict[int, list[tuple[int, int]]]:
-    """把扁平匹配列表分组为 {li: [(s, e), ...]}（渲染侧按行查色）。"""
-    grouped: dict[int, list[tuple[int, int]]] = {}
-    for li, s, e in matches:
-        grouped.setdefault(li, []).append((s, e))
-    return grouped
-
-
-def clamp_index(idx: int, total: int) -> int:
-    """把当前索引归一到 [0, total)；total==0 时返回 -1（无匹配）。"""
-    if total <= 0:
-        return -1
-    return idx % total

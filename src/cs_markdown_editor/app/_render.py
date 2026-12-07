@@ -216,7 +216,7 @@ def build_render(ctx) -> ui.Control:
     # ============ 侧边栏（第二列：管理面板）+ 功能栏（第一列）+ 大纲列（第四列）============
     sidebar_open = ctx.settings.get("sidebar_open", False)
     outline_open = ctx.settings.get("outline_open", True)
-    # 面板归一化：旧版大纲面板已独立为第四列，sidebar_panel 仅文件/搜索/源代码管理有效
+    # 面板归一化：sidebar_panel 仅文件/搜索/源代码管理有效
     _active_panel = ctx.settings.get("sidebar_panel", "files")
     if _active_panel not in ("files", "search", "git"):
         _active_panel = "files"
@@ -601,9 +601,6 @@ def build_render(ctx) -> ui.Control:
             on_cancel=lambda: None,
             native_input_ref=ctx.native_input_ref,
         )
-
-    # 文件对比已重构为双 MarkdownEditor 原生编辑模式（见 _build_diff_area），
-    # 以 type=="diff" 标签形式管理，旧的 DiffView 全屏 overlay 已移除。
 
     # ============ Git 内嵌差异视图 + 分支管理面板（叠在编辑区之上）============
     # 两者都是「覆盖式面板」而非标签：Git diff 的内容不属于任何可编辑文档

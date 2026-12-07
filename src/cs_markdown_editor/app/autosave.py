@@ -1,28 +1,19 @@
 """自动保存：间隔触发（Typora 风格）。
 
-设计变更：原为 2s debounce 保存（编辑即触发）；现改为间隔触发——
 由 _backup_controller 启动定时器，每 auto_save_interval 分钟扫描全部
-脏标签并写入原文件。窗口失焦/最小化时由控制器即时触发一次。
-
-保留 schedule_autosave 入口（_focus_router.on_dirty_change 调用），
-但实现为空操作：间隔触发模型下「变脏」无需立即调度，定时器会在下个
-tick 自动覆盖。保留入口避免大规模改动调用方。
+脏标签并写入原文件；窗口失焦/最小化时由控制器即时触发一次。
 
 依赖项：
-- 标准库 asyncio
 - app._tab_helpers（tab_is_dirty / tab_paths）
-- flet（ft.Ref 类型注解）
+- ui（Ref 类型注解）
 
 对外接口：
 - autosave_enabled_for(settings, tab)：自动保存是否对该标签生效
-- autosave_all_dirty(ctx)：扫描 tabs_ref，对所有脏且可自动保存的标签
-  异步触发 save_doc。返回本次触发的标签数量。
-- autosave_all_dirty_sync(ctx, indices)：同步扫描并保存脏标签（关闭/切换/
-  退出等需要即时落盘的场景，阻塞式写盘后立即更新脏标记）。
-- autosave_on_switch_enabled(settings)：切换/关闭文档自动保存开关（需
-  auto_save 主开关 + auto_save_on_switch 同时开启）
-- AutosaveContext：依赖注入容器（保留供未来扩展与单测复用）
-- schedule_autosave(ctx)：兼容入口，间隔触发模型下为空操作
+- autosave_all_dirty(ctx)：异步调度所有脏标签的保存
+- autosave_all_dirty_sync(ctx, indices)：同步保存脏标签（关闭/切换/退出
+  等需要即时落盘的场景）
+- autosave_on_switch_enabled(settings)：切换/关闭文档自动保存开关
+- AutosaveContext：依赖注入容器
 """
 
 from collections.abc import Callable
@@ -79,6 +70,35 @@ def autosave_on_switch_enabled(settings: dict[str, Any]) -> bool:
     )
 
 
+def _dirty_tab_indices(
+    ctx: AutosaveContext,
+    *,
+    force: bool = False,
+    indices: list[int] | tuple[int, ...] | range | None = None,
+):
+    """产出待保存标签下标：脏 + 可自动保存 + 共享 document 只取一个。
+
+    同步/异步两条保存路径共用此筛选器，避免"去重规则"在两处漂移。
+    `indices=None` 扫描全部标签，显式范围用于关闭/切换时只保存涉及的标签。
+    """
+    ts = ctx.tabs_ref.current or []
+    if indices is None:
+        indices = range(len(ts))
+    seen_docs: set[int] = set()
+    for i in indices:
+        if not (0 <= i < len(ts)):
+            continue
+        tab = ts[i]
+        if not (tab_is_dirty(tab) and autosave_enabled_for(ctx.settings, tab, force=force)):
+            continue
+        doc = tab.get("document")
+        if tab.get("type") != "diff" and doc is not None:
+            if id(doc) in seen_docs:
+                continue
+            seen_docs.add(id(doc))
+        yield i
+
+
 def autosave_all_dirty(ctx: AutosaveContext, *, force: bool = False) -> int:
     """扫描 tabs_ref，对所有脏且可自动保存的标签异步触发 save_doc。
 
@@ -95,17 +115,8 @@ def autosave_all_dirty(ctx: AutosaveContext, *, force: bool = False) -> int:
         return 0
     if not force and not ctx.settings.get("auto_save", False):
         return 0
-    ts = ctx.tabs_ref.current or []
     triggered = 0
-    seen_docs: set[int] = set()  # 共享同一 document 的多副本只保存一次
-    for i, tab in enumerate(ts):
-        if not (tab_is_dirty(tab) and autosave_enabled_for(ctx.settings, tab, force=force)):
-            continue
-        doc = tab.get("document")
-        if tab.get("type") != "diff" and doc is not None:
-            if id(doc) in seen_docs:
-                continue  # 同文件另一组副本：共享内容，跳过重复保存
-            seen_docs.add(id(doc))
+    for i in _dirty_tab_indices(ctx, force=force):
         # force=True 时透传给 save_doc，跳过外部修改检测的对话框
         page.run_task(ctx.save_doc_fn, i, force)
         triggered += 1
@@ -135,34 +146,11 @@ def autosave_all_dirty_sync(
         return 0
     if ctx.save_doc_sync_fn is None:
         return 0
-    ts = ctx.tabs_ref.current or []
-    if indices is None:
-        indices = range(len(ts))
     triggered = 0
-    seen_docs: set[int] = set()  # 共享同一 document 的多副本只保存一次
-    for i in indices:
-        if not (0 <= i < len(ts)):
-            continue
-        tab = ts[i]
-        if not (tab_is_dirty(tab) and autosave_enabled_for(ctx.settings, tab, force=force)):
-            continue
-        doc = tab.get("document")
-        if tab.get("type") != "diff" and doc is not None:
-            if id(doc) in seen_docs:
-                continue  # 同文件另一组副本：共享内容，跳过重复保存
-            seen_docs.add(id(doc))
+    for i in _dirty_tab_indices(ctx, force=force, indices=indices):
         try:
             if ctx.save_doc_sync_fn(i, force=True):
                 triggered += 1
         except Exception:
             continue  # 单个标签失败不影响其余标签
     return triggered
-
-
-def schedule_autosave(ctx: AutosaveContext) -> None:
-    """兼容入口：间隔触发模型下为空操作。
-
-    历史上 on_dirty_change 触发 2s debounce 保存；现改为定时器扫描，
-    变脏事件无需立即调度。保留入口避免改动 _focus_router 调用链。
-    """
-    return None

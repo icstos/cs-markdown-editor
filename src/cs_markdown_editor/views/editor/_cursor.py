@@ -340,8 +340,6 @@ def build_cursor(ctx: CursorEnv):
 
         用公共前缀计算 old_value→new_value 的 removed/inserted delta，统一处理
         ASCII 追加 / IME composing 增长 / IME 上屏替换 / composing 取消/缩短。
-        替代旧 4 分支模型（ignore / composing-cancel / replace / append），
-        无需 _detect_ime_compose / _compute_composing_trim 辅助函数。
 
         _fix_ime_doubling 保留：Flet 同步 value 打断 IME 导致翻倍根因仍在
         （Phase 0 验证：value="" 会被 Flet 同步清空，cursor_field_value 非空

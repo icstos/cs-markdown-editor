@@ -5,7 +5,6 @@ on_dirty_change / on_dirty_change_pane
 
 跨组依赖（通过 ctx 装配槽，调用时读取）：
 - split_editor 组：无（get_active_nav 直接读 ref，不调用 set_*）
-- settings_controller 组：schedule_autosave（on_dirty_change 触发自动保存）
 - tab_management 组：update_active（on_dirty_change 更新标签 dirty）
 
 设计要点：
@@ -79,9 +78,6 @@ def build_focus_router(ctx: FocusRouterEnv):
             for j, t in enumerate(ts):
                 if j != gi and t.get("document") is doc and t.get("dirty") != d:
                     ctx.update_tab(j, dirty=d)
-        if d:
-            ctx.schedule_autosave()
-
     def on_dirty_change(d: bool):
         """单编辑器（非拆分）脏状态上报：路由到焦点侧组（等价 pane=active_pane）。"""
         on_dirty_change_pane(1 if (ctx.split_editor and ctx.active_pane_ref.current == 1) else 0, d)

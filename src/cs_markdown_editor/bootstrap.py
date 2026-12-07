@@ -158,8 +158,3 @@ def run() -> None:
         # 此时 sys.excepthook 尚未被 Python 调用到，得在这里主动记一笔。
         log.critical("应用启动失败", exc_info=True)
         raise
-
-
-def main_sync() -> None:
-    """兼容旧入口名。"""
-    run()

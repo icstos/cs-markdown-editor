@@ -93,12 +93,8 @@ _CELL_FONT = 14  # 单元格字号（表头 / 数据 / 编辑框同值）
 # 底面铺满整格（见模块 docstring 不变量 2），故这个值直接决定编辑态的观感权重。
 _EDIT_CELL_TINT = 0.20
 
-# 说明：这里曾有一条 `_EDIT_LEAD_INSET = 4`（"编辑框要比浏览态少 4 逻辑 px"的补偿），
-# 因为当时输入框是 `filled=True` —— 真机实测带填充的 InputDecorator 会**自己**在行首
-# 多让出一段内缩（6 物理 px / DPR 1.5 = 4 逻辑 px）。改成"底面统一着色 + 输入框
-# `filled=False`"之后，那段内缩随之消失（同一结构下把 `filled` 改回 True 复现，
-# 文字立刻右移 6 物理 px），补偿也就必须去掉：三态内边距重新同值。
-# 结论：**行首内缩是 `filled` 的属性，不是 `TextField` 的固有几何。**
+# 行首内缩是 `filled` 的属性，不是 TextField 的固有几何：底面统一着色 +
+# 输入框 `filled=False` 时三态内边距同值，无需额外补偿。
 
 # 行高：数据行固定 40（网格化、紧凑、行高恒定）；表头 36，比数据行略矮，
 # 让表头像"标题条"而不是又一行数据。
@@ -768,11 +764,7 @@ def TableView(
             label = _cell_edit_surface(ci, key=f"th-edit-{nav_seq}", bold=True)
         else:
             inner = ui.Container(
-                # 表头**只有文字**：曾经此处前置了一个常驻对齐图标（12px + 4px 间距），
-                # 它把表头文字右推 16 逻辑 px，而数据格只缩进 `_CELL_PAD_H` —— 真机
-                # 实测表头"名称"的墨迹左缘比数据"Alpha"右移 21 物理 px（14 逻辑 px），
-                # 点击进编辑（编辑框按 `_CELL_PAD_H` 缩进）时又跳回来，三态两处错位。
-                # 列对齐状态改由工具栏承载：当前列的图标 + 下拉都在那条 22px 的行上。
+                # 表头只有文字；列对齐状态由工具栏承载（当前列图标 + 下拉）。
                 content=ui.Text(
                     value=_cell_text(header_row[ci]),
                     style=ui.TextStyle(
@@ -831,10 +823,8 @@ def TableView(
                             size=_CELL_FONT,
                         ),
                         text_align=_align_text_align(aligns[ci]),
-                        # **单行 + 省略号**：行高恒定（= _DATA_ROW_H），进出编辑态不产生
-                        # 高度跳动。曾经是 max_lines=4 —— 40px 的行只放得下一行半，第二行
-                        # 被横向切半（真机截图里"请求分发"只剩上半个字），既不是完整内容
-                        # 也没有省略号，比直接裁掉更难看。完整内容由 tooltip 承载。
+                        # **单行 + 省略号**：行高恒定（= _DATA_ROW_H），进出编辑态
+                        # 不产生高度跳动；完整内容由 tooltip 承载。
                         max_lines=1,
                         overflow=ui.TextOverflow.ELLIPSIS,
                     ),

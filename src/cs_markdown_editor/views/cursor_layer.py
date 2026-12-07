@@ -7,8 +7,8 @@
 - strut_style 与渲染层 Text 共用同一实例，强制行高一致，保证光标 baseline
   与渲染层文字 baseline 像素级对齐
 - 通过 Stack 内绝对定位（left/top）将光标摆到渲染层的字符间隙像素位置
-- 不设置 value 属性（避免 Flet 重渲染同步 value 打断 IME 组合态）；由 editor 端
-  use_effect([clear_value_seq]) 在重渲染后异步清空 Flutter 端内部 value
+- 不设置 value 属性（避免 Flet 重渲染同步 value 打断 IME 组合态）；editor 端
+  通过 nav_seq 重建控件，新控件天然清空 Flutter 端内部 value
 
 IME 友好策略（key = li + nav_seq）：
 - 同行输入：li/nav_seq 均不变 → key 不变 → 不重建 → IME 组合态保持

@@ -120,24 +120,6 @@ def _fix_ime_doubling(value: str, last_value: str) -> str:
     return value
 
 
-def _detect_ime_compose(value: str, last_value: str) -> bool:
-    """已废弃：delta 模型统一处理 IME composing 场景，此函数不再被调用。
-
-    保留函数签名以避免外部 import 报错，但逻辑已内联到 handle_char_input 的
-    公共前缀 delta 计算中。后续可安全删除。
-    """
-    return False
-
-
-def _compute_composing_trim(value: str, last_value: str) -> str | None:
-    """已废弃：delta 模型统一处理 composing 裁剪，此函数不再被调用。
-
-    保留函数签名以避免外部 import 报错，但逻辑已内联到 on_submit 的
-    公共前缀 delta 计算中。后续可安全删除。
-    """
-    return None
-
-
 def _vline_off_at_x(visual_lines, vline_idx: int, x: float) -> int | None:
     """在指定视觉行上用 X 像素命中 raw 偏移（vline.start_raw + local_off）。"""
     if vline_idx < 0 or vline_idx >= len(visual_lines):

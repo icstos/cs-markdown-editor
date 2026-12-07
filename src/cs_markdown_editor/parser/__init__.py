@@ -13,7 +13,7 @@
 - parse_markdown(text) -> Document
 - parse_plain_text(text, lang="") -> Document：纯文本 / 源码 → 整篇一个代码块
 - reparse_line(line, new_raw=None) / reparse_line_atomic(line, new_raw)
-- staging_reparse(line, new_raw) / segment_raw(segments) / line_to_raw(line)
+- staging_reparse(line, new_raw) / segment_raw(segments)
 - serialize(doc) / to_html(text)
 - compute_markdown_from_selections / match_text_to_selections / compute_markdown_from_text
 - apply_inline_format_to_selections / delete_selections
@@ -29,9 +29,8 @@
 
 from cs_markdown_editor.parser.block import parse_markdown
 from cs_markdown_editor.parser.inline import parse_inline
-from cs_markdown_editor.parser.plain import is_plain_document, parse_plain_text
+from cs_markdown_editor.parser.plain import parse_plain_text
 from cs_markdown_editor.parser.reparse import (
-    line_to_raw,
     reparse_line,
     reparse_line_atomic,
     segment_raw,
@@ -53,8 +52,6 @@ __all__ = [
     "compute_markdown_from_text",
     "delete_selections",
     "extract_outward_text",
-    "is_plain_document",
-    "line_to_raw",
     "match_text_to_selections",
     "parse_inline",
     "parse_markdown",

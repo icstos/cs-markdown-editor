@@ -125,14 +125,13 @@ class DiffEnv(Protocol):
 
 
 class SettingsEnv(Protocol):
-    """设置 / 主题 / 快捷键捕获 / 侧边栏（build_settings_controller 实际读取的 22 个字段）。"""
+    """设置 / 主题 / 快捷键捕获 / 侧边栏（build_settings_controller 实际读取的 19 个字段）。"""
 
     apply_content_layout: Callable[..., Any]
     clipboard_holder: Any
     native_input_ref: ui.Ref
     page_ref: ui.Ref
     picker_holder: Any
-    save_doc: Callable[..., Any]
     scan_recent_backups: Callable[..., Any]
     set_capturing: Callable[..., None]
     set_recovery_list: Callable[..., None]
@@ -141,13 +140,11 @@ class SettingsEnv(Protocol):
     set_settings_open: Callable[..., None]
     set_settings_tab: Callable[..., None]
     set_shortcut_focus: Callable[..., None]
-    set_status_message: Callable[..., None]
     set_theme_mode: Callable[..., None]
     settings: dict
     settings_ref: ui.Ref
     shortcut_mgr: Any
     show_snack: Callable[..., Any]
-    tabs_ref: ui.Ref
     theme_mode: ui.ThemeMode
 
 
@@ -198,7 +195,6 @@ class FocusRouterEnv(Protocol):
     nav_ref: ui.Ref
     nav_ref_split: Any
     page_ref: ui.Ref
-    schedule_autosave: Callable[..., Any]
     split_editor: bool
     tabs_ref: ui.Ref
     update_tab: Callable[..., Any]

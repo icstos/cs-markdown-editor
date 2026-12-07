@@ -39,7 +39,6 @@ class TestDirtySync:
             active_index_left_ref=SimpleNamespace(current=0),
             active_index_right_ref=SimpleNamespace(current=1),
             update_tab=MagicMock(),
-            schedule_autosave=MagicMock(),
         )
         cbs = build_focus_router(ctx)
         cbs["on_dirty_change_pane"](0, True)
@@ -47,7 +46,6 @@ class TestDirtySync:
         assert ctx.update_tab.call_count == 2
         ctx.update_tab.assert_any_call(0, dirty=True)
         ctx.update_tab.assert_any_call(1, dirty=True)
-        ctx.schedule_autosave.assert_called_once()
 
     def test_independent_docs_not_synced(self):
         """非共享 document 的其他标签不受影响。"""
@@ -63,7 +61,6 @@ class TestDirtySync:
             active_index_left_ref=SimpleNamespace(current=0),
             active_index_right_ref=SimpleNamespace(current=1),
             update_tab=MagicMock(),
-            schedule_autosave=MagicMock(),
         )
         cbs = build_focus_router(ctx)
         cbs["on_dirty_change_pane"](0, True)
@@ -80,7 +77,6 @@ class TestDirtySync:
             active_index_left_ref=SimpleNamespace(current=0),
             active_index_right_ref=SimpleNamespace(current=1),
             update_tab=MagicMock(),
-            schedule_autosave=MagicMock(),
         )
         cbs = build_focus_router(ctx)
         cbs["on_dirty_change_pane"](0, False)

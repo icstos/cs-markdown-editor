@@ -12,7 +12,7 @@ dependencies = [
     # UI 只声明 cs-ui 这一个门面：它自带受版本约束的 flet 1.1.x，
     # 并把未覆写的 flet 名字透传出来。应用不再直接依赖 flet。
     "cs-ui==0.3.1",
-    "flet-datatable2==1.1.2",
+    "flet-datatable2==1.1.4",
     "mistune>=3.3.4",
     "pillow>=12.3.0",
     "uharfbuzz>=0.40.0",

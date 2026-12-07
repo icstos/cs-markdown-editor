@@ -19,7 +19,7 @@
 
 硬约束(来自重构架构说明书 / core/actions.py docstring):
 - cursor_ref 必须是 ft.use_ref(非 state),避免重渲染打断 IME
-- 透明 cursor TextField 不设 value 属性;value 清空由 use_effect([clear_value_seq]) 异步执行
+- 透明 cursor TextField 不设 value 属性;value 清空随 nav_seq 重建自然完成
 - nav_seq 仅在撤销/重做/光标移动时递增(同行输入不递增以保 IME 组合态)
 - cursor_li=None 表浏览态;cursor_off 为行级 raw 偏移 0..len(line.raw)
 - 所有 use_* hook 必须在组件函数体顶层顺序调用(Flet 0.86 约束)
@@ -271,8 +271,6 @@ def MarkdownEditor(
     cursor_field_ref = ui.use_ref(None)  # 透明 cursor TextField 引用
     # IME 输入会话:on_change 期间不清空 TextField value,用"增量式"编辑同步文档
     input_session_ref = ui.use_ref({"li": -1, "start_off": -1, "last_value": ""})
-    # value 清空序列号:_end_input_session 递增 → use_effect 触发清空 TextField value
-    clear_value_seq, set_clear_value_seq = ui.use_state(0)
     # cursor TextField value 镜像:重渲染时 Flet 同步 value 到 Flutter,避免
     # value 被重置为空导致 IME 重新触发 on_change(连续输入字符吞没根因)。
     cursor_field_value, set_cursor_field_value = ui.use_state("")
@@ -477,7 +475,6 @@ def MarkdownEditor(
         focus_seq=focus_seq,
         wrap_sel_seq=wrap_sel_seq,
         cursor_line=cursor_line,
-        clear_value_seq=clear_value_seq,
         cursor_field_value=cursor_field_value,
         raw_mode=raw_mode,
         raw_draft=raw_draft,
@@ -500,7 +497,6 @@ def MarkdownEditor(
         set_focus_seq=set_focus_seq,
         set_wrap_sel_seq=set_wrap_sel_seq,
         set_cursor_line=set_cursor_line,
-        set_clear_value_seq=set_clear_value_seq,
         set_cursor_field_value=set_cursor_field_value,
         set_raw_mode=set_raw_mode,
         set_raw_draft=set_raw_draft,
@@ -751,11 +747,6 @@ def MarkdownEditor(
             await res
 
     ui.use_effect(_report_cursor, [cursor_li, cursor_off, cursor_line, nav_seq])
-
-    # cursor TextField value 清空:已改由 _end_input_session 递增 nav_seq 重建控件
-    # 实现(key 含 nav_seq → 新控件 value="")。原 use_effect([clear_value_seq])
-    # → _clear_cursor_value 的 ref.value=""; ref.update() 命令式清空在 Flet 0.86
-    # 声明式模型下控件冻结会抛异常(虽 suppress 不崩但清空失效),故移除。
 
     # ============ use_effect:聚焦公式 TextField ============
     ui.use_effect(focus_cbs["focus_math_field"], [math_focus_li])

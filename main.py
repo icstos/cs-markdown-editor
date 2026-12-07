@@ -19,11 +19,10 @@ from cs_markdown_editor.bootstrap import (  # noqa: E402
     _dpi_scale,
     _heartbeat,
     main,
-    main_sync,
     run,
 )
 
-__all__ = ["main", "main_sync", "run", "_dpi_scale", "_heartbeat"]
+__all__ = ["main", "run", "_dpi_scale", "_heartbeat"]
 
 if __name__ == "__main__":
     run()

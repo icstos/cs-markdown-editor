@@ -41,8 +41,3 @@ def parse_plain_text(text: str, lang: str = "") -> Document:
         lang=lang or "",
     )
     return new_document([line], plain=True)
-
-
-def is_plain_document(doc: Document | None) -> bool:
-    """文档是否纯文本模式（防御性读取：非 Document / 旧对象一律当 False）。"""
-    return bool(getattr(doc, "plain", False))

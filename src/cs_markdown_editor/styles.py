@@ -542,11 +542,6 @@ def card_shadow(
     ]
 
 
-def hairline_border(color: str, opacity: float = 1.0) -> ui.BorderSide:
-    """1px 细线边框（表格分割线、弱化边框）。"""
-    return ui.BorderSide(1, ui.Colors.with_opacity(opacity, color))
-
-
 def focus_ring(color: str, is_dark: bool = False) -> list[ui.BoxShadow]:
     """输入框聚焦时的外扩描边（focus ring）。
 
@@ -556,8 +551,3 @@ def focus_ring(color: str, is_dark: bool = False) -> list[ui.BoxShadow]:
     项目内的调用约定，几何与取色只有 cs-ui 一个事实源。
     """
     return [ui.focus_ring(color, opacity=0.45 if is_dark else 0.18)]
-
-
-def accent_border(color: str, width: int = 2) -> ui.BorderSide:
-    """强调边框（当前行/激活态）。"""
-    return ui.BorderSide(width, color)

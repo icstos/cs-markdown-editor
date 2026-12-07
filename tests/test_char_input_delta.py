@@ -83,7 +83,6 @@ def _make_ctx(lines, cursor_li=0, cursor_off=0, session=None, **overrides):
         set_cursor=lambda li, off: calls.append(("set_cursor", li, off)),
         set_nav_seq=lambda n: calls.append(("set_nav_seq", n)),
         set_focus_seq=lambda n: calls.append(("set_focus_seq", n)),
-        set_clear_value_seq=lambda n: calls.append(("set_clear_value_seq", n)),
         set_cursor_field_value=lambda v: calls.append(("set_cursor_field_value", v)),
         set_outward_sel=lambda v: calls.append(("set_outward_sel", v)),
         broadcast_char_input=lambda removed, inserted: calls.append(

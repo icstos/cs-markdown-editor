@@ -82,7 +82,6 @@ def _make_ctx(calls: list, **overrides):
         set_nav_seq=lambda n: None,
         cursor_pulse_ref=FakeRef(0.0),
         input_session_ref=FakeRef({"li": -1, "start_off": -1, "last_value": ""}),
-        set_clear_value_seq=lambda n: None,
         preferred_col_ref=FakeRef(None),
         secondary_cursors=[],
         set_secondary_cursors=lambda v: None,

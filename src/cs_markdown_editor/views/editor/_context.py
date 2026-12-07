@@ -94,7 +94,6 @@ class EditorContext:
     focus_seq: int
     wrap_sel_seq: int  # 软换行触发一次性的选区折叠序号（>0 时折叠 TextField 选区）
     cursor_line: int
-    clear_value_seq: int
     cursor_field_value: str
     raw_mode: bool
     raw_draft: str
@@ -119,7 +118,6 @@ class EditorContext:
     set_focus_seq: Callable[[int], None]
     set_wrap_sel_seq: Callable[[int], None]
     set_cursor_line: Callable[[int], None]
-    set_clear_value_seq: Callable[[int], None]
     set_cursor_field_value: Callable[[str], None]
     set_raw_mode: Callable[[bool], None]
     set_raw_draft: Callable[[str], None]
@@ -330,7 +328,6 @@ class EditorContext:
 
     # focus 组（use_effect 回调）
     focus_cursor_field: Callable[[], None] = field(default=lambda: None)
-    clear_cursor_value: Callable[[], None] = field(default=lambda: None)
     focus_math_field: Callable[[], None] = field(default=lambda: None)
 
     # key 组
@@ -446,7 +443,7 @@ _WIRING_SLOTS: frozenset[str] = frozenset({
     "toggle_raw", "toggle_focus_mode", "on_blur", "on_cursor_focus",
     "suppress_blur_for_click", "on_raw_change",
     # focus 组
-    "focus_cursor_field", "clear_cursor_value", "focus_math_field",
+    "focus_cursor_field", "focus_math_field",
     # key 组
     "on_key_down", "on_key_up", "on_key_repeat",
     # replace 组

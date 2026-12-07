@@ -11,7 +11,6 @@
 - reparse_line_atomic(line, new_raw)：原子化重解析（仅 1 次 observable 通知，高频路径）
 - segment_raw(segments)：段列表拼回行源码
 - staging_reparse(line, new_raw)：返回新 Line（不修改原行，Typora 式实时渲染）
-- line_to_raw(line)：行源码
 
 设计要点：
 - reparse_line_atomic 用 object.__setattr__ 绕过 Observable 逐字段 _notify，
@@ -203,8 +202,3 @@ def staging_reparse(line: Line, new_raw: str) -> Line:
     staging.segments = []            # reparse_line 会赋新 list，原 line.segments 不受影响
     reparse_line(staging, new_raw)
     return staging
-
-
-def line_to_raw(line: Line) -> str:
-    """行的源码（直接取 raw，保证序列化稳定）。"""
-    return line.raw

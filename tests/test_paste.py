@@ -102,7 +102,6 @@ def _make_ctx(
         broadcast_char_input=lambda removed, inserted: None,
         broadcast_submit=lambda v: None,
         clear_secondary_cursors=lambda: calls.append("clear_secondary_cursors"),
-        set_clear_value_seq=lambda n: None,
     )
     return ctx, calls
 

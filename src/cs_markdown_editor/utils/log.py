@@ -94,16 +94,6 @@ class LogHandle:
     started_at: float
     listener: Any = field(default=None)  # logging.handlers.QueueListener | None
 
-    def as_dict(self) -> dict[str, Any]:
-        """给 UI / 诊断面板用的只读快照。"""
-        return {
-            "log_dir": self.log_dir,
-            "log_file": self.log_file,
-            "session": self.session,
-            "level": logging.getLevelName(self.level),
-            "console": self.console,
-        }
-
 
 # ---------------------------------------------------------------------------
 # 位置解析
@@ -315,10 +305,6 @@ def uninstall() -> None:
     """拆除日志系统（测试隔离 / 运行期换目录用）。"""
     with _lock:
         _teardown()
-
-
-def is_installed() -> bool:
-    return _handle is not None
 
 
 def get_logger(name: str) -> logging.Logger:

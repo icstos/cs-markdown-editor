@@ -217,11 +217,6 @@ def test_ime_doubling_mixed_not_folded():
     assert _fix_ime_doubling("a你b你", "") == "a你b你"
 
 
-# ---------------- _detect_ime_compose（已废弃，delta 模型替代）----------------
-# _detect_ime_compose / _compute_composing_trim 已被 handle_char_input 的 delta
-# 模型统一替代（公共前缀计算 removed/inserted），不再需要独立测试。
-
-
 # ---------------- _vline_off_at_x ----------------
 def test_vline_off_empty():
     """空视觉行列表：返回 None。"""

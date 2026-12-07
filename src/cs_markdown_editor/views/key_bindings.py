@@ -958,12 +958,9 @@ class KeyDispatcher:
             if actions is not None and not self._native_field_focused(actions):
                 actions.apply_inline_format(inline_map[combo])
             return
-        # 说明：save / save_as / new / open_settings / focus_mode 等**全局窗口级动作**
-        # 已在 `_handle_global_shortcuts` 的动作表里消费（该方法早于本方法执行），
-        # 此处不再重复一份 if 链——历史上两处硬编码兜底默认键（如 focus_mode 的
-        # "ctrl+k"）与注册表漂移，正是「改键后失效」的成因之一。
-        # 本方法只保留**分层语义确实不同**的动作：撤销/重做（两层可分别改键）、
-        # 剪贴板（浏览态走 SelectionArea / 编辑态走光标）。
+        # save / save_as / new 等窗口级动作已在 `_handle_global_shortcuts` 的
+        # 动作表消费（该方法先执行）。此处只保留分层语义确实不同的动作：
+        # 撤销/重做（两层可分别改键）与剪贴板（浏览态走 SelectionArea）。
         if layer == "browse":
             if matches(
                 combo, shortcuts.get("redo", "ctrl+y")

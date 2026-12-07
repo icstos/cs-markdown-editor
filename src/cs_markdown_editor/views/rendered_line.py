@@ -161,20 +161,6 @@ def RenderedLine(
     # 供外层 Container.on_click 检测并跳过（避免覆盖选区）。每次渲染重建。
     _shift_tap_handled = [False]
 
-    def _prefix_width_px() -> float:
-        """任务行前缀像素宽度（Checkbox 占位宽度）。
-
-        任务行的 Checkbox 替代了前缀，text_ctrl 只渲染内容（skip_seg0=True），
-        所以 GestureDetector.local_x 是相对内容起点，需加回前缀宽度才能用
-        整行 offsets_x 做命中测试。
-
-        Checkbox 用 VisualDensity.COMPACT + margin=0，视觉宽度约为 Material
-        基准 24px。加 Spacing.SM（Row 水平间距）得到前缀总占位宽度。
-        """
-        if not line.task or not line.segments:
-            return 0.0
-        return 24.0 + Spacing.SM
-
     def _hit_raw_off(x: float) -> int:
         """x 相对文字左起点 → raw 偏移（中点吸附 + 折叠标记扫描）。
 

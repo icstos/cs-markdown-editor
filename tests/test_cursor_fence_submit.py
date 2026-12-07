@@ -63,7 +63,6 @@ def _make_ctx(document: Document, cursor_li: int, base: int) -> tuple[types.Simp
         cursor_pulse_ref=FakeRef(0.0),
         input_session_ref=FakeRef({"li": -1, "start_off": -1, "last_value": ""}),
         set_cursor_off=lambda off: None,
-        set_clear_value_seq=lambda n: None,
         preferred_col_ref=FakeRef(None),
         # 多光标槽占位（on_submit 围栏路径调用 clear_secondary_cursors）
         secondary_cursors_ref=FakeRef([]),

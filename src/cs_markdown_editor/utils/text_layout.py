@@ -11,7 +11,7 @@
   保证光标像素坐标与渲染层 TextSpan 像素级对齐。Pillow 的 getlength 会截断
   字形 advance（如 575/1000×16=9.2 截成 9.0），数字每字偏差 0.2px，多字累积
   导致光标与文字重叠——改用 HarfBuzz 后彻底消除该偏差。
-- Flet 0.86 letter_spacing 补偿：Flet 的 Text 控件默认 TextStyle.letter_spacing=0.25
+- Flet letter_spacing 补偿：Flet 的 Text 控件默认 TextStyle.letter_spacing=0.25
   （非 Flutter 标准 0.0），Skia 渲染时每个字形 advance 都加 0.25px（含末字形）。
   HarfBuzz 整形返回的是字体原始 advance，需按字形数补偿 _FLET_DEFAULT_LETTER_SPACING，
   否则光标偏移随字符数线性累积（10 位数字累积 2.5px）。渲染层未显式设置 letter_spacing，
@@ -53,7 +53,7 @@ _CJK_RE = re.compile(
     r"[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\ufeff\uff00-\uffef]"
 )
 
-# Flet 0.86 的 Text 控件默认 TextStyle.letter_spacing=0.25（非 Flutter 标准 0.0）。
+# Flet 的 Text 控件默认 TextStyle.letter_spacing=0.25（非 Flutter 标准 0.0）。
 # Skia 渲染时对每个字形（含末字形）的 advance 都加 0.25px，故 HarfBuzz 原始 advance
 # 需按字形数补偿，否则光标偏移随字符数线性累积（10 位数字累积 2.5px 偏差）。
 # 渲染层（styles.segment_style / prefix_style / rendered_line._line_style 等）均未

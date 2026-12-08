@@ -123,12 +123,6 @@ class Line:
     task: bool = False
     checked: bool = False
 
-    @property
-    def is_blank(self) -> bool:
-        """是否为空行（块类型为 BLANK 或整行无可见内容）。"""
-        return self.block_type == BlockType.BLANK or (not self.raw.strip())
-
-
 @dataclass
 @ui.observable
 class Document:

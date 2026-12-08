@@ -7,7 +7,7 @@
 钉住这些几何/取色不变量。
 
 对应实现：
-- `views/_widgets._search_shell` / `_search_box`（侧边栏搜索、替换、过滤框）
+- `views/_widgets._search_box`（侧边栏搜索、替换、过滤框）
 - `views/floating_search.FloatingSearch`（Ctrl+F 浮层）
 """
 
@@ -87,7 +87,7 @@ def test_sidebar_search_field_has_rounded_filled_shell(app_harness):
         and ct.border_radius == Radius.LG
         and ct.bgcolor == c.input_bg
     ]
-    assert shells, "搜索框没有用统一的圆角填底外壳（views/_widgets._search_shell）"
+    assert shells, "搜索框没有用统一的圆角填底外壳（ui.SearchField）"
 
 
 def test_search_fields_do_not_use_underline_border(app_harness):

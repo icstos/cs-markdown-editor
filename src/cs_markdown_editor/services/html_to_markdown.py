@@ -20,14 +20,6 @@
 import re
 from html.parser import HTMLParser
 
-# 块级元素标签（结束后需换行）
-_BLOCK_TAGS = frozenset({
-    "p", "div", "section", "article", "header", "footer",
-    "h1", "h2", "h3", "h4", "h5", "h6",
-    "ul", "ol", "li",
-    "blockquote", "pre", "hr", "table", "tr",
-})
-
 # 行内格式标签 → Markdown 包裹符
 _INLINE_FORMAT = {
     "b": "**",

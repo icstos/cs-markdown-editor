@@ -72,7 +72,7 @@ def harness(monkeypatch):
 def _components(h: RenderHarness, name: str) -> list:
     """按函数名取组件实例。
 
-    Flet 1.0 把 ``@ft.component`` 装饰的函数包成统一的 ``Component`` 类，实例身份
+    Flet 把 ``@ft.component`` 装饰的函数包成统一的 ``Component`` 类，实例身份
     只能靠 ``.fn.__name__`` 区分（``isinstance`` 对函数式组件无效）。
     """
     return [

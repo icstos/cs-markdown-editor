@@ -1,6 +1,6 @@
 """代码块 Tab / Shift+Tab 缩进变换（utils/code_indent.py）测试。
 
-背景：原生多行 TextField 不会插入制表符——Flutter 把 Tab 当焦点遍历键，Flet 1.0
+背景：原生多行 TextField 不会插入制表符——Flutter 把 Tab 当焦点遍历键，Flet
 没有 Focus / Shortcuts 控件、TextField 也没有 on_key_down（真机探针实测回调返回
 True 也拦不住遍历）。因此缩进由代码块组件自行改写文本，本文件锁定这段纯计算的
 边界语义：光标列位、跨行选区端点平移、行首无缩进时不产生空变换。

@@ -1,7 +1,7 @@
 """代码块文本缩进变换（纯函数）。
 
 用途：代码块编辑态下 Tab / Shift+Tab 的缩进与反缩进。原生多行 TextField 不会插入
-制表符——Flutter 把 Tab 当作焦点遍历键（NextFocusIntent），Flet 1.0 既没有
+制表符——Flutter 把 Tab 当作焦点遍历键（NextFocusIntent），Flet 没有
 Focus / Shortcuts 控件，TextField 也没有 on_key_down，控件层无从吞掉该事件
 （真机探针实测：回调返回 True 也拦不住遍历，KEYDOWN Tab 与 BLUR 同帧发生）。
 故缩进只能由代码块组件自行改写文本；本模块只做"文本 + 选区 → 文本 + 选区"的

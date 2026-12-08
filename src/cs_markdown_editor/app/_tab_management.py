@@ -74,7 +74,7 @@ def build_tab_management(ctx: TabManagementEnv):
         (ctx.set_session_right if g == 1 else ctx.set_session_left)(ref.current)
 
     def _same_tab(tabs: list, index: int, tab) -> bool:
-        """index 处的标签是否就是 tab（对象身份匹配，兼容无 _tid 的旧字典）。"""
+        """index 处的标签是否就是 tab（对象身份匹配）。"""
         return 0 <= index < len(tabs) and tabs[index] is tab
 
     def cur_tab():

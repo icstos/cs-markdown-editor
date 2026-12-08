@@ -161,8 +161,7 @@ def build_settings_controller(ctx: SettingsEnv):
         ctx.set_settings(next_settings)
         save_settings(next_settings)
         ctx.set_shortcut_focus((None, None))
-        # 停在「快捷键」页：原实现指向的是已删除的「高级」占位 tab，
-        # 面板会回退到「编辑」页，用户看不到刚恢复的键位。
+        # 停在「快捷键」页，让用户立刻看到刚恢复的键位。
         select_settings_tab("shortcuts")
         open_settings()
 

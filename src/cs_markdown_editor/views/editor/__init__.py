@@ -22,7 +22,7 @@
 - 透明 cursor TextField 不设 value 属性;value 清空随 nav_seq 重建自然完成
 - nav_seq 仅在撤销/重做/光标移动时递增(同行输入不递增以保 IME 组合态)
 - cursor_li=None 表浏览态;cursor_off 为行级 raw 偏移 0..len(line.raw)
-- 所有 use_* hook 必须在组件函数体顶层顺序调用(Flet 0.86 约束)
+- 所有 use_* hook 必须在组件函数体顶层顺序调用(Flet 声明式约束)
 - IME 热路径必须用 reparse_line_atomic(仅 1 次 observable 通知)
 """
 

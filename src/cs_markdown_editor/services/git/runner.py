@@ -19,7 +19,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import shutil
@@ -37,7 +36,7 @@ from cs_markdown_editor.services.git.errors import (
 
 log = logging.getLogger(__name__)
 
-__all__ = ["GitResult", "GitRunner", "find_git_executable", "reset_git_cache"]
+__all__ = ["GitResult", "GitRunner", "find_git_executable"]
 
 #: 默认超时（秒）：本地命令应当毫秒级完成，5 秒内没结束说明磁盘/仓库异常
 DEFAULT_TIMEOUT = 20.0
@@ -80,13 +79,6 @@ def find_git_executable() -> str | None:
     return _GIT_CACHE
 
 
-def reset_git_cache() -> None:
-    """清空可执行文件探测缓存（测试用）。"""
-    global _GIT_CACHE, _GIT_CACHE_DONE
-    _GIT_CACHE = None
-    _GIT_CACHE_DONE = False
-
-
 @dataclass(slots=True)
 class GitResult:
     """一次 git 调用的结果。"""
@@ -99,15 +91,6 @@ class GitResult:
     @property
     def ok(self) -> bool:
         return self.returncode == 0
-
-    @property
-    def output(self) -> str:
-        """合并输出（诊断用）。"""
-        return (self.stdout + ("\n" if self.stdout and self.stderr else "") + self.stderr).strip()
-
-    @property
-    def command_text(self) -> str:
-        return "git " + " ".join(self.args)
 
 
 class GitRunner:
@@ -231,29 +214,6 @@ class GitRunner:
                 command=("git", *args),
             )
         return result
-
-    async def run_async(
-        self,
-        args: Sequence[str],
-        *,
-        check: bool = True,
-        cwd: str | None = None,
-        timeout: float | None = None,
-        input_text: str | None = None,
-    ) -> GitResult:
-        """在线程池中执行（不阻塞 UI 事件循环）。
-
-        项目内的 UI 交互一律走本方法：git 是同步阻塞 IO，直接调用会让
-        界面卡死（尤其 fetch/push）。
-        """
-        return await asyncio.to_thread(
-            self.run,
-            args,
-            check=check,
-            cwd=cwd,
-            timeout=timeout,
-            input_text=input_text,
-        )
 
     # ---- 内部 ----
     def _env(self) -> dict[str, str]:

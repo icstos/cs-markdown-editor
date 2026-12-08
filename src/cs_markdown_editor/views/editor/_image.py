@@ -293,7 +293,7 @@ def build_image(ctx: ImageEnv):
         1. 本地图片文件（资源管理器 Ctrl+C 文件）→ get_files() 拿路径，复制到 assets
         2. 位图（截图工具 / 浏览器右键复制图片）→ get_image() 拿 bytes，PIL 标准化为 PNG
 
-        平台约束（Flet 0.86.2 Clipboard 源码验证）：
+        平台约束（Flet Clipboard 源码验证）：
         - set_image 仅 Android/iOS/Web，桌面端不支持（不影响本粘贴功能）
         - get_image 桌面端支持（无平台限制）
         - get_files / set_files 桌面端支持

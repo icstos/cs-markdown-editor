@@ -321,7 +321,7 @@ def _wrap_drop_target(
     工作区根目录（拖拽抖动误移的根源）；占位目标把穿透挡在行内，
     悬停不高亮、松手静默忽略。
 
-    高亮采用状态驱动：Flet 0.86 组件 render 中创建的控件构建后被冻结，
+    高亮采用状态驱动：Flet 组件 render 中创建的控件构建后被冻结，
     禁止命令式 row.update()（抛 RuntimeError），故 on_will_accept/on_leave
     仅调用 set_highlight 更新 Sidebar 的 drop_hover_dir state，由渲染层
     根据该 state 计算行背景（VSCode 资源管理器直觉的合法目标高亮）。
@@ -360,7 +360,7 @@ def _wrap_drop_target(
 def _wrap_row_gesture(row: ui.Control, key: str | None = None) -> ui.GestureDetector:
     """行级「竞技场占位」GestureDetector（拖拽模式下行的最外层包装）。
 
-    背景（Flet 0.86 / Flutter 实测行为）：DragTarget 会吞掉其子孙
+    背景（Flet / Flutter 实测行为）：DragTarget 会吞掉其子孙
     GestureDetector 的右键 tap 识别器——行内各 GD 的 secondary_tap_down
     均无法送达 Python；行级菜单靠 ContextMenu 原生 down 触发（Listener
     实现，不受影响）。但若行上无任何存活的 secondary tap 识别器，右键行
@@ -375,41 +375,6 @@ def _wrap_row_gesture(row: ui.Control, key: str | None = None) -> ui.GestureDete
         content=row,
         on_secondary_tap_down=lambda _e: None,
         key=key,
-    )
-
-
-def _search_shell(
-    content: ui.Control,
-    c,
-    *,
-    focused: bool = False,
-    radius: int = Radius.LG,
-    height: int | None = None,
-    bgcolor: str | None = None,
-    shadow: list[ui.BoxShadow] | None = None,
-    padding: ui.Padding | None = None,
-) -> ui.Container:
-    """搜索框外壳（全应用统一）：填底 + 1px 细边 + 圆角，聚焦时整体换主题色。
-
-    **单一着色来源**：输入框自身 `border=None`、`filled=False`，底色与描边只
-    由这一层 `Container` 给 —— 否则内层 Material 描边会多出一圈深浅不一的线，
-    与外壳的圆角对不上（本项目表头/输入框一贯如此，见 views/table_view.py）。
-    """
-    border_color = c.link if focused else c.border
-    # 常态用略深的填充底（在白色面板里"立"起来），聚焦时提亮到 surface：
-    # 底色 + 描边 + focus ring 三者同时变化，焦点位置一眼可见。
-    fill = bgcolor if bgcolor is not None else (
-        c.surface if focused else c.input_bg
-    )
-    return ui.Container(
-        height=height,
-        bgcolor=fill,
-        border=ui.Border.all(1, border_color),
-        border_radius=radius,
-        padding=padding or ui.Padding.symmetric(horizontal=Spacing.LG),
-        shadow=(shadow or []) + (focus_ring(c.link) if focused else []),
-        alignment=ui.Alignment.CENTER_LEFT,
-        content=content,
     )
 
 

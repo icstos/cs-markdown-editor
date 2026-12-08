@@ -66,7 +66,7 @@
 无需任何改动。
 
 Tab 缩进由本组件自行处理（组件内嵌 `ft.KeyboardListener`，焦点在编辑框内才触发）：
-原生多行 TextField 不会插入制表符——Flutter 把 Tab 当焦点遍历键，Flet 1.0 没有
+原生多行 TextField 不会插入制表符——Flutter 把 Tab 当焦点遍历键，Flet 没有
 Focus / Shortcuts 控件、TextField 也没有 on_key_down，控件层无从吞掉该事件
 （真机探针实测：回调返回 True 也拦不住遍历，`KEYDOWN Tab` 与 `BLUR` 同帧发生）。
 故按下 Tab 时自行插入缩进，并把随后的失焦识别为遍历副作用、立即收回焦点。
@@ -1144,7 +1144,7 @@ def render_code_block(
         visible_edit = uses_simple_edit(is_plain_doc, line_count)
         # Tab 缩进后的光标位置：只能经渲染参数给客户端——渲染后的控件是冻结的，
         # 在 effect 里改 `field.selection` 会抛 "Frozen controls cannot be updated."
-        # （flet 1.0 用冻结标记保证"控件状态只从渲染流入"，事后改属性不会被 diff 采纳）。
+        # （冻结标记保证"控件状态只从渲染流入"，事后改属性不会被 diff 采纳）。
         #
         # 但**挂载当次不能下发**：新建的编辑框在本帧末尾才拿到焦点，Flutter 在取得
         # 焦点时会把光标重置到文末，挂载时带的 selection 会被它覆盖掉。真机探针实测：

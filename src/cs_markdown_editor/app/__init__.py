@@ -19,7 +19,7 @@
 - diff_active_pane：对比标签焦点视口
 
 硬约束（来自重构架构说明书）：
-- 所有 use_* hook 必须在组件函数体顶层顺序调用（Flet 0.86 约束）
+- 所有 use_* hook 必须在组件函数体顶层顺序调用（Flet 声明式约束）
 - 控制器内禁止任何 use_* hook
 - 跨控制器调用通过 ctx 装配槽（带 default=lambda）
 - tabs_ref / active_index_ref / diff_active_pane_ref / active_pane_ref /
@@ -960,7 +960,7 @@ def App():
 
     # 窗口事件钩子：失焦 / 最小化 → 即时触发自动保存；关闭 / 断连 → 先同步
     # 自动保存所有脏标签到原文件（autosave_on_exit），再写退出哨兵。
-    # page.window.on_event 在桌面端捕获窗口状态变化（Flet 0.86+ API）；
+    # page.window.on_event 捕获桌面端窗口状态变化；
     # on_disconnect 捕获 websocket 断连（含异常崩溃场景）。
     # 两者共同确保崩溃/退出前最后一次状态既落盘到原文件（自动保存开启时）
     # 也写入备份目录（哨兵 + 全量备份，未命名文档由恢复面板兜底）。
@@ -970,11 +970,9 @@ def App():
             return lambda: None
 
         def _on_window_event(e):
-            # Flet 0.86+：e.type 为 WindowEventType 枚举（.value 小写字符串）
-            # BLUR/FOCUS/MINIMIZE/HIDE/CLOSE 等，统一取 .value 小写比较
+            # e.type 为 WindowEventType 枚举（BLUR / MINIMIZE / HIDE / CLOSE…）
             etype = getattr(e, "type", None)
-            etype_val = etype.value if etype is not None else ""
-            etype_str = str(etype_val).lower() if etype_val else str(etype).lower()
+            etype_str = str(getattr(etype, "value", etype) or "").lower()
             if etype_str in ("blur", "minimize", "hide"):
                 ctx.trigger_autosave_now()
             elif etype_str == "close":
@@ -986,7 +984,6 @@ def App():
             ctx.autosave_on_exit()
             ctx.write_exit_sentinel()
 
-        # Flet 0.86+：page.window.on_event 替代旧的 page.on_window_event
         window = getattr(page, "window", None)
         try:
             if window is not None:

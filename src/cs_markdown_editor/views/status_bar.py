@@ -13,7 +13,7 @@
   传入，3 秒后自动清空（use_effect 计时器）。
 - 其余低频控件（侧边栏切换、脏标记图标、文件名、换行/拆分开关）随 props 声明式更新。
 
-注：Flet 0.86 声明式模型渲染后控件被冻结（Frozen controls cannot be updated），
+注：Flet 声明式模型渲染后控件被冻结（Frozen controls cannot be updated），
 故不能再用 ref.value=…; ref.update() 命令式改属性，须走 set_state 触发重渲染。
 """
 

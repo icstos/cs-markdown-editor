@@ -542,7 +542,7 @@ def test_flet_code_editor_dependency_removed():
 
 # ==================== 5. Tab / Shift+Tab 缩进 ====================
 #
-# 原生多行 TextField 不会插入制表符：Flutter 把 Tab 当焦点遍历键，Flet 1.0 没有
+# 原生多行 TextField 不会插入制表符：Flutter 把 Tab 当焦点遍历键，Flet 没有
 # Focus / Shortcuts 控件、TextField 也没有 on_key_down。真机探针实测：编辑级
 # KeyboardListener 能收到 Tab，但回调返回 True 拦不住遍历（KEYDOWN Tab 与 BLUR 同帧）。
 # 故缩进由组件自行写入，并把这随后的失焦当遍历副作用处理——本组测试锁定该行为。

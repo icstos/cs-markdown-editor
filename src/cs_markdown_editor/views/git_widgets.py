@@ -7,7 +7,7 @@
    也只降到 32），会顶破 Git 面板的紧凑行高。统一用固定尺寸
    ``Container(ink=True, width=height=GIT_ICON_SIZE)``（与 ``status_bar`` /
    ``activity_bar`` 同一惯例）。
-2. **不实现任何「渲染后改属性」**：Flet 1.0 组件在 render 后即冻结
+2. **不实现任何「渲染后改属性」**：Flet 组件在 render 后即冻结
    （``RuntimeError: Frozen controls cannot be updated.``），因此 hover / 高亮
    一律靠 props 计算，不做命令式 update。
 3. 颜色只走 ``styles.git_status_color()``（唯一取色口），不写死色值。
@@ -25,7 +25,6 @@ from cs_markdown_editor.views.native_scope import DOMAIN_GIT_COMMIT, native_focu
 
 __all__ = [
     "GIT_ICON_SIZE",
-    "divider_line",
     "empty_hint",
     "file_row",
     "filter_box",
@@ -34,7 +33,6 @@ __all__ = [
     "letter_badge",
     "multiline_box",
     "section_header",
-    "stat_badge",
 ]
 
 #: 紧凑图标按钮边长（与状态栏 / 活动栏一致的 22px 触控区）
@@ -127,18 +125,6 @@ def letter_badge(letter: str, kind: object, c) -> ui.Control:
             color=git_status_color(kind, c),
             font_family=FONT_MONO,
             weight=ui.FontWeight.W_700,
-        ),
-    )
-
-
-def stat_badge(text: str, color: str, bgcolor) -> ui.Control:
-    """统计徽章（+N / -N / ~N），与 ``views/diff_markers._stat_badge`` 同款。"""
-    return ui.Container(
-        bgcolor=bgcolor,
-        border_radius=Radius.SM,
-        padding=ui.Padding.symmetric(horizontal=Spacing.SM, vertical=1),
-        content=ui.Text(
-            text, size=10, color=color, font_family=FONT_MONO, weight=ui.FontWeight.W_600
         ),
     )
 
@@ -349,6 +335,3 @@ def multiline_box(
     )
 
 
-def divider_line(c) -> ui.Control:
-    """1px 分隔线。"""
-    return ui.Container(height=1, bgcolor=c.border)

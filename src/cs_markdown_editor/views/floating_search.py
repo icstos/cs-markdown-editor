@@ -10,8 +10,8 @@ Ctrl+F 唤起的「当前文档搜索」UI：固定悬浮、不遮挡编辑主�
 
 视觉：整条面板**就是一个搜索框**（填底 + 细边 + 大圆角 + 悬浮阴影），聚焦时
 外框与放大镜一起转主题色并加一圈 focus ring —— 内部不再套第二层描边，避免
-「框里还有框」的碎片感。侧边栏搜索框（views/_widgets._search_box）复用同一套
-外壳与紧凑按钮（_search_shell / _compact_btn / _option_pill）。
+「框里还有框」的碎片感。紧凑按钮与选项开关复用 views/_widgets 的
+_compact_btn / _option_pill；侧边栏搜索框走 ui.SearchField 统一外壳。
 
 设计约束：
 - 纯受控组件（props 驱动），不持有业务状态；

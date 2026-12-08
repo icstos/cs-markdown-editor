@@ -46,7 +46,6 @@ VIEW_HISTORY = "history"
 _SEC_STAGED = "staged"
 _SEC_UNSTAGED = "unstaged"
 _SEC_CONFLICTS = "conflicts"
-_SEC_UNTRACKED = "untracked"
 
 
 def git_panel_props(ctx) -> tuple[dict, dict]:

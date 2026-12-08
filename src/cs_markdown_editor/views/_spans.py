@@ -81,27 +81,6 @@ def apply_checked_style(spans: list[ui.TextSpan]) -> list[ui.TextSpan]:
     return result
 
 
-def strip_prefix_spans(spans: list[ui.TextSpan], prefix_len: int) -> list[ui.TextSpan]:
-    """从前缀 spans 中移除前缀长度的字符（任务列表用）。"""
-    if prefix_len <= 0:
-        return spans
-    result: list[ui.TextSpan] = []
-    remaining = prefix_len
-    for sp in spans:
-        if remaining <= 0:
-            result.append(sp)
-            continue
-        if len(sp.text) <= remaining:
-            remaining -= len(sp.text)
-            # 跳过该 span
-            continue
-        # 部分截断
-        new_sp = ui.TextSpan(text=sp.text[remaining:], style=sp.style)
-        result.append(new_sp)
-        remaining = 0
-    return result
-
-
 def spans_with_selection(
     line: Line,
     base: int,

@@ -1084,7 +1084,7 @@ def Sidebar(
     file_filter, set_file_filter = ui.use_state("")
     search_query, set_search_query = ui.use_state("")
     # 拖拽悬停高亮：当前悬停的放置目标文件夹路径（None = 无高亮）。
-    # Flet 0.86 冻结控件禁止命令式 update，高亮必须走 set_state 重渲染
+    # 冻结控件禁止命令式 update，高亮必须走 set_state 重渲染
     drop_hover_dir, set_drop_hover_dir = ui.use_state(None)
     # 替换状态：替换文本、当前匹配索引、替换后跳转索引
     replace_text, set_replace_text = ui.use_state("")

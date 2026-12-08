@@ -245,14 +245,6 @@ class GitRepository:
             return []
         return [r.strip() for r in res.stdout.splitlines() if r.strip()]
 
-    def default_branch_name(self) -> str:
-        """新建仓库时的默认分支名：优先用户配置，其次 main。"""
-        res = self.runner.run(
-            ["config", "--get", "init.defaultBranch"], check=False, timeout=8.0
-        )
-        name = res.stdout.strip() if res.ok else ""
-        return name or "main"
-
     def log(
         self,
         *,
@@ -420,25 +412,6 @@ class GitRepository:
         fd = parse_single_file_diff(res.stdout, path)
         fd.raw = res.stdout
         return fd
-
-    def commit_diff(self, sha: str) -> list[FileDiff]:
-        """整个提交的差异（多文件）。"""
-        res = self.runner.run(
-            [
-                "show",
-                "--no-color",
-                "--no-ext-diff",
-                "--find-renames",
-                "-U3",
-                "--format=",
-                sha,
-            ],
-            check=False,
-            timeout=40.0,
-        )
-        if not res.ok:
-            return []
-        return parse_unified_diff(res.stdout)
 
     def _untracked_diff(self, path: str) -> FileDiff:
         """为未跟踪文件合成全新增差异。"""
@@ -711,10 +684,6 @@ class GitRepository:
                 )
             raise classify_error(res.stderr or res.stdout, res.returncode, command=("git", *args))
         return (res.stdout + "\n" + res.stderr).strip()
-
-    def publish_branch(self, branch: str | None = None) -> str:
-        """首次推送并把本地分支关联到远端（``push -u``）。"""
-        return self.push(branch=branch, set_upstream=True)
 
     # ---------------------------------------------------------------- 分支
     def switch_branch(self, name: str) -> None:

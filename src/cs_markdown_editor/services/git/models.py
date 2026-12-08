@@ -452,10 +452,6 @@ class FileDiff:
     error: str = ""  # 解析或读取失败时的说明
 
     @property
-    def has_changes(self) -> bool:
-        return bool(self.hunks) or self.is_binary or bool(self.error)
-
-    @property
     def is_empty(self) -> bool:
         """完全无差异（例如文件已还原 / 内容一致）。"""
         return not self.hunks and not self.is_binary and not self.error
@@ -488,13 +484,6 @@ class SplitRow:
     right_kind: DiffLineKind
     is_hunk_header: bool = False
     header_text: str = ""
-
-    @property
-    def row_kind(self) -> DiffLineKind:
-        """整行着色类型：任一侧为增/删即取该侧（供行背景色）。"""
-        if self.left_kind != DiffLineKind.CONTEXT and self.left_kind != DiffLineKind.EMPTY:
-            return self.left_kind
-        return self.right_kind
 
 
 @dataclass(slots=True)

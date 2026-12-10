@@ -5,12 +5,11 @@
 - **定位**：对标 Typora 的光标级所见即所得（WYSIWYG）Markdown 桌面编辑器。核心能力：Stack 双层架构（底层渲染层 + 顶层透明 TextField 光标层）、像素级光标对齐（HarfBuzz）、IME 友好输入、软换行 2D 视觉行布局、多文档标签、文件对比 diff、拆分编辑器（左右独立标签组，同文件副本共享 document 实时同步）、侧边栏文件树（.lnk 快捷方式支持 + 外部变化实时监测）/大纲/搜索、快捷键自定义、自动保存与崩溃恢复。
 - **技术栈与版本**：
   - Python ≥ 3.12（`requires-python`，模型层用 `StrEnum`）
-  - **cs-ui ≥ 0.2.0，< 0.3**（唯一 UI 依赖；它自带受版本约束的 flet 1.1.x。声明式原语 `@ui.component` + `use_state`/`use_effect` + `@ui.observable`/`@ui.memo`，启动 `ui.run(main)` + `page.render(App)`）
+  - **cs-ui ≥ 1.2.0.dev0，< 1.3**（唯一 UI 依赖；它自带受版本约束的 flet 1.2.x。声明式原语 `@ui.component` + `use_state`/`use_effect` + `@ui.observable`/`@ui.memo`，启动 `ui.run(main)` + `page.render(App)`；`ui.DataTable` 的滚动模式已并入原独立表格扩展引擎，表格不再有独立依赖）
   - mistune ≥ 3.3.4（行内 AST 解析 + HTML 导出）
   - uharfbuzz ≥ 0.40.0（文本整形测量，与 Skia/Flutter 同引擎）
   - Pillow ≥ 12.3.0（图片尺寸读取）
   - Pygments ≥ 2.19.0（代码块语法分词，`services/code_highlight.py`；惰性导入）
-  - flet-datatable2 == 1.1.2（表格编辑岛屿；与 cs-ui 的 flet 版本成对 pin）
   - watchdog ≥ 4.0.0（外部修改检测，原生文件通知）
 - **UI 门面约定（改 UI 前必读，事实源 `.workbuddy/probe/ui_semantics_audit.py`）**：
   - 产品代码**只 `import ui`**，不直接 import flet。`ui.ft.X` 是 cs-ui 官方暴露的 flet 原生门面，仅在 cs-ui 同名组件语义不同时使用（Switch / Checkbox / Slider / Image / Markdown / Button / MenuBar / FilePicker）；迁移映射与冲突表见 `.workbuddy/probe/migrate_to_ui.py`。
@@ -76,7 +75,7 @@
 - 禁止 `utils/` 内出现任何 `import models/parser/services/views/app`；后果：破坏叶子层纯函数定位，工具函数被状态耦合污染。
 - 禁止绕过 `parser/__init__.py` 直接 `from parser.block import ...`（包外部调用方）；后果：绕过唯一聚合入口产生循环依赖风险。包内部子模块按 DAG 方向单向依赖。
 - 禁止视图层（`views/`）内实现 Markdown 解析/序列化逻辑；解析一律走 `parser`。后果：解析口径分裂，roundtrip 测试失效。
-- 禁止 UI 更新走命令式路径：不得手动增删控件、不得在组件渲染后手动 `control.update()`/`page.update()` 改 UI；一切界面变化由 `@ui.observable` 字段变更或 `use_state` 触发。后果：flet 1.1 组件在 render 中构建后被**冻结**，命令式 `row.update()` / `field.value = ...` / `field.selection = ...` 直接抛 `RuntimeError: Frozen controls cannot be updated.`；控件状态只能从渲染流入（写成渲染参数）。唯一例外是**方法调用**（如 `await field.focus()`）。
+- 禁止 UI 更新走命令式路径：不得手动增删控件、不得在组件渲染后手动 `control.update()`/`page.update()` 改 UI；一切界面变化由 `@ui.observable` 字段变更或 `use_state` 触发。后果：flet 1.2 组件在 render 中构建后被**冻结**，命令式 `row.update()` / `field.value = ...` / `field.selection = ...` 直接抛 `RuntimeError: Frozen controls cannot be updated.`；控件状态只能从渲染流入（写成渲染参数）。唯一例外是**方法调用**（如 `await field.focus()`）。
 - 禁止用 `control.ref = my_ref` 事后绑定 `ref`：`ref` 是 `InitVar`，只在 `__init__` 里由 `BaseControl.__post_init__` 绑定，事后赋值永不生效（`my_ref.current` 恒为 `None`，聚焦/读值静默失效）。必须在构造函数里传 `ref=`。
 - 禁止在事件回调里用 `e.control.value` 当"当前文本"：它是**渲染时**的取值，flet 不会把客户端输入回写到控件属性。拿它配 `e.selection` 的新偏移量做文本变换会用"旧文本 + 新偏移"越界裁剪，实测会吃掉用户刚输入的字符。文本一律以文档模型为唯一真相，回调里只记偏移量。
 - 禁止把 `KeyboardListener` 当作"需要撑满可用宽度的子项的父级"：它只把自己撑开，**不向 `content` 传递紧宽度**（内容拿到松约束）。后果：多行 `TextField` 缩到内在宽度（实测 728px 可用宽度下只有 300px），折行提前、块高变化。需要紧宽度时用 `Row([Container(expand=True, content=X)])`，监听器放最外层。

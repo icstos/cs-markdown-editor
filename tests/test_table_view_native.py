@@ -18,6 +18,7 @@
 """
 
 import sys
+import warnings
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -64,10 +65,13 @@ def _synthetic_table_lines(raws: list[str]) -> list[Line]:
 
 
 @contextmanager
-def _rendered(*, is_current_line: bool = False, lines=None):
+def _rendered(
+    *, is_current_line: bool = False, lines=None, content_width: float = CONTENT_WIDTH
+):
     """渲染 TableView 并交出 (harness, 记录到的 on_table_op 列表)。
 
-    `lines` 给了就用它（用于构造解析器产不出的形态，如单列表格）。
+    `lines` 给了就用它（用于构造解析器产不出的形态，如单列表格）；`content_width`
+    可传 `inf` 复现"关闭软换行"时的宽度边界。
     """
     lines = _table_lines() if lines is None else lines
     ops: list[tuple[str, dict]] = []
@@ -77,7 +81,7 @@ def _rendered(*, is_current_line: bool = False, lines=None):
         return tv.TableView(
             lines,
             0,
-            content_width=CONTENT_WIDTH,
+            content_width=content_width,
             clipboard_ref=None,
             on_change_cell=None,
             on_table_op=lambda op, params: ops.append((op, params)),
@@ -316,10 +320,15 @@ def test_long_cell_container_gets_tooltip_in_tree():
 
 
 def test_row_height_and_head_height_are_constants():
-    """行高来自模块常量：改行高必须改常量，不能各处写数字。"""
+    """行高来自模块常量：改行高必须改常量，不能各处写数字。
+
+    flet 1.2 把旧扩展的 `data_row_height` 并入了原生 `DataTable` 的
+    `data_row_min_height` / `data_row_max_height`（两者相等 = 行高恒定）。
+    """
     with _rendered() as (h, _ops):
         table = _data_table(h)
-        assert table.data_row_height == tv._DATA_ROW_H
+        assert table.data_row_min_height == tv._DATA_ROW_H
+        assert table.data_row_max_height == tv._DATA_ROW_H
         assert table.heading_row_height == tv._HEAD_ROW_H
 
 
@@ -641,3 +650,72 @@ def test_edit_tint_is_heaviest_of_the_state_palette():
     assert edit_alpha > chip_alpha, f"编辑态 {edit_alpha} 不重于活动列色片 {chip_alpha}"
     assert edit_alpha > band_alpha, f"编辑态 {edit_alpha} 不重于活动行行带 {band_alpha}"
     assert edit_alpha > col_alpha, f"编辑态 {edit_alpha} 不重于活动列底色 {col_alpha}"
+
+
+# ---------------------------------------------------------------------------
+# 9. cs-ui DataTable 迁移护栏（flet PR #7155：原独立表格引擎合并进 DataTable）
+# ---------------------------------------------------------------------------
+
+
+def test_uses_core_datatable_scrolling_mode():
+    """表格直接由 `ui.DataTable` 的滚动模式渲染，没有兼容层、没有弃用控件。"""
+    with _rendered() as (h, _ops):
+        table = _data_table(h)
+        assert type(table) is ft.DataTable, (
+            f"表格控件是 {type(table).__name__}，应是原生 DataTable（不是子类/兼容层）"
+        )
+        assert table.scroll is ft.ScrollMode.AUTO, "滚动模式未开启（表头不会固定）"
+        assert table.fixed_top_rows == 1, "表头未固定"
+        assert table.fixed_left_columns == 0
+        assert table.show_checkbox_column is False, "编辑器表格不该出现勾选列"
+
+
+def test_scrolling_mode_has_bounded_height_and_mapped_content_width():
+    """滚动模式必须有界高度；旧 `min_width` 语义搬到 `min_content_width`。"""
+    with _rendered() as (h, _ops):
+        table = _data_table(h)
+        expected_h = tv._HEAD_ROW_H + (ROWS_INCL_HEADER - 1) * tv._DATA_ROW_H
+        assert table.height == expected_h, (
+            f"表格高度 {table.height} 不等于 {expected_h}：滚动容器无界会显示错误控件，"
+            "或出现表格自身的纵向滚动条"
+        )
+        assert table.min_content_width == CONTENT_WIDTH
+        assert table.min_width is None, "旧字段 min_width 复活（它是外框约束，不是内容宽度）"
+
+
+def test_infinite_content_width_is_not_sent_to_client():
+    """关闭软换行时 `content_width=inf`：不能把 Infinity 下发给 Flutter。"""
+    with _rendered(content_width=float("inf")) as (h, _ops):
+        assert _data_table(h).min_content_width is None
+
+
+def test_table_bounds_is_the_single_source_of_sizes():
+    """尺寸换算集中在纯函数里，便于单独复算（渲染树断言 + 纯函数断言互补）。"""
+    assert tv._table_bounds(800.0, 3) == (800.0, tv._HEAD_ROW_H + 3 * tv._DATA_ROW_H)
+    assert tv._table_bounds(float("inf"), 2) == (None, tv._HEAD_ROW_H + 2 * tv._DATA_ROW_H)
+    assert tv._table_bounds(None, 0) == (None, tv._HEAD_ROW_H)
+
+
+def test_rendering_emits_no_deprecation_warning():
+    """渲染表格不得触发弃用告警（兼容层一旦回来，这里先红）。"""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        with _rendered() as (h, _ops):
+            assert _data_table(h) is not None
+
+
+def test_no_legacy_table_dependency_in_source_or_manifest():
+    """源码、依赖清单与文档里都不再保留旧表格包的引用。"""
+    root = Path(__file__).resolve().parents[1]
+    targets = [
+        root / "src" / "cs_markdown_editor" / "views" / "table_view.py",
+        root / "pyproject.toml",
+        root / "uv.lock",
+        root / "README.md",
+        root / "AGENT.md",
+        root / "docs" / "cmsite" / "_content.py",
+        root / "docs" / "cmsite" / "_sections.py",
+    ]
+    for path in targets:
+        text = path.read_text(encoding="utf-8").lower()
+        assert "datatable2" not in text, f"{path.name} 仍引用旧表格包"

@@ -1,4 +1,4 @@
-"""表格视图：基于 DataTable2 的 Typora/Word 风格表格渲染与编辑。
+"""表格视图：基于 cs-ui `DataTable` 滚动模式的 Typora/Word 风格表格渲染与编辑。
 
 表格作为独立可编辑岛屿（与代码块的 Flet 原生编辑框同构）：
 - 单击单元格进入编辑模式（TextField 替换 Text）
@@ -8,7 +8,7 @@
 - on_table_op 结构操作触发重渲染
 - table_nav_ref 供 editor.py _on_key_down 调用 Tab/Escape 导航
 
-四条几何/交互不变量（由 tests/test_table_view_native.py 逐条钉死）：
+五条几何/交互不变量（由 tests/test_table_view_native.py 逐条钉死）：
 
 1. **三态文字同 x**：表头 / 数据格 / 编辑框的**字形左缘必须落在同一条竖线上**
    （真机复核：浏览态 474/1003 ↔ 编辑态 474/1003，物理 px，DPR 1.5）。三态共用
@@ -57,24 +57,6 @@ from cs_markdown_editor.styles import (
 from cs_markdown_editor.utils.table_helpers import ALIGN_RE, split_row
 from cs_markdown_editor.views.segment_view import segment_to_span
 
-# flet_datatable2 只在真正渲染表格时才需要：该包导入成本高（~54ms，连带大量
-# flet 控件子模块）。首启空白文档 / 不含表格的文档可完全跳过，故改为首次用到
-# 时惰性导入（缺失时回退 ft.DataTable）。
-_DataTable2 = None
-
-
-def _data_table2_cls():
-    """惰性获取 DataTable2 类（导入失败回退 ft.DataTable）。"""
-    global _DataTable2
-    if _DataTable2 is None:
-        try:
-            from flet_datatable2 import DataTable2
-        except Exception:  # pragma: no cover
-            from ui import DataTable as DataTable2
-        _DataTable2 = DataTable2
-    return _DataTable2
-
-
 # ---------------------------------------------------------------------------
 # 几何常量（单元格三态共用，禁止各处另写数字）
 # ---------------------------------------------------------------------------
@@ -106,7 +88,7 @@ _HEAD_ROW_H = 36
 # 逻辑 px），故所有子项都必须显式定高。
 _TB_H = 22
 
-# 单元格 tooltip 的触发门槛（可见字符数）。表头的单元格宽度由 DataTable2 在
+# 单元格 tooltip 的触发门槛（可见字符数）。表头的单元格宽度由 DataTable 在
 # 客户端按内容分配，Python 侧拿不到真实列宽，无法精确判断"是否会被省略号裁掉"；
 # 故取一个**偏保守**的字符数门槛：宁可多挂一个 tooltip（用户不悬停就没有成本），
 # 也不要漏掉真正被裁掉的单元格。20 个 CJK 字 ≈ 280px，已超过多数文档表格的列宽。
@@ -116,6 +98,23 @@ _TOOLTIP_MIN_CHARS = 20
 # ---------------------------------------------------------------------------
 # 辅助函数
 # ---------------------------------------------------------------------------
+
+
+def _table_bounds(content_width: float | None, data_row_count: int) -> tuple[float | None, float]:
+    """滚动模式 `ui.DataTable` 的两个尺寸边界，返回 (min_content_width, height)。
+
+    `scroll` 一旦设置，表格就自带双向滚动并要求**有界高度**（无界时客户端会显示
+    错误控件）。本项目的表格是文档里的一段内容，不是独立滚动窗格：高度由常量行高
+    精确算出，表格自身纵向不溢出，外层编辑器 `ListView` 仍是唯一纵向滚动容器。
+
+    `min_content_width` 接替旧扩展的 `min_width`：宽度不足时列保持总宽并出现
+    横向滚动。`content_width=inf`（关闭软换行）时不能下发 `Infinity` —— 那不是合法
+    JSON，Flutter 解析失败会只显示首列；`None` 才是"按内容自适应"的正确表达。
+    """
+    min_content_width = (
+        content_width if content_width and content_width != float("inf") else None
+    )
+    return min_content_width, _HEAD_ROW_H + data_row_count * _DATA_ROW_H
 
 
 def _parse_table_lines(
@@ -1079,32 +1078,25 @@ def TableView(
         vertical_alignment=ui.CrossAxisAlignment.CENTER,
     )
 
-    # ---- DataTable2 ----
-    # min_width 不支持 float("inf")：word_wrap=False 时 content_width=inf，
-    # JSON 序列化为 "Infinity"（非标准），Flutter 无法解析导致渲染异常
-    # （如只显示首列）。转为 None 让 DataTable2 自适应内容宽度。
-    _min_w = (
-        content_width if (content_width and content_width != float("inf")) else None
-    )
-    table = _data_table2_cls()(
+    # ---- cs-ui DataTable（滚动模式，flet 1.2 起合并了原独立表格扩展引擎）----
+    # 字段映射（PR #7155）：min_width → min_content_width，data_row_height →
+    # data_row_min_height / data_row_max_height；其余同名。高度必须显式给，滚动
+    # 模式在无界父容器里会渲染错误控件（见 _table_bounds）。
+    min_content_width, table_height = _table_bounds(content_width, len(data_rows))
+    table = ui.DataTable(
         columns=columns,
         rows=data_rows,
+        scroll=ui.ScrollMode.AUTO,
+        height=table_height,
         column_spacing=12,
         horizontal_margin=8,
-        data_row_height=_DATA_ROW_H,
+        data_row_min_height=_DATA_ROW_H,
+        data_row_max_height=_DATA_ROW_H,
         heading_row_height=_HEAD_ROW_H,
         divider_thickness=1,
         horizontal_lines=ui.BorderSide(1, _safe_color(c.border, 0.08)),
         vertical_lines=ui.BorderSide(1, _safe_color(c.border, 0.06)),
-        border=ui.TableBorder.all(
-            1,
-            _safe_color(c.border, 0.10),
-        )
-        if hasattr(ui, "TableBorder")
-        else ui.Border.all(
-            1,
-            _safe_color(c.border, 0.10),
-        ),
+        border=ui.Border.all(1, _safe_color(c.border, 0.10)),
         border_radius=12,
         show_bottom_border=True,
         # 表头底色：4% → 6%。4% 时表头与数据行的色差只有 (245,249,254) vs
@@ -1124,7 +1116,7 @@ def TableView(
         show_checkbox_column=False,
         fixed_top_rows=1,
         fixed_left_columns=0,
-        min_width=_min_w,
+        min_content_width=min_content_width,
     )
 
     container_bg = _safe_color(c.code_bg, 0.55)

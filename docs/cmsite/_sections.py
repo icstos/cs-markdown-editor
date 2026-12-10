@@ -691,7 +691,7 @@ def _tech_stack(c, narrow: bool) -> ui.Control:
                     spacing=10,
                     vertical_alignment=ui.CrossAxisAlignment.CENTER,
                     controls=[
-                        # 124 是「flet-datatable2」这类最长包名的实测宽度；96 会把
+                        # 124 是「cs-ui / uharfbuzz」这类最长包名的实测宽度；96 会把
                         # 它挤成两行，名字列一折行整张表就散架了。
                         ui.Container(width=124, content=name),
                         ui.Container(width=76, content=version),

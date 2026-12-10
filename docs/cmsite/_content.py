@@ -352,11 +352,11 @@ class TechItem:
 
 
 TECH_STACK: tuple[TechItem, ...] = (
-    TechItem("flet", "== 1.0.4", "声明式 UI：@ft.component / use_state / observable / memo"),
+    TechItem("cs-ui", "1.2 dev", "唯一 UI 门面：flet 1.2 声明式原语 + 公共组件"),
+    TechItem("flet", "1.2 dev", "声明式 UI：@ft.component / use_state / observable / memo"),
     TechItem("mistune", ">= 3.3.4", "行内与块级解析、HTML 导出"),
     TechItem("uharfbuzz", ">= 0.40", "文本整形测量，与 Skia 同引擎"),
     TechItem("Pygments", ">= 2.19", "代码分词，未知语言回退纯文本"),
-    TechItem("flet-datatable2", "== 1.0.4", "表格渲染与单元格编辑"),
     TechItem("Pillow", ">= 12.3", "读图片尺寸、等比缩放"),
     TechItem("watchdog", ">= 4.0", "监听原文件的外部改动"),
     TechItem("Python", ">= 3.12", "用到 StrEnum 与 PEP 695 语法"),
@@ -370,7 +370,7 @@ pip install -e .
 python main.py
 
 # 方式二：只装运行时依赖
-pip install flet mistune uharfbuzz pygments flet-datatable2 pillow watchdog
+pip install "cs-ui>=1.2.0.dev0,<1.3" mistune uharfbuzz pygments pillow watchdog
 python main.py"""
 
 # ---------------------------------------------------------------------------

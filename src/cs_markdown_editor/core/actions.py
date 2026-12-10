@@ -107,7 +107,7 @@ class EditorActions:
     code_caret_ref: ui.Ref
     handle_code_exit: Callable[[str], bool]
 
-    # ---- 表格（始终可编辑 DataTable2 独立岛屿）----
+    # ---- 表格（始终可编辑的 cs-ui DataTable 独立岛屿）----
     table_focus_ref: ui.Ref
 
     # ---- 状态栏 ----

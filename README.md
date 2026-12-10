@@ -1,6 +1,6 @@
 # Markdown 编辑器
 
-基于 [cs-ui](https://github.com/icstos/cs-ui)（Flet 1.1 声明式组件库）与 [mistune](https://mistune.lepture.com/) 实时解析，对标 [Typora](https://typora.io/) 的**光标级所见即所得（WYSIWYG）**编辑体验。
+基于 [cs-ui](https://github.com/icstos/cs-ui)（Flet 1.2 声明式组件库）与 [mistune](https://mistune.lepture.com/) 实时解析，对标 [Typora](https://typora.io/) 的**光标级所见即所得（WYSIWYG）**编辑体验。
 
 采用 **Stack 双层架构**：底层渲染层始终以渲染样式呈现 Markdown，顶层透明 TextField 承载光标与输入。每个字符输入即时渲染到文档，光标与渲染层文字像素级对齐——彻底消除传统「源码 / 预览」双栏割裂与「段级编辑」的语法噪声跳变。
 
@@ -41,7 +41,7 @@
 | 行间公式 | `$$...$$`；浏览态 ft.Markdown 渲染 LaTeX，点击进入编辑态同时显示源码编辑器与实时渲染预览（垂直堆叠） |
 | 分隔线 | `---` / `***` / `___` |
 | 目录 | `[toc]` 卡片式目录：头部图标 + 标题 + 计数，彩色细竖线区分标题级别，同级别左对齐，H1/H2 加粗；点击条目跳转对应标题（带高亮脉冲反馈） |
-| 表格 | 基于 flet-datatable2，单击单元格编辑（**编辑态底色铺满整格**、且与浏览态**文字左缘同 x**，点进去不跳字），行列增删、对齐设置、**删除整张表**、`Tab` / `Enter` 单元格导航（末格 `Tab` 新增行）、右键菜单；单元格**单行 + 省略号**（行高恒定，完整内容走 hover tooltip）；表头/当前行/当前列三重定位高亮；无活动单元格时行/列操作自动置灰；自管理独立岛屿 |
+| 表格 | 基于 cs-ui `DataTable` 滚动模式，单击单元格编辑（**编辑态底色铺满整格**、且与浏览态**文字左缘同 x**，点进去不跳字），行列增删、对齐设置、**删除整张表**、`Tab` / `Enter` 单元格导航（末格 `Tab` 新增行）、右键菜单；单元格**单行 + 省略号**（行高恒定，完整内容走 hover tooltip）；表头/当前行/当前列三重定位高亮；无活动单元格时行/列操作自动置灰；自管理独立岛屿 |
 | 图片 | `![alt](url)` 独占一行时渲染为 `ft.Image`（等比缩放，读取失败显示占位）；左键进入源码编辑，右键菜单（拷贝 Markdown / 拷贝图片 / 另存为 / 删除）；支持本地路径 / http(s) URL / data URI |
 
 ### 行内格式
@@ -91,12 +91,11 @@
 
 | 依赖 | 用途 |
 |------|------|
-| [cs-ui](https://github.com/icstos/cs-ui) ≥ 0.2.0，< 0.3 | **唯一 UI 依赖**，基于受版本约束的 flet 1.1.x：`@ui.component` + `use_state` / `use_effect` + `@ui.observable` / `@ui.memo`，启动 `ui.run(main)` + `page.render(App)`。未覆写的 flet 名字由 `ui` 透传；同名但语义不同的控件走 `ui.ft.X` 兼容门面 |
+| [cs-ui](https://github.com/icstos/cs-ui) ≥ 1.2.0.dev0，< 1.3 | **唯一 UI 依赖**，基于受版本约束的 flet 1.2.x：`@ui.component` + `use_state` / `use_effect` + `@ui.observable` / `@ui.memo`，启动 `ui.run(main)` + `page.render(App)`。未覆写的 flet 名字由 `ui` 透传；同名但语义不同的控件走 `ui.ft.X` 兼容门面；表格直接使用 `ui.DataTable` 的滚动模式（原独立表格扩展引擎已并入 flet 核心） |
 | [mistune](https://mistune.lepture.com/) ≥ 3.3.4 | 行内 AST 解析；HTML 导出（含 strikethrough / mark / 上下标 / 表格等插件） |
 | [uharfbuzz](https://github.com/harfbuzz/uharfbuzz) ≥ 0.40.0 | 文本整形测量（与 Skia/Flutter 同引擎，光标像素级对齐渲染层文字） |
 | [Pillow](https://pillow.readthedocs.io/) ≥ 12.3.0 | 图片尺寸读取与缩放 |
 | [Pygments](https://pygments.org/) ≥ 2.19.0 | 代码块语法分词（`services/code_highlight.py`，惰性导入；未知语言 / 超长代码回退纯文本，仅失去上色） |
-| [flet-datatable2](https://pub.dev/packages/flet_datatable2) == 1.1.2 | 表格渲染与编辑（DataTable 扩展，固定表头 / 单元格编辑）；与 cs-ui 的 flet 版本成对 pin |
 | watchdog ≥ 4.0.0 | 文件树外部修改检测 |
 
 > **Python** ≥ 3.12（`pyproject.toml`）；模型层使用 `StrEnum`（3.11+ 特性）
@@ -113,9 +112,13 @@ python main.py
 或安装依赖后运行：
 
 ```bash
-pip install "cs-ui>=0.2.0,<0.3" "flet-datatable2==1.1.2" mistune pillow uharfbuzz pygments watchdog
+pip install "cs-ui>=1.2.0.dev0,<1.3" mistune pillow uharfbuzz pygments watchdog
 python main.py
 ```
+
+> cs-ui 1.2 dev 尚未发布到 PyPI：本地开发把 `cs-ui` 检出到与本仓库同级的目录，用
+> `uv sync`（`pyproject.toml` 已配本地可编辑源）即可复现；`pip install -e .` 则复用
+> 当前环境里已装好的 cs-ui 1.2。
 
 安装后也可通过入口命令启动：
 
@@ -384,7 +387,7 @@ Document ─── Line ─── Segment
   → 渲染层 Text 显示新内容，TextField 重新定位到新光标位置
 ```
 
-**围栏岛屿**（CODE / TABLE / MATH / HR / TOC）：自管理独立控件，不进入 Stack。代码块用 Flet 原生双态（`views/code_block.py`：高亮浏览 + 多行 `TextField` 编辑）；表格用 `DataTable2` 单元格编辑；公式 / 分隔线 / TOC 视图态渲染。
+**围栏岛屿**（CODE / TABLE / MATH / HR / TOC）：自管理独立控件，不进入 Stack。代码块用 Flet 原生双态（`views/code_block.py`：高亮浏览 + 多行 `TextField` 编辑）；表格用 cs-ui `DataTable` 滚动模式 + 单元格编辑（行高由常量锁定，滚动容器有界）；公式 / 分隔线 / TOC 视图态渲染。
 
 ### 像素布局与命中测试（`views/pixel_layout.py`）
 
@@ -685,7 +688,7 @@ cs-markdown-editor/
         ├── pixel_layout.py      # LineLayoutCache：像素布局缓存 + cursor_px + hit_test
         ├── segment_view.py      # 段级 TextSpan 渲染（含向外选区字符级高亮）
         ├── key_bindings.py      # KeyDispatcher：浏览/编辑两层 + outward 拦截 + 快捷键捕获 + 原生控件守卫
-        ├── table_view.py        # 表格视图：DataTable2 单元格编辑、行列增删、对齐、删除整表、Tab/Enter 导航
+        ├── table_view.py        # 表格视图：cs-ui DataTable 滚动模式 + 单元格编辑、行列增删、对齐、删除整表、Tab/Enter 导航
         ├── diff_view.py         # 文件对比：compute_diff_for_editors 行级 diff + compute_changed_ranges 字符区间
         ├── file_dialogs.py      # 文件操作对话框：新建文件/文件夹/重命名/删除确认
         ├── toolbar.py           # 格式工具栏：块级/行内按钮，tooltip 动态显示自定义键位
@@ -740,9 +743,9 @@ tests/                      # 单元测试（python -m pytest tests/ -q，共 97
 - **原子化重解析**：高频编辑路径用 `reparse_line_atomic`（仅触发 1 次 observable 通知，替代 `reparse_line` 的 2-7 次）
 - **`ft.memo` 行级缓存**：`LineView` 用 `@ft.memo` 装饰，非激活行的 prop 集合稳定（`line` / `line_idx` / `content_width` / `line_height` + 版本号 prop + 回调），cursor 移动时仅旧激活行 + 新激活行 prop 变化，其余 N-2 行直接复用缓存
 - **块级前缀也是段**：`#`、`-`、`>` 统一抽象为 `Segment`；标题在阅读态隐藏前缀、编辑态整行原文
-- **独立岛屿架构**：代码块（`views/code_block.py`，Flet 原生双态）与表格（flet-datatable2）作为自管理独立岛屿，不走 active/draft 系统；内部自管编辑状态，通过 `on_change_*` 原地更新行模型避免频繁重渲染致光标跳动，仅在行数变化时触发重渲染更新高度
+- **独立岛屿架构**：代码块（`views/code_block.py`，Flet 原生双态）与表格（cs-ui `DataTable` 滚动模式）作为自管理独立岛屿，不走 active/draft 系统；内部自管编辑状态，通过 `on_change_*` 原地更新行模型避免频繁重渲染致光标跳动，仅在行数变化时触发重渲染更新高度
 - **代码块 / 表格聚焦守卫**：`code_focus_ref` / `table_focus_ref` 跟踪聚焦状态，`KeyDispatcher` 据此跳过全局导航 / 剪贴板键，交由原生 TextField 处理 Tab / Enter / Backspace / 方向键 / 复制
-- **表格四条几何 / 交互不变量**（`views/table_view.py` 模块 docstring，逐条由 `tests/test_table_view_native.py` 钉死）：① **三态文字同 x** —— 表头 / 数据格 / 编辑框的字形左缘落在同一条竖线（表头**不放常驻装饰控件**；编辑框要扣掉 `ft.TextField` 的固有行首内缩 `_EDIT_LEAD_INSET`，"padding 同值"并不够）；② **网格行高恒定** —— 单元格单行 + 省略号，完整内容走 tooltip（行高随内容浮动会让进出编辑产生高度跳动，也让 `views/editor/_scroll.py` 按行数估的滚动范围失准）；③ **工具栏行高锁 `_TB_H`** —— 行高由最高子项决定，故内部不得出现 Material 固有尺寸控件，统一用固定高度 `Container(ink=True)` 与自绘触发器；④ **操作目标显式** —— 行/列级操作在没有活动单元格时置灰
+- **表格五条几何 / 交互不变量**（`views/table_view.py` 模块 docstring，逐条由 `tests/test_table_view_native.py` 钉死）：① **三态文字同 x** —— 表头 / 数据格 / 编辑框的字形左缘落在同一条竖线（表头**不放常驻装饰控件**；编辑框 `filled=False` + 底面单独着色，"padding 同值"才真的同 x）；② **编辑态铺满整格** —— 底面 `Container(alignment=...)` 吃满单元格，输入框自身不上色，避免"格中格"；③ **网格行高恒定** —— 单元格单行 + 省略号，完整内容走 tooltip（行高随内容浮动会让进出编辑产生高度跳动，也让 `views/editor/_scroll.py` 按行数估的滚动范围失准）；④ **工具栏行高锁 `_TB_H`** —— 行高由最高子项决定，故内部不得出现 Material 固有尺寸控件，统一用固定高度 `Container(ink=True)` 与自绘触发器；⑤ **操作目标显式** —— 行/列级操作在没有活动单元格时置灰
 - **`ft.DataRow.color` 是 `ControlStateValue` 且优先于表级 `data_row_color`**：只要它恒为非 `None`，表级的 `HOVERED` / `PRESSED` 就会被整个遮住（悬停高亮沦为死配置）。表格的行底三种语义（斑马 / 悬停 / 当前行）**只写在 `DataRow.color` 的状态映射里**，表级 `data_row_color` 刻意不设，单一来源
 - **结构操作重建新 Line 对象**：表格 `add_col` / `delete_col` / `set_align` / `delete_table` 等原地修改 `lines[i].raw` 时，必须创建新 `Line` 对象替换，否则 `document.lines = lines` 浅拷贝元素引用不变，observable 判定未变化不触发重渲染
 - **渲染态选区包裹行内格式**：渲染态选中文字产生 `outward_sel` 而非 `active`，`toggle_inline` / `toggle_link` 在 `cursor_li is None` 时检查 `outward_sel_ref`，同段选区在 raw 两侧插入包裹标记并 `reparse_line`；跨段选区静默跳过

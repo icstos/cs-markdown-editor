@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 import types
 from collections.abc import Iterator
@@ -54,10 +55,9 @@ class _StubConn:
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
 
-        try:
+        # 收尾阶段尽力而为：超时 / 循环已停都直接继续。
+        with contextlib.suppress(Exception):
             asyncio.run_coroutine_threadsafe(_drain(), self.loop).result(timeout=2)
-        except Exception:  # noqa: BLE001 - 收尾阶段尽力而为：超时/循环已停都直接继续
-            pass
         self.loop.call_soon_threadsafe(self.loop.stop)
         self._thread.join(timeout=2)
         if not self.loop.is_running():
@@ -77,6 +77,16 @@ class _HarnessSession(Session):
         super().__init__(*args, **kwargs)
         self.sent: list[Any] = []
         self._harness_effects = effects
+
+    def start_updates_scheduler(self) -> None:
+        """禁止 flet 的后台调度器：夹具自己同步 drain 两个队列。
+
+        父类会把 ``__pending_updates``（一个 set）交给后台任务遍历，而夹具的
+        ``_drain`` 同时也在遍历同一个集合：两边同时跑会出现
+        ``Set changed size during iteration`` 或直接漏掉一次渲染，测试因此
+        随机失败（同一份代码连续三次结果不同）。真机只有后台调度器一条路径，
+        夹具只保留自己的同步路径，语义不变。
+        """
 
     def schedule_effect(self, hook: Any, is_cleanup: bool) -> None:
         """把不同 flet 版本的 effect 入队格式统一成夹具的 ``(hook, is_cleanup)``。

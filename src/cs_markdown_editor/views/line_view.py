@@ -371,7 +371,7 @@ def LineView(
     line_seg_count: int = 0,
     # 主题失效 prop：切换主题时 line/版本号/回调均不变，ft.memo 会复用缓存
     # 跳过函数体执行，导致 _current_colors() 不被重新调用，行内代码、公式、
-    # 引用、列表、标题色与代码块的 code_syntax 停留在旧主题。
+    # 引用、列表、标题色停留在旧主题。
     # 通过 theme_mode 变化触发 memo 失效，重新执行函数体取色。LineView
     # 内部不读取此值（_current_colors 直接读 page.theme_mode，已由 App
     # 在渲染期同步写入），仅作 memo 触发用。
@@ -468,7 +468,7 @@ def LineView(
     + 版本号 prop + 回调），cursor 移动时仅旧激活行 + 新激活行 prop 变化，
     其余 N-2 行 ft.memo 直接复用缓存，跳过 Python 函数体执行。主题切换时
     line/版本号/回调均不变，靠 theme_mode prop 变化触发 memo 失效，让
-    _current_colors() 与代码块的 code_syntax 重新取最新主题色。
+    _current_colors() 重新取最新主题色。
     """
     c = _current_colors()
     base = block_text_size(line.block_type, line.level, body_font_size)
@@ -887,7 +887,7 @@ def LineView(
             )
         if sec_overlays:
             inner = ui.Stack(
-                controls=[inner] + sec_overlays,
+                controls=[inner, *sec_overlays],
                 width=float("inf"),
             )
 

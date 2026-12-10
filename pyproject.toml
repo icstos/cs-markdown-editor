@@ -15,7 +15,6 @@ dependencies = [
     "mistune>=3.3.4",
     "pillow>=12.3.0",
     "uharfbuzz>=0.40.0",
-    "pygments>=2.19.0",
     "watchdog>=4.0.0",
 ]
 

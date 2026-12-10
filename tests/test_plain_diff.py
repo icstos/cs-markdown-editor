@@ -30,11 +30,11 @@ from cs_markdown_editor.app._diff_controller import build_diff_controller
 from cs_markdown_editor.services.document_loader import load_document, parse_document_text
 from cs_markdown_editor.services.file_io import read_text_detailed
 from cs_markdown_editor.styles import get_colors
-from tests.harness import RenderHarness, walk
 from cs_markdown_editor.views import code_block as blk
 from cs_markdown_editor.views.code_block import diff_line_palette
 from cs_markdown_editor.views.diff_view import compute_changed_ranges, compute_diff_for_editors
 from cs_markdown_editor.views.editor import MarkdownEditor
+from tests.harness import RenderHarness, walk
 
 LEFT = "import os\n\ndef main():\n    print('hi')\n    return 0\n"
 RIGHT = "import os\nimport sys\n\ndef main():\n    print('hello')\n    return 0\n"
@@ -464,7 +464,7 @@ def test_emphasize_spec_keeps_text_intact():
     这条是"重排行号 / 丢字符"这类缺陷的唯一护栏——多切一刀少切一刀，
     用户看到的就是代码缺字，而且只在对比视图里出现，最难被发现。
     """
-    from cs_markdown_editor.services.code_highlight import highlight_lines
+    from ui.input.code import highlight_lines
 
     code = "    print('hello')  # 注释 emoji: X"
     spec = highlight_lines(code, "python")[0]
@@ -479,7 +479,7 @@ def test_emphasize_spec_keeps_text_intact():
 
 def test_emphasize_spec_clamps_out_of_range():
     """越界区间一律钳制（diff 尚未重算时区间可能比现行更长）。"""
-    from cs_markdown_editor.services.code_highlight import highlight_lines
+    from ui.input.code import highlight_lines
 
     spec = highlight_lines("abc", "python")[0]
     out = blk._emphasize_spec(spec, [(1, 99)])

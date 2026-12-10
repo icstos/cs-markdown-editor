@@ -42,23 +42,24 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ui import ft
+from ui.input.code import (
+    CODE_SYNTAX_LIGHT,
+    DEFAULT,
+    clear_highlight_cache,
+    highlight_lines,
+)
 
 # flet 自己就是用它把 Dart 侧上报的属性写回服务端控件的（见 `Session.apply_patch`）。
 from tests._flet_internals import patch_dataclass
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.models.document import BlockType  # noqa: E402
-from cs_markdown_editor.parser import parse_markdown  # noqa: E402
-from cs_markdown_editor.services.code_highlight import (  # noqa: E402
-    DEFAULT,
-    clear_highlight_cache,
-    highlight_lines,
-)
-from cs_markdown_editor.styles import FONT_MONO, Spacing, get_colors  # noqa: E402
-from tests.harness import RenderHarness, walk  # noqa: E402
-from cs_markdown_editor.views import code_block as blk  # noqa: E402
-from cs_markdown_editor.views import line_view as lv  # noqa: E402
+from cs_markdown_editor.models.document import BlockType
+from cs_markdown_editor.parser import parse_markdown
+from cs_markdown_editor.styles import FONT_MONO, Spacing, get_colors
+from cs_markdown_editor.views import code_block as blk
+from cs_markdown_editor.views import line_view as lv
+from tests.harness import RenderHarness, walk
 
 # 含空行、缩进、字符串，覆盖"空行行盒高度"与多类语义色
 RAW_CODE = "import os\n\ndef main():\n    print('hi')\n"
@@ -253,13 +254,12 @@ def _enter_edit(h: RenderHarness) -> ft.TextField:
     （挂载当次会被 Flutter 的聚焦动作覆盖，见 `_settle_edit_focus`）。因此返回的是
     重渲染后的编辑框对象。
     """
-    entry = [
-        n
-        for n in h.find(
+    entry = list(
+        h.find(
             lambda n: getattr(n, "on_click", None) is not None
             and getattr(n, "key", None) == "line-0"
         )
-    ]
+    )
     assert entry, "未找到块级容器点击入口（block frame on_click）"
     h.interact(entry[0].on_click, None)
     fields = _edit_fields(h)
@@ -424,8 +424,7 @@ def test_empty_line_keeps_line_box():
 
 
 def test_syntax_spans_use_theme_colors():
-    """语法高亮确实上色：关键字 / 字符串命中主题 code_syntax 配色。"""
-    light = get_colors(ft.ThemeMode.LIGHT)
+    """语法高亮确实上色：关键字 / 字符串命中 cs-ui 内置语义色板。"""
     with _rendered() as h:
         # 每个逻辑行是独立 Text，需聚合全部行才覆盖到字符串所在的那一行
         colors = [
@@ -434,8 +433,8 @@ def test_syntax_spans_use_theme_colors():
             for span in (getattr(node, "spans", None) or [])
             if span.style is not None
         ]
-        assert light.code_syntax["kw"] in colors, "关键字未按主题色上色"
-        assert light.code_syntax["str"] in colors, "字符串未按主题色上色"
+        assert CODE_SYNTAX_LIGHT["kw"] in colors, "关键字未按主题色上色"
+        assert CODE_SYNTAX_LIGHT["str"] in colors, "字符串未按主题色上色"
         assert len(set(colors)) >= 3, "语义色种类过少，疑似整体回退为单色"
 
 
@@ -512,13 +511,12 @@ def test_edit_field_ref_is_assigned():
     harness = RenderHarness()
     try:
         harness.render(_Probe)
-        entry = [
-            n
-            for n in harness.find(
+        entry = list(
+            harness.find(
                 lambda n: getattr(n, "on_click", None) is not None
                 and getattr(n, "key", None) == "line-0"
             )
-        ]
+        )
         harness.interact(entry[0].on_click, None)
         assert shared.current is not None, "code_field_ref 未被赋值为编辑框"
         assert isinstance(shared.current, ft.TextField)
@@ -530,10 +528,10 @@ def test_edit_field_ref_is_assigned():
 
 
 def test_flet_code_editor_dependency_removed():
-    """flet-code-editor 已彻底移除，改由 pygments 提供分词。"""
+    """flet-code-editor 与 pygments 都归零：分词依赖由 cs-ui 单一声明。"""
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "flet-code-editor" not in pyproject, "依赖清单仍残留 flet-code-editor"
-    assert "pygments" in pyproject, "依赖清单缺少 pygments"
+    assert "pygments" not in pyproject, "pygments 应由 cs-ui 声明，项目不该重复"
 
     for rel in ("views/code_block.py", "views/line_view.py", "views/editor/_render.py"):
         src = (SRC / rel).read_text(encoding="utf-8")

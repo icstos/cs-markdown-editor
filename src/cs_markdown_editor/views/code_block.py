@@ -6,9 +6,9 @@
 本模块不再自己拼工具栏。这里只做两件项目专属的事：
 
 1. **块级装配**：``_block_frame.wrap_block`` 负责缩进 / diff / 当前行 / 高度上报；
-2. **配色与度量注入**：项目自己的 Pygments 分词、HarfBuzz 精确字宽、主题色，
-   通过 ``palette`` / ``segments`` / ``layout`` 传给 cs-ui，保证像素与以前一致；
-   顶部行的文案 / 剪贴板 / 折叠回调则通过 ``CodeHeader`` 注入。
+2. **配色与度量注入**：HarfBuzz 精确字宽、主题色通过 ``palette`` / ``layout``
+   注入 cs-ui，保证像素与以前一致；语法分词已完全交由 cs-ui 内置，语言标识
+   经 ``language`` 传入；顶部行的文案 / 剪贴板 / 折叠回调走 ``CodeHeader``。
 
 契约不变：``on_change / on_focus / on_blur / on_selection_change`` 四件套的语义、
 ``code_field_ref``、进入编辑的一次性请求（``enter_seq``/``enter_off``）都与旧实现
@@ -50,7 +50,6 @@ from ui.input._code_text import (
 
 from cs_markdown_editor.models.document import Line
 from cs_markdown_editor.services.clipboard import copy_code_to_clipboard
-from cs_markdown_editor.services.code_highlight import highlight_lines
 from cs_markdown_editor.styles import (
     FONT_MONO,
     Elevation,
@@ -291,7 +290,7 @@ def render_code_block(
 
     content = _editor_impl(
         code,
-        segments=highlight_lines(code, lang),
+        language=lang,
         palette=CodePalette(
             fg=c.code_block_fg,
             bg=c.code_block_bg,
@@ -302,7 +301,6 @@ def render_code_block(
             selection=selection_highlight_bg(),
             link=c.link,
             muted=c.muted,
-            syntax=dict(c.code_syntax),
         ),
         shadow=card_shadow(Elevation.LOW, is_dark),
         font_family=FONT_MONO,

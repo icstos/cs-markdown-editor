@@ -69,6 +69,8 @@ _hb_faces: dict[str, _hb.Face] = {}
 # Font 缓存：(字体族, 字号) -> (Font, upem)（按字号缩放后的实例）
 _hb_fonts: dict[tuple[str, int], tuple[_hb.Font, int]] = {}
 # 单字符宽度缓存：(字符, 字体族, 字号) -> 像素宽度（行内逐字符累加高频调用）
+# 长会话里读过多份文档后字符集合会持续累积，故同样设上界（FIFO 淘汰）。
+_CHAR_WIDTH_CACHE_MAX = 32768
 _char_width_cache: dict[tuple[str, str, int], float] = {}
 
 # 多字符文本测量 LRU 缓存：(text, font_family, size) -> 测量结果
@@ -147,6 +149,8 @@ def _get_hb_font(font_family: str, size: int) -> tuple[_hb.Font, int] | None:
         face = _hb.Face(blob)
         _hb_faces[font_family] = face
         _has_cjk_cache[font_family] = _face_has_cjk_glyphs(face)
+        if len(_has_cjk_cache) > _HAS_CJK_CACHE_MAX:
+            _has_cjk_cache.pop(next(iter(_has_cjk_cache)))
     font = _hb.Font(face)
     upem = face.upem
     # scale = size × upem：使 x_advance 为「设计单位 × size」整数，消除 26.6 定点舍入
@@ -159,6 +163,7 @@ def _get_hb_font(font_family: str, size: int) -> tuple[_hb.Font, int] | None:
 
 # 字体族 -> 该 Face 是否自带常用 CJK 字形（**必须逐个 Face 探测，不能按字体族硬编码**：
 # `_FONT_FILES` 的路径是可被外部替换的，判定要跟着真实文件走）
+_HAS_CJK_CACHE_MAX = 256
 _has_cjk_cache: dict[str, bool] = {}
 
 # CJK 覆盖探测样本：常用汉字 + 全角标点 + 全角字母。
@@ -294,6 +299,8 @@ def measure_text_width(text: str, font_family: str, size: int) -> float:
             return cached
         width = _measure_uncached(text, font_family, size)
         _char_width_cache[key] = width
+        if len(_char_width_cache) > _CHAR_WIDTH_CACHE_MAX:
+            _char_width_cache.pop(next(iter(_char_width_cache)))
         return width
     # 多字符：LRU 缓存（文本长度上限 _MEASURE_CACHE_MAX_TEXT_LEN）
     if len(text) <= _MEASURE_CACHE_MAX_TEXT_LEN:
@@ -446,6 +453,7 @@ def _hb_cluster_offsets(text: str, font_family: str, size: int) -> list[float]:
 # 图片尺寸读取与缩放
 # ---------------------------------------------------------------------------
 _IMG_MAX = 500  # 图片最大边长（像素）
+_IMG_SIZE_CACHE_MAX = 512  # 多文档滚动时图片 URL 会持续累积
 _img_size_cache: dict[str, tuple[int, int] | None] = {}
 
 
@@ -499,6 +507,8 @@ def image_fit_size(src: str, max_size: int = _IMG_MAX) -> tuple[int | None, int 
     """
     if src not in _img_size_cache:
         _img_size_cache[src] = _read_image_size(src)
+        if len(_img_size_cache) > _IMG_SIZE_CACHE_MAX:
+            _img_size_cache.pop(next(iter(_img_size_cache)))
     size = _img_size_cache[src]
     if size is None:
         return None, None

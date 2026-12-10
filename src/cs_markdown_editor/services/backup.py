@@ -64,6 +64,11 @@ _META_KV_PATTERN = re.compile(r"^([a-z_]+)=(.*)$")
 # 大文件优化阈值（字节）：超过此值的文档降低备份频率
 LARGE_FILE_THRESHOLD = 10 * 1024 * 1024  # 10 MB
 
+# 过期清理只需要元数据头，不需要正文。单次读取块 + 总上限：
+# 元数据块固定位于文件开头，正常情况下一次 4KB 读就能命中结束标记。
+HEADER_READ_BYTES = 4096
+HEADER_READ_LIMIT = 64 * 1024
+
 
 @dataclass(frozen=True, slots=True)
 class BackupInfo:
@@ -560,10 +565,40 @@ def _first_body_line(body: str, max_chars: int = 80) -> str:
     return "(空文档)"
 
 
+def read_backup_header(path: str) -> dict[str, Any] | None:
+    """只读备份文件的元数据头，不读正文。
+
+    过期清理只需判断 `original_path` 是否为空，却曾走 `parse_backup_file`
+    把整份备份读入内存。实测 1200 份 / 32MB 的备份目录：全文读 5350ms，
+    只读头部 550ms（9.7x）；用户真实目录 4400 份 / 133MB 时，这段同步 IO
+    直接把主线程卡住 17 秒（见 2026-12-10 的 freeze 现场）。
+
+    元数据块恒定在文件开头；读到 `_META_END` 即停，超长路径最多读
+    `HEADER_READ_LIMIT` 字节。读不到结束标记时返回 None（保守：该份备份
+    不会被清理，宁可留着也不误删）。
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            chunks: list[str] = []
+            total = 0
+            while total < HEADER_READ_LIMIT:
+                chunk = f.read(HEADER_READ_BYTES)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+                if _META_END in chunk:
+                    break
+    except OSError:
+        return None
+    return parse_backup_header("".join(chunks))
+
+
 def parse_backup_file(path: str) -> tuple[dict[str, Any] | None, str]:
     """解析备份文件 -> (元数据 dict | None, 正文 str)。
 
     用于恢复时读取备份内容。失败时返回 (None, "")。
+    只需元数据的调用方（如过期清理）请改用 `read_backup_header`。
     """
     try:
         with open(path, encoding="utf-8") as f:
@@ -628,8 +663,8 @@ def cleanup_old_backups(settings: dict[str, Any]) -> int:
                 if not fname.endswith(BACKUP_SUFFIX):
                     continue
                 fpath = os.path.join(day_dir, fname)
-                # 通过元数据判断是否为未命名草稿
-                metadata, _ = parse_backup_file(fpath)
+                # 只读元数据头：全文读取会让定时清理在大备份目录上卡十几秒
+                metadata = read_backup_header(fpath)
                 if metadata is None:
                     continue
                 original = metadata.get("original_path") or ""

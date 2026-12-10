@@ -80,6 +80,10 @@ _SUB_RULE = "-" * 72
 _lock = threading.Lock()
 _handle: LogHandle | None = None
 _context_provider: Callable[[], list[str]] | None = None
+_atexit_registered = False
+# 安装前的全局钩子：卸载时必须还给宿主（pytest / IDE 都可能装过自己的钩子），
+# 不能想当然地还原成 Python 默认值。
+_saved_hooks: dict[str, Any] = {}
 
 
 @dataclass
@@ -192,7 +196,7 @@ def setup(
     Returns:
         LogHandle：日志目录、文件路径、会话号、实际级别。
     """
-    global _handle
+    global _handle, _atexit_registered
     with _lock:
         if _handle is not None and not force:
             if level is not None:
@@ -261,7 +265,9 @@ def setup(
             listener=listener,
         )
         _install_excepthooks()
-        atexit.register(_shutdown)
+        if not _atexit_registered:
+            atexit.register(_shutdown)
+            _atexit_registered = True
         return _handle
 
 
@@ -302,9 +308,16 @@ def _shutdown() -> None:
 
 
 def uninstall() -> None:
-    """拆除日志系统（测试隔离 / 运行期换目录用）。"""
+    """拆除日志系统（测试隔离 / 运行期换目录用），并还原它装过的全局钩子。"""
     with _lock:
         _teardown()
+        if "sys" in _saved_hooks:
+            sys.excepthook = _saved_hooks["sys"]
+        if "thread" in _saved_hooks:
+            threading.excepthook = _saved_hooks["thread"]
+        if "unraisable" in _saved_hooks:
+            sys.unraisablehook = _saved_hooks["unraisable"]
+        _saved_hooks.clear()
 
 
 def get_logger(name: str) -> logging.Logger:
@@ -362,6 +375,8 @@ def session_header(extra: str = "") -> str:
         f"会话 {session_id()} 启动 · {APP_NAME}",
         _SUB_RULE,
         f"Python  : {sys.version.split()[0]} ({platform.platform()})",
+        f"应用    : {_app_version()}",
+        f"cs-ui   : {_safe_version('cs-ui')}",
         f"flet    : {_safe_version('flet')}",
         f"进程    : pid={os.getpid()}  cwd={os.getcwd()}",
         f"日志    : {log_file()}",
@@ -384,12 +399,41 @@ def _safe_version(pkg: str) -> str:
         return "?"
 
 
+def _app_version() -> str:
+    """应用版本：优先已安装元数据，源码运行回退到 pyproject.toml。
+
+    开发态直接 `python main.py` 时包没有安装，仅查 metadata 会永远显示 `?`，
+    而「用户跑的是哪个版本」正是排查时最先要问的事。
+    """
+    version = _safe_version("cs-markdown-editor")
+    if version != "?":
+        return version
+    try:
+        import tomllib
+
+        root = _project_root()
+        if root:
+            with open(os.path.join(root, "pyproject.toml"), "rb") as f:
+                data = tomllib.load(f)
+            return str(data.get("project", {}).get("version", "?"))
+    except Exception:
+        pass
+    return "?"
+
+
 # ---------------------------------------------------------------------------
 # 全局异常钩子
 # ---------------------------------------------------------------------------
 
 
 def _install_excepthooks() -> None:
+    """记录宿主钩子后再替换；force 重装不会覆盖最初保存的那一份。"""
+    if sys.excepthook is not _excepthook:
+        _saved_hooks["sys"] = sys.excepthook
+    if threading.excepthook is not _thread_excepthook:
+        _saved_hooks["thread"] = threading.excepthook
+    if sys.unraisablehook is not _unraisablehook:
+        _saved_hooks["unraisable"] = sys.unraisablehook
     sys.excepthook = _excepthook
     threading.excepthook = _thread_excepthook
     sys.unraisablehook = _unraisablehook
@@ -473,9 +517,21 @@ def _attach_on_error(page: Any) -> None:
     prev = getattr(page, "on_error", None)
 
     def _on_error(e: Any) -> None:
-        exc = getattr(e, "error", None) or getattr(e, "message", None) or e
+        # Flet 的 error 事件来自 Flutter 客户端：没有 Python traceback，
+        # 但 data 里带着 Dart 侧完整错误（控件类型、intent、空引用等）。
+        # 现场文件必须把这段原文带上，再配全线程栈，才能定位是哪条控件路径。
+        exc = (
+            getattr(e, "error", None)
+            or getattr(e, "data", None)
+            or getattr(e, "message", None)
+            or e
+        )
         logging.getLogger("crash").error("Flet 回调异常：%s", exc)
-        crash_snapshot("flet-callback", extra=str(exc), title="Flet 回调异常")
+        crash_snapshot(
+            "flet-callback",
+            extra=f"来源: Flet 客户端（Flutter 侧错误，无 Python traceback）\n事件: {exc}",
+            title="Flet 回调异常",
+        )
         if callable(prev):
             with contextlib.suppress(Exception):
                 prev(e)

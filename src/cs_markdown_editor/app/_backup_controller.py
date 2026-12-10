@@ -181,9 +181,15 @@ def build_backup_controller(ctx: BackupEnv):
                 # 唯一依赖，所以既计时又留痕。
                 with diagnostics.timed("定时全量备份", slow_ms=1000):
                     _backup_all_tabs()
-                # 顺带清理过期备份（低频，每轮一次）
+                # 过期清理要遍历备份目录里的每一个文件（用户目录实测 4400 份 /
+                # 133MB）。即便改成只读元数据头，也不该占用事件循环线程：
+                # 2026-12-10 两次 17 秒界面假死就是它同步 open 造成的。
+                # 跨 await，故 timed(inflight=False)——等待期间主线程是空闲的。
                 try:
-                    cleanup_old_backups(ctx.settings)
+                    with diagnostics.timed("备份 · 清理过期", inflight=False, slow_ms=1000):
+                        removed = await asyncio.to_thread(cleanup_old_backups, ctx.settings)
+                    if removed:
+                        log.info("过期备份清理完成，删除 %d 份", removed)
                 except Exception:
                     log.warning("清理过期备份失败（下轮重试）", exc_info=True)
             except asyncio.CancelledError:

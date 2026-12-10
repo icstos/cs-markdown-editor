@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 from collections.abc import Awaitable, Callable
 
@@ -47,6 +48,8 @@ from cs_markdown_editor.views.git_diff import MODE_SPLIT, MODE_UNIFIED
 
 #: 状态消息种类（与 views/status_bar.py 的 _STATUS_COLOR 键一致）
 _KIND_INFO, _KIND_SUCCESS, _KIND_WARN, _KIND_ERROR = "info", "success", "warn", "error"
+
+log = logging.getLogger(__name__)
 
 
 def build_git_controller(ctx: GitEnv) -> dict:
@@ -89,7 +92,12 @@ def build_git_controller(ctx: GitEnv) -> dict:
             ctx.show_snack(msg)
 
     def _report_error(err: Exception, op: str) -> None:
-        """把异常转成用户可读消息：面板红条 + 状态栏 + SnackBar。"""
+        """把异常转成用户可读消息：面板红条 + 状态栏 + SnackBar + 日志。
+
+        UI 消息只说「提交失败」，Agent 无从判断是 git 命令本身失败还是代码
+        分支写错；这里必须同时留一条带 traceback 的日志。
+        """
+        log.warning("Git 操作失败 op=%s", op, exc_info=err)
         if isinstance(err, GitError):
             text = f"{op}失败：{friendly_message(err)}"
             hint = friendly_hint(err)

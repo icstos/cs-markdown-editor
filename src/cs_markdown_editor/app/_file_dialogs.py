@@ -28,6 +28,7 @@ open_delete_dialog / on_tab_context_action / on_sidebar_context_action
 - app._tab_helpers.tab_paths
 """
 
+import logging
 import os
 
 import ui
@@ -41,6 +42,8 @@ from cs_markdown_editor.services.document_loader import load_document
 # 使输入框 use_state 重新以 input_value 初始化（新建文件/文件夹不再保留上次
 # 输入内容），并重新 autofocus 聚焦编辑。
 _dialog_seq: int = 0
+
+log = logging.getLogger(__name__)
 
 
 def _next_dialog_seq() -> int:
@@ -83,7 +86,7 @@ def build_file_dialogs(ctx: FileDialogsEnv):
                 if ctx.page_ref.current is not None:
                     show_snack("路径已复制")
             except Exception:
-                pass
+                log.debug("复制路径到剪贴板失败 path=%s", path, exc_info=True)
 
     def update_tab_for_renamed_file(old_path: str, new_path: str):
         """文件重命名后，同步更新引用该文件的标签路径（含对比标签两侧）。"""

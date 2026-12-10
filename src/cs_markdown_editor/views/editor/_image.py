@@ -28,9 +28,11 @@
 - PIL.Image（位图字节流标准化为 PNG）
 """
 
+import asyncio
 import base64
 import contextlib
 import io
+import logging
 import os
 import shutil
 import urllib.request
@@ -48,6 +50,8 @@ _reparse_atomic = parser.reparse_line_atomic
 
 # 图片允许的保存扩展名
 _IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg")
+
+log = logging.getLogger(__name__)
 
 
 def _fetch_image_bytes(url: str) -> bytes | None:
@@ -212,7 +216,8 @@ def build_image(ctx: ImageEnv):
     async def _copy_image(url: str):
         # 相对路径基于文档目录解析（与渲染层 image_fit_size 一致），否则 cwd
         # 非文档目录时本地图片读取失败
-        data = _fetch_image_bytes(_resolve_image_src(url, ctx.file_path))
+        # 远程图片 urlopen 最长 10s：必须踢出事件循环，否则整窗假死
+        data = await asyncio.to_thread(_fetch_image_bytes, _resolve_image_src(url, ctx.file_path))
         if data is None:
             return
         clipboard = ctx.clipboard_ref.current if ctx.clipboard_ref is not None else None
@@ -226,7 +231,7 @@ def build_image(ctx: ImageEnv):
         picker = ctx.picker_ref.current if ctx.picker_ref is not None else None
         if picker is None:
             return
-        data = _fetch_image_bytes(_resolve_image_src(url, ctx.file_path))
+        data = await asyncio.to_thread(_fetch_image_bytes, _resolve_image_src(url, ctx.file_path))
         if data is None:
             return
         ext = _image_extension(url)
@@ -239,14 +244,19 @@ def build_image(ctx: ImageEnv):
                 file_type=ui.FilePickerFileType.CUSTOM,
             )
         except Exception:
+            log.warning("图片另存为对话框失败 url=%s", url, exc_info=True)
             return
         if not path:
             return
-        try:
+
+        def _write() -> None:
             with open(path, "wb") as f:
                 f.write(data)
-        except Exception:
-            pass
+
+        try:
+            await asyncio.to_thread(_write)
+        except OSError:
+            log.warning("图片另存为写盘失败 path=%s", path, exc_info=True)
 
     # ============ 图片粘贴：在光标处插入 ![](url) ============
     def _insert_image_md(url: str, alt: str = ""):

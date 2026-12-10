@@ -144,6 +144,8 @@
 - 标题文字的取色口唯一：编辑区、侧栏大纲（`views/toc.py`）、文档内 `[toc]` 卡片（`views/line_view.py` 的 `BlockType.TOC` 分支）都必须走 `styles.heading_text_color(level, c)`，字重走 `block_weight(BlockType.HEADING, level)`（编辑区）/ `styles.outline_heading_weight(level)`（大纲与目录卡片）。禁止在任何一处另写 `c.heading_colors.get(...)`、另起一套字重分级（如「H1/H2 加粗、其余常规」）或写死颜色值。后果：大纲条目与正文标题不再逐级对应（改前大纲文字统一为正文灰 `#1F2329`，只靠 3px 色条区分级别，扫一眼认不出条目是哪一级），且切主题时四处各自漂移。另：`styles.heading_text_color` 的取色口**不得**替换为「渲染时把当时的颜色字符串存进 prop」之类的快照方案——`_current_colors()` 在渲染期读取 `page.theme_mode`，快照会让切主题后大纲停在旧色。`tests/test_outline_color.py` 直接比对「大纲渲染出的色/重」与「编辑区**真渲染输出**（`raw_to_visible_spans`）」，并锁定大纲字重 == 编辑区字重整体降一档（12px 紧凑列表的档位换算，不产生同重级别）。
 - 禁止让侧栏大纲与文档内 `[toc]` 卡片出现第二套视觉规则：条目的缩进步长、色条宽度可以按容器密度不同（侧栏 14px/3px、卡片 16px/2px，因为卡片本身有边框与内边距），但**颜色与字重必须同源**（见上一条），否则两者会逐渐漂移成两个组件（`test_toc_card_matches_outline` 守护）。
 
+- 禁止在 `async def`（事件循环线程）里直接做目录遍历、备份全文读取或远程图片下载：哪怕函数名叫「清理」也一样。2026-12-10 两次 17s 假死就是 `_backup_loop` 同步调 `cleanup_old_backups` → `parse_backup_file` 全文读 4400 份 / 133MB 备份造成的。打包丢后台用 `await asyncio.to_thread(...)`，并把 `diagnostics.timed(..., inflight=False)` 标成非 in-flight（等待期间主线程是空闲的，占位会让看门狗指错操作）。`tests/test_runtime_health.py` 守护。
+- 禁止让长会话里会持续增长的缓存没有上界：`.lnk` 目标、图片尺寸、字符宽度等按文档/路径计数，浏览几十份文档就能积累数千条。新增模块级 `*_cache` dict 必须同时给出淘汰策略；`runtime_audit.py` 会把无 `clear/pop/popitem` 的缓存列出来。
 - 禁止把设置面板的头部（标题 / 说明 / **关闭按钮**）放进内容滚动区：右列必须是
   `[固定头部, 分隔线, 唯一滚动区]` 三段，头部与分隔线在滚动区**之外**。后果：快捷键 tab 有近百行，
   往下滚一点关闭按钮就滚出视口，用户必须滚回顶部才能关窗（本轮改动前即是如此）。
@@ -229,26 +231,39 @@
 
 **日志位置解析顺序**（`utils/log.py::setup()`）：环境变量 `CS_MD_LOG_DIR` >
 开发态（项目内 `logs/`，由 `pyproject.toml` + `.git` 存在与否判定）> 平台标准目录。
-启动时 `logs/app.log` 首行即**会话头**（会话 id / 应用版本 / Python 与 flet 版本 /
+启动时 `logs/app.log` 首行即**会话头**（会话 id / 应用与 cs-ui / Python / flet 版本 /
 pid / cwd / 实际日志路径 / 级别），任何一条日志都能据此回连到具体是哪次运行。
 
 | 现象 | 去哪看 | 关键读法 |
 |---|---|---|
 | 报错（同步路径） | `logs/app.log` 的 `[ERROR]` / `[WARNING]` 行 | 格式为 `[级别] 模块:行号 (线程名) 消息`，按 `模块:行号` 直达 |
 | 报错（异步任务） | `logs/crash-*-task.log` | `page.run_task` 内的协程异常，含「异步任务异常 + 协程名」 |
-| 未响应 / 卡死 | `logs/crash-*-freeze.log` | **主线程栈就是卡住的那一行**，不必复现 |
+| Flutter 侧报错 | `logs/crash-*-flet-callback.log` | 无 Python traceback，Dart 原文在 `[附加]` 的「事件:」一行，配全线程栈定位控件路径 |
+| 未响应 / 卡死 | `logs/crash-*-freeze.log` | **主线程栈就是卡住的那一行**，不必复现；2026-12-10 两次 17s 卡死即由此定位到备份清理的全文读取 |
 | 闪退 / 无任何输出 | `logs/crash-*.log` | 主线程未捕获 / 子线程异常 / 析构期异常三类现场 |
 | 某操作「变慢了」 | 现场文件的时间线段 | 找 `+delta` 突增的那一笔，即慢在哪个动作 |
 
 **崩溃现场文件 `crash-*.log` 的结构**（`utils.log.crash_snapshot`）：
 
 1. 首行：中文现场标题（如「现场快照 · 主线程无响应 5.1s」），文件名本身是纯 ASCII；
-2. `----- traceback -----`：完整异常链；
-3. `----- 时间线（最近 64 步）-----`：最近关键动作，每条带 `+delta` 增量毫秒；
-4. `----- 线程栈 -----`：`sys._current_frames()` 抓的**全线程栈**（主线程置首）。
+2. `[异常]`：完整异常链（无 Python traceback 的 Flutter 错误改为 `[附加]` 里的事件原文）；
+3. `[最近操作时间线]`：最近 64 个关键动作，每条带 `+delta` 增量秒数；
+4. `[线程栈]`：`sys._current_frames()` 抓的**全线程栈**（主线程置首）。
 
 现场写盘走**同步直写**而非常规的队列——崩溃路径上后台监听线程可能已经死了，
 只有同步写才留得住最后那一笔。
+
+**可复算的运行时审计**（一次性脚本都在 `.workbuddy/probe/`，不进版本库）：
+
+```bash
+py -3.12 .workbuddy/probe/runtime_audit.py        # 静默 except / async 内同步 IO / 无界缓存清单
+py -3.12 .workbuddy/probe/backup_io_bench.py      # 备份全文读 vs 只读元数据头的 IO 对比
+py -3.12 .workbuddy/probe/runtime_health_mutation_check.py  # 15 条护栏变异，必须全 KILLED
+```
+
+审计脚本报的是**待评估清单**而非「必须全改」：例如保存失败兜底路径里的
+`write_backup` 是同步写盘，但那是防数据丢失的有意选择。新增异步循环时先跑一遍，
+重点看 `async def` 里有没有目录遍历、全文读取、网络请求这类同步长调用。
 
 **三个机制的分工**：
 

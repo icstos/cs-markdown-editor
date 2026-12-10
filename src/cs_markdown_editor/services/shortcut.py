@@ -51,6 +51,8 @@ _LI_LOCAL_BASE_PATH_UNI = 0x1C
 _LI_FLAG_LOCAL_BASE = 0x1  # VolumeIDAndLocalBasePath 有效
 
 # 目标缓存：normcase(abspath) -> ((mtime, size), target | None)
+# 浏览过多少 .lnk 就积累多少条（大目录可达数千），必须有上界。
+_SHORTCUT_CACHE_MAX = 2048
 _cache: dict[str, tuple[tuple[int, int], str | None]] = {}
 
 
@@ -219,6 +221,8 @@ def resolve_shortcut_target(lnk_path: str | None) -> str | None:
     if target:
         target = os.path.abspath(target)
     _cache[key] = (sig, target)
+    if len(_cache) > _SHORTCUT_CACHE_MAX:
+        _cache.pop(next(iter(_cache)))  # FIFO 淘汰最早插入的一条
     return target
 
 

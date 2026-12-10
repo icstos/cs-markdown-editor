@@ -92,6 +92,7 @@ def write_last_session_sentinel(
         os.replace(tmp, path)
         return True
     except OSError:
+        log.debug("写会话哨兵失败（下次备份仍会重试）path=%s", path, exc_info=True)
         return False
 
 
@@ -111,6 +112,7 @@ def read_last_session_sentinel(
         with open(path, encoding="utf-8") as f:
             payload = json.load(f)
     except (OSError, json.JSONDecodeError):
+        log.debug("会话哨兵读取/解析失败，按无可恢复草稿处理 path=%s", path, exc_info=True)
         return None
     if not isinstance(payload, dict):
         return None

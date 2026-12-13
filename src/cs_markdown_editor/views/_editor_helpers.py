@@ -150,10 +150,7 @@ def _rebuild_list_prefix(
         marker = m.group(1) if (m := _RE_UO_MARKER.match(body)) else "-"
         return f"{indent_sp}{marker} [{'x' if checked else ' '}] "
     if block_type == BlockType.LIST_O:
-        if restart_num:
-            num = "1"
-        else:
-            num = m.group(1) if (m := _RE_O_MARKER.match(body)) else "1"
+        num = "1" if restart_num else m.group(1) if (m := _RE_O_MARKER.match(body)) else "1"
         return f"{indent_sp}{num}. "
     marker = m.group(1) if (m := _RE_UO_MARKER.match(body)) else "-"
     return f"{indent_sp}{marker} "

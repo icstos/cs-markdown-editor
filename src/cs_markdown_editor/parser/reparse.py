@@ -21,9 +21,13 @@
 
 import copy
 
-from cs_markdown_editor.models.document import BlockType, Line, SegType, Segment
-
-from cs_markdown_editor.parser._engine import _RE_CODE_FENCE, _RE_FRONTMATTER_FENCE, _RE_HR, _RE_MATH_BLOCK
+from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
+from cs_markdown_editor.parser._engine import (
+    _RE_CODE_FENCE,
+    _RE_FRONTMATTER_FENCE,
+    _RE_HR,
+    _RE_MATH_BLOCK,
+)
 from cs_markdown_editor.parser.block import _build_line
 
 
@@ -84,11 +88,10 @@ def reparse_line(line: Line, new_raw: str | None = None) -> None:
         line.segments = [Segment(SegType.CODE, body, body)]
         return
 
-    if line.block_type == BlockType.HR:
-        if _RE_HR.match(raw):
-            line.segments = [Segment(SegType.TEXT, raw, raw)]
-            return
-        # 不再匹配 HR 语法：fall through 到普通块重建（变为段落）
+    # HR 行若已不匹配 HR 语法（被编辑过），落到下面的普通块重建（变为段落）
+    if line.block_type == BlockType.HR and _RE_HR.match(raw):
+        line.segments = [Segment(SegType.TEXT, raw, raw)]
+        return
 
     if line.block_type == BlockType.MATH:
         m = _RE_MATH_BLOCK.match(raw)
@@ -149,13 +152,12 @@ def reparse_line_atomic(line: Line, new_raw: str, *, notify: bool = True) -> Non
             line.notify()
         return
 
-    if line.block_type == BlockType.HR:
-        if _RE_HR.match(raw):
-            object.__setattr__(line, "segments", [Segment(SegType.TEXT, raw, raw)])
-            if notify:
-                line.notify()
-            return
-        # 不再匹配 HR 语法：fall through 到普通块重建（变为段落）
+    # HR 行若已不匹配 HR 语法（被编辑过），落到下面的普通块重建（变为段落）
+    if line.block_type == BlockType.HR and _RE_HR.match(raw):
+        object.__setattr__(line, "segments", [Segment(SegType.TEXT, raw, raw)])
+        if notify:
+            line.notify()
+        return
 
     if line.block_type == BlockType.MATH:
         m = _RE_MATH_BLOCK.match(raw)

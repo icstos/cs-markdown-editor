@@ -48,20 +48,55 @@ SIGNATURE_ENV = {
 }
 
 
+def _ctx_reads(node: ast.AST) -> set[str]:
+    """节点内直接读取的 ctx 属性名集合。"""
+    return {
+        n.attr
+        for n in ast.walk(node)
+        if isinstance(n, ast.Attribute)
+        and isinstance(n.value, ast.Name)
+        and n.value.id == "ctx"
+    }
+
+
+def _ctx_helpers() -> dict[str, set[str]]:
+    """首参为 ctx 的模块级辅助函数 → 其读取的 ctx 属性集合。
+
+    公共前置（如 ``editable_line(ctx)``）把读取从工厂函数体里抽走后，工厂仍
+    真实依赖那些字段——契约要覆盖到，否则「抽取复用」会被误判成「依赖消失」。
+    """
+    out: dict[str, set[str]] = {}
+    for path in sorted(EDITOR.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for fn in tree.body:
+            if (
+                isinstance(fn, ast.FunctionDef)
+                and not fn.name.startswith("build_")
+                and fn.args.args
+                and fn.args.args[0].arg == "ctx"
+            ):
+                out[fn.name] = _ctx_reads(fn)
+    return out
+
+
 def _factory_reads() -> dict[str, set[str]]:
-    """各 build_xxx 函数体实际读取的 ctx 属性集合（含内层闭包）。"""
+    """各 build_xxx 函数体实际读取的 ctx 属性集合（含内层闭包与 ctx 辅助函数）。"""
+    helpers = _ctx_helpers()
     out: dict[str, set[str]] = {}
     for path in sorted(EDITOR.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for fn in tree.body:
             if isinstance(fn, ast.FunctionDef) and fn.name.startswith("build_"):
-                out[fn.name] = {
-                    n.attr
-                    for n in ast.walk(fn)
-                    if isinstance(n, ast.Attribute)
-                    and isinstance(n.value, ast.Name)
-                    and n.value.id == "ctx"
-                }
+                reads = _ctx_reads(fn)
+                for call in ast.walk(fn):
+                    if (
+                        isinstance(call, ast.Call)
+                        and isinstance(call.func, ast.Name)
+                        and call.func.id in helpers
+                        and any(isinstance(a, ast.Name) and a.id == "ctx" for a in call.args)
+                    ):
+                        reads |= helpers[call.func.id]
+                out[fn.name] = reads
     return out
 
 

@@ -390,7 +390,7 @@ def resolve_image_src(url: str, file_path: str | None) -> str:
     - URL（http/https）/ data URI / file:// → 原样返回
     - 绝对路径 → 原样返回
     - 相对路径 → 基于 file_path 所在目录拼接为绝对路径
-    - file_path 为 None（未保存文档）→ 原样返回（无法解析，保持向后兼容）
+    - file_path 为 None（未保存文档）→ 原样返回（没有基准目录可解析）
     """
     if not url:
         return url

@@ -32,7 +32,10 @@ save_and_close_pending / close_without_save / cancel_close
 - app._tab_helpers（tab_is_dirty / new_tab / tab_group / group_indices）
 """
 
+import contextlib
+
 import cs_markdown_editor.parser as parser
+from cs_markdown_editor.app._contracts import TabManagementEnv
 from cs_markdown_editor.app._tab_helpers import (
     group_indices,
     new_tab,
@@ -45,8 +48,6 @@ from cs_markdown_editor.app.autosave import (
     autosave_all_dirty_sync,
     autosave_on_switch_enabled,
 )
-
-from cs_markdown_editor.app._contracts import TabManagementEnv
 
 
 def build_tab_management(ctx: TabManagementEnv):
@@ -127,7 +128,8 @@ def build_tab_management(ctx: TabManagementEnv):
         settings = _current_settings()
         if not autosave_on_switch_enabled(settings):
             return
-        try:
+        # 自动保存失败不阻塞切换/关闭流程
+        with contextlib.suppress(Exception):
             autosave_all_dirty_sync(
                 AutosaveContext(
                     settings=settings,
@@ -138,8 +140,6 @@ def build_tab_management(ctx: TabManagementEnv):
                 ),
                 indices=indices,
             )
-        except Exception:
-            pass  # 自动保存失败不阻塞切换/关闭流程
 
     def activate_index(index: int):
         """统一激活入口：设置所属组激活索引、切换焦点侧、递增会话计数。

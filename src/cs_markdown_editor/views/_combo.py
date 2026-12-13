@@ -43,7 +43,7 @@ def combo(e) -> str:
         ")": "0",  # Shift+0 产生 ")"（US 键盘），映射为 "0" 保证 Ctrl+Shift+0 匹配
     }
     key = mapping.get(key, key)
-    return "+".join(parts + [key])
+    return "+".join([*parts, key])
 
 
 NON_PRINTABLE_KEYS = frozenset({

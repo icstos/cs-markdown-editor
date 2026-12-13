@@ -323,11 +323,11 @@ def test_cache_cursor_px_2d():
     layout = cache.get(0)
     assert layout is not None and layout.num_vlines > 1
     # raw_off=0 → vline 0, y=0
-    x0, y0, h0 = cache.cursor_px(0, 0)
+    _x0, y0, h0 = cache.cursor_px(0, 0)
     assert y0 == 0.0, f"raw_off=0 应 y=0，实际 y={y0}"
     # raw_off 在末尾 → 最后 vline, y>0
     last_off = _layout_last_raw_off(layout)
-    xN, yN, hN = cache.cursor_px(0, last_off)
+    _xN, yN, hN = cache.cursor_px(0, last_off)
     assert yN > 0.0, f"末尾 raw_off={last_off} 应 y>0，实际 y={yN}"
     # 高度始终 = text_height（单视觉行高）
     assert h0 == layout.text_height
@@ -556,10 +556,9 @@ def _vlines_cover_full(vlines: list[VisualLine], raw_text: str, n: int) -> bool:
         return False
     if vlines[-1].end_raw != n:
         return False
-    for k in range(len(vlines) - 1):
-        if vlines[k].end_raw != vlines[k + 1].start_raw:
-            return False
-    return True
+    return all(
+        vlines[k].end_raw == vlines[k + 1].start_raw for k in range(len(vlines) - 1)
+    )
 
 
 def _dump_vlines(vlines: list[VisualLine], raw_text: str) -> str:

@@ -26,9 +26,8 @@ r"""拆分编辑器与对比焦点视口控制器（从 main.py 闭包抽取）�
 """
 
 import cs_markdown_editor.parser as parser
-from cs_markdown_editor.app._tab_helpers import is_blank_untitled, tab_group
-
 from cs_markdown_editor.app._contracts import SplitEnv
+from cs_markdown_editor.app._tab_helpers import is_blank_untitled, tab_group
 
 
 def build_split_editor(ctx: SplitEnv):

@@ -443,7 +443,7 @@ def maybe_stack_multi(
 
     inner = ui.Stack(
         controls=text_controls,
-        width=float("inf"),  # 撑满外层（外层 Stack 尺寸由本子项决定，与旧版一致）
+        width=float("inf"),  # 撑满外层（外层 Stack 尺寸由本子项决定）
         height=stack_h,
         clip_behavior=ui.ClipBehavior.NONE,
     )

@@ -18,6 +18,7 @@
 """
 
 import asyncio
+import contextlib
 import logging
 import os
 import re
@@ -182,16 +183,12 @@ def StatusBar(
     # 在调度前检查 session 的防御互补：这里覆盖协程执行中 session 销毁的窗口）。
     if status_ref is not None:
         async def _update_cursor(r: int, cc: int):
-            try:
+            with contextlib.suppress(RuntimeError):
                 set_cursor_pos((r, cc))
-            except RuntimeError:
-                pass
 
         async def _update_counts(w: int, ch: int, pa: int, rm: int):
-            try:
+            with contextlib.suppress(RuntimeError):
                 set_counts((w, ch, pa, rm))
-            except RuntimeError:
-                pass
 
         status_ref.current = _StatusBarUpdaters(_update_cursor, _update_counts)
 

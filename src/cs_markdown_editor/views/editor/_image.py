@@ -276,10 +276,8 @@ def build_image(ctx: ImageEnv):
         if _is_fence(line):
             return
         raw = _line_raw(line)
-        if ctx.cursor_li is not None:
-            off = ctx.cursor_base(len(raw))
-        else:
-            off = len(raw)  # 浏览态：行尾插入
+        # 编辑态：行内光标偏移；浏览态：行尾插入
+        off = ctx.cursor_base(len(raw)) if ctx.cursor_li is not None else len(raw)
         md = f"![{alt}]({url})"
         new_raw = raw[:off] + md + raw[off:]
         ctx.push_history()

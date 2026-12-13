@@ -17,7 +17,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.parser import parse_markdown, reparse_line, reparse_line_atomic, staging_reparse  # noqa: E402
+from cs_markdown_editor.parser import (
+    parse_markdown,
+    reparse_line,
+    reparse_line_atomic,
+    staging_reparse,
+)
 
 
 def _line_state(line):

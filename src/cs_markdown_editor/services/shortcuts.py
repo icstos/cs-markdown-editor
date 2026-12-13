@@ -13,7 +13,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-
 # 浏览态 / 编辑态两层快捷键默认值（原 main.py _DEFAULT_SETTINGS["shortcuts"]）
 DEFAULT_SHORTCUTS: dict[str, dict[str, str]] = {
     "browse": {

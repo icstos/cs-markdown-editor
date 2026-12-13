@@ -62,8 +62,6 @@ Python 侧 `controls` 列表里的控件对象仍是全量构造的——实测 
 from collections.abc import Callable
 from typing import Any
 
-import ui
-
 from cs_markdown_editor.models.document import BlockType
 from cs_markdown_editor.views.editor._helpers import _build_diff_gap
 from cs_markdown_editor.views.line_view import LineView

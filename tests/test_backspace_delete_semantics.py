@@ -28,8 +28,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType  # noqa: E402
-from cs_markdown_editor.views.editor._cursor import build_cursor  # noqa: E402
+from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
+from cs_markdown_editor.views.editor._cursor import build_cursor
 
 
 class FakeRef:
@@ -258,7 +258,7 @@ def test_delete_on_fence_line_is_noop():
 def test_delete_at_hr_end_becomes_empty_line():
     """HR 行尾 Delete：HR 转为空行（不合并下一行）。"""
     doc = Document(lines=[_line("---", BlockType.HR), _line("ab")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=3)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=3)
     build_cursor(ctx)["delete_core"]()
     assert len(ctx.document.lines) == 2, "不应合并掉行"
     assert ctx.document.lines[0].block_type == BlockType.BLANK

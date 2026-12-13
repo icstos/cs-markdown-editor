@@ -17,9 +17,9 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.parser import parse_markdown  # noqa: E402
-from tests.harness import RenderHarness  # noqa: E402
-from cs_markdown_editor.views.line_view import LineView  # noqa: E402
+from cs_markdown_editor.parser import parse_markdown
+from cs_markdown_editor.views.line_view import LineView
+from tests.harness import RenderHarness
 
 # (说明, Markdown 源码) —— 覆盖全部块类型分支
 CASES = [
@@ -71,7 +71,7 @@ def test_all_block_types_render_inactive():
         try:
             tree = _render_line_view(md, active=False)
             assert tree is not None, "渲染结果为 None"
-        except Exception as exc:  # noqa: BLE001 - 汇总所有失败后一次性报告
+        except Exception as exc:
             failures[label] = f"{type(exc).__name__}: {exc}"
     assert not failures, f"以下块类型渲染失败：{failures}"
 
@@ -83,7 +83,7 @@ def test_all_block_types_render_active():
         try:
             tree = _render_line_view(md, active=True)
             assert tree is not None, "渲染结果为 None"
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             failures[label] = f"{type(exc).__name__}: {exc}"
     assert not failures, f"以下块类型激活态渲染失败：{failures}"
 

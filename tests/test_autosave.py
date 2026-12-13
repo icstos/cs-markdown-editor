@@ -355,7 +355,7 @@ def test_sync_diff_tab_saved():
 def test_sync_save_failure_continues():
     """单个标签保存失败不影响其余标签。"""
     def _flaky(i, force=False):
-        return False if i == 0 else True
+        return i != 0
 
     fn, ctx = _make_ctx_sync(
         tabs=[

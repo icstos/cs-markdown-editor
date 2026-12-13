@@ -48,8 +48,8 @@ def build_focus_router(ctx: FocusRouterEnv):
 
     def jump_to_line(li: int, off: int | None = None):
         # 跳转到当前焦点视口（diff / 拆分 / 单编辑器统一路由）
-        # off=None 退化为行首（向后兼容大纲等仅传 li 的调用方）；
-        # off=int 跳到精确 raw 偏移（侧边栏搜索结果点击关键词位置）
+        # off=None：只定位行（大纲 / [toc] 等只要行号的调用方）；
+        # off=int：跳到精确 raw 偏移（侧边栏搜索结果点击关键词位置）
         active_nav = get_active_nav()
         actions = active_nav.current
         if actions is not None:

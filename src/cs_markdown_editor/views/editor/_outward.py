@@ -31,7 +31,9 @@ import contextlib
 import cs_markdown_editor.parser as parser
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
-from cs_markdown_editor.views._editor_helpers import _compute_delete_result as _compute_delete_result_impl
+from cs_markdown_editor.views._editor_helpers import (
+    _compute_delete_result as _compute_delete_result_impl,
+)
 from cs_markdown_editor.views._editor_helpers import _select_word_bounds, _vline_off_at_x
 from cs_markdown_editor.views._editor_helpers import _step_left as _step_left_impl
 from cs_markdown_editor.views._editor_helpers import _step_right as _step_right_impl

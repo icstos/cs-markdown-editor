@@ -42,9 +42,6 @@ from ui.input._code_text import (
     edit_strut as _edit_strut_core,
 )
 from ui.input._code_text import (
-    measure_mono_width as _measure_mono_width_core,
-)
-from ui.input._code_text import (
     span_style as _span_style_core,
 )
 
@@ -102,10 +99,6 @@ def _edit_strut(size: int):
 
 def _code_line_h(size: int) -> int:
     return _code_line_h_core(size, _CODE_LINE_HEIGHT)
-
-
-def _measure_mono_width(text: str, size: int) -> float:
-    return _measure_mono_width_core(text, size, FONT_MONO, _code_layout(size))
 
 
 def _caret_offset_in_code(

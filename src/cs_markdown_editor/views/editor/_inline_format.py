@@ -24,6 +24,7 @@ from cs_markdown_editor.utils.segment_helpers import WRAP_SYNTAX
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_markdown_editor.views.editor._contracts import InlineFormatEnv
+from cs_markdown_editor.views.editor._helpers import editable_line
 
 # 高频编辑路径用原子化重解析（仅触发 1 次 observable 通知）
 _reparse_atomic = parser.reparse_line_atomic
@@ -166,16 +167,11 @@ def build_inline_format(ctx: InlineFormatEnv):
         if ctx.outward_sel_ref.current is not None:
             _apply_outward_wrap(fmt)
             return
-        if ctx.cursor_li is None:
+        cur = editable_line(ctx)
+        if cur is None:
             return
-        li = ctx.cursor_li
-        if not (0 <= li < len(ctx.document.lines)):
-            return
-        if _is_fence(ctx.document.lines[li]):
-            return
-        raw = _line_raw(ctx.document.lines[li])
-        off = ctx.cursor_base(len(raw))  # IME 实时光标，避免输入后立即 Ctrl+B 位置错位
-        insert_inline_at(fmt, li, off)
+        off = ctx.cursor_base(len(cur.raw))  # IME 实时光标，避免输入后立即 Ctrl+B 位置错位
+        insert_inline_at(fmt, cur.li, off)
 
     def _apply_outward_wrap(fmt: str):
         """渲染态 outward 选区 toggle 行内格式（仅同段选区）。

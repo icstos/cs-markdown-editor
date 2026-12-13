@@ -47,23 +47,26 @@ import os
 from typing import Any
 
 import cs_markdown_editor.parser as parser
+from cs_markdown_editor.app._contracts import BackupEnv
 from cs_markdown_editor.app._tab_helpers import doc_has_text
-from cs_markdown_editor.app.autosave import AutosaveContext, autosave_all_dirty, autosave_all_dirty_sync
-from cs_markdown_editor.utils import diagnostics
+from cs_markdown_editor.app.autosave import (
+    AutosaveContext,
+    autosave_all_dirty,
+    autosave_all_dirty_sync,
+)
 from cs_markdown_editor.services.backup import (
     cleanup_old_backups,
-    delete_backup as _delete_backup_file,
     is_large_content,
     write_backup,
 )
+from cs_markdown_editor.services.backup import delete_backup as _delete_backup_file
 from cs_markdown_editor.services.recovery import (
-    find_recoverable_on_startup,
     find_recent_backups,
+    find_recoverable_on_startup,
     load_backup_document,
     write_last_session_sentinel,
 )
-
-from cs_markdown_editor.app._contracts import BackupEnv
+from cs_markdown_editor.utils import diagnostics
 
 
 class _FileChange(enum.IntEnum):
@@ -261,10 +264,8 @@ def build_backup_controller(ctx: BackupEnv):
                         stop_event.set()
                     if watch_task is not None:
                         watch_task.cancel()
-                        try:
+                        with contextlib.suppress(asyncio.CancelledError, Exception):
                             await watch_task
-                        except (asyncio.CancelledError, Exception):
-                            pass
 
                     current_paths = new_paths
                     stop_event = asyncio.Event()
@@ -550,24 +551,18 @@ def build_backup_controller(ctx: BackupEnv):
                 asyncio.create_task(_external_check_loop()),
             ]
             _loop_task_holder["task"] = tasks
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await asyncio.gather(*tasks, return_exceptions=True)
-            except asyncio.CancelledError:
-                pass
 
-        try:
+        with contextlib.suppress(Exception):
             page.run_task(_runner)
-        except Exception:
-            pass
 
         def _cleanup():
             tasks = _loop_task_holder.get("task")
             if tasks:
                 for t in tasks:
-                    try:
+                    with contextlib.suppress(Exception):
                         t.cancel()
-                    except Exception:
-                        pass
                 _loop_task_holder["task"] = None
 
         return _cleanup
@@ -600,10 +595,8 @@ def build_backup_controller(ctx: BackupEnv):
         """
         if not ctx.settings.get("auto_save", False):
             return
-        try:
+        with contextlib.suppress(Exception):
             autosave_all_dirty_sync(_make_autosave_ctx(), force=True)
-        except Exception:
-            pass
 
     def trigger_backup_now():
         """即时触发全量备份（退出 / 关闭前 / 崩溃钩子调用）。
@@ -688,10 +681,8 @@ def build_backup_controller(ctx: BackupEnv):
         """删除指定备份文件。删除后刷新恢复列表。"""
         if _delete_backup_file(backup_path):
             # 从会话清单中移除（避免退出哨兵写入已删除路径）
-            try:
+            with contextlib.suppress(ValueError):
                 session_backup_paths.remove(backup_path)
-            except ValueError:
-                pass
             # 刷新恢复列表：过滤掉已删除的项
             current = ctx.recovery_list or []
             ctx.set_recovery_list([b for b in current if b.backup_path != backup_path])

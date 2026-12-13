@@ -452,7 +452,7 @@ def delete_selections(
             prefix_seg = seg
             break
     if prefix_seg is not None and not any(s.seg_type in PREFIX_SEGTYPES for s in merged_segments):
-        merged_segments = [prefix_seg] + merged_segments
+        merged_segments = [prefix_seg, *merged_segments]
         # 前缀段插入到头部，光标段索引+1
         cursor_si += 1
 

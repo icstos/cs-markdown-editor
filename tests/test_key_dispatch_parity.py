@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tests.test_key_bindings import (  # noqa: E402
+from tests.test_key_bindings import (
     FakeRef,
     evt,
     make_actions,
@@ -71,7 +71,6 @@ def _multi_cursor_dispatcher(actions, app_calls: list):
         return fn
 
     from cs_markdown_editor.services.shortcuts import ShortcutManager
-
     from cs_markdown_editor.views.key_bindings import KeyDispatcher
 
     cb = {

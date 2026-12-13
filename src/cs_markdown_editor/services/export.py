@@ -20,6 +20,7 @@
 - 临时 .md 文件写入 UTF-8 BOM 头，避免 pandoc 在 Windows 上的编码误判
 """
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -90,10 +91,8 @@ def _write_temp_md(md_text: str) -> str:
         with os.fdopen(tmp_fd, "w", encoding="utf-8-sig") as f:
             f.write(md_text)
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             os.close(tmp_fd)
-        except OSError:
-            pass
         raise
     return tmp_path
 
@@ -104,7 +103,7 @@ def _run_pandoc(args: list[str], tmp_md: str) -> None:
     args 不含输入文件路径（由 tmp_md 统一追加）。
     captures stdout/stderr，超时 120 秒（大文档足够，避免无限挂起）。
     """
-    cmd = ["pandoc", tmp_md] + args
+    cmd = ["pandoc", tmp_md, *args]
     try:
         result = subprocess.run(
             cmd,
@@ -275,10 +274,8 @@ def export_to_html(md_text: str, path: str, title: str = "文档") -> None:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(html)
     finally:
-        try:
+        with contextlib.suppress(OSError):
             os.remove(tmp_md)
-        except OSError:
-            pass
 
 
 def export_to_docx(md_text: str, path: str) -> None:
@@ -297,10 +294,8 @@ def export_to_docx(md_text: str, path: str) -> None:
     try:
         _run_pandoc(["-o", path], tmp_md)
     finally:
-        try:
+        with contextlib.suppress(OSError):
             os.remove(tmp_md)
-        except OSError:
-            pass
 
 
 def export_to_pdf(md_text: str, path: str, title: str = "文档") -> None:
@@ -333,10 +328,8 @@ def export_to_pdf(md_text: str, path: str, title: str = "文档") -> None:
         ]
         _run_pandoc(args, tmp_md)
     finally:
-        try:
+        with contextlib.suppress(OSError):
             os.remove(tmp_md)
-        except OSError:
-            pass
 
 
 def _detect_pdf_engine() -> str | None:

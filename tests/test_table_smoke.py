@@ -17,8 +17,13 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.parser import parse_markdown  # noqa: E402
-from cs_markdown_editor.utils.table_helpers import align_marker, is_table_separator, join_row, split_row
+from cs_markdown_editor.parser import parse_markdown
+from cs_markdown_editor.utils.table_helpers import (
+    align_marker,
+    is_table_separator,
+    join_row,
+    split_row,
+)
 
 
 def test_join_row_format():
@@ -79,7 +84,7 @@ def test_parse_markdown_table_behavior():
     data = join_row(["1", "2"])
     text = f"{header}\n{sep}\n{data}\n"
     doc = parse_markdown(text)
-    table_lines = [l for l in doc.lines if l.block_type.name == "TABLE"]
+    table_lines = [ln for ln in doc.lines if ln.block_type.name == "TABLE"]
     # 修复后：header + sep + data = 3 行（分隔行保留）
     assert len(table_lines) == 3, f"expected 3 (header+sep+data), got {len(table_lines)}"
     # header 第一行含 A B
@@ -101,7 +106,7 @@ def test_parse_markdown_preserves_alignment():
     data = join_row(["1", "2"])
     text = f"{header}\n{sep}\n{data}\n"
     doc = parse_markdown(text)
-    table_lines = [l for l in doc.lines if l.block_type.name == "TABLE"]
+    table_lines = [ln for ln in doc.lines if ln.block_type.name == "TABLE"]
     assert len(table_lines) == 3, f"expected 3 lines, got {len(table_lines)}"
     # 分隔行保留原始对齐标记
     sep_cells = split_row(table_lines[1].raw)

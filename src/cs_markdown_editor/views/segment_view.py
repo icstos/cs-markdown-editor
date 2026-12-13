@@ -55,6 +55,24 @@ def _open_link_url(url: str) -> None:
     page.run_task(_launch)
 
 
+def _click_open_link(url: str) -> Callable[[object], None]:
+    """返回「点击打开链接」的回调；url 在工厂里显式绑定，循环内也不会晚绑定。"""
+
+    def handler(e) -> None:
+        _open_link_url(url)
+
+    return handler
+
+
+def _click_activate(on_activate: Callable[[int], None], seg_idx: int) -> Callable[[object], None]:
+    """返回「点击激活该段」的回调（段下标显式绑定）。"""
+
+    def handler(e) -> None:
+        on_activate(seg_idx)
+
+    return handler
+
+
 def segment_to_span(
     seg: Segment,
     seg_idx: int,
@@ -117,12 +135,12 @@ def segment_to_span(
         )
     kwargs: dict = {"text": display_text(seg), "style": style}
     if seg.seg_type == SegType.LINK and seg.url:
-        kwargs["on_click"] = lambda e, u=seg.url: _open_link_url(u)
+        kwargs["on_click"] = _click_open_link(seg.url)
         # 悬停显示完整 URL（Typora 式链接预览）。Flet TextSpan.tooltip 底层
         # 依赖 Flutter TextSpan.tooltip，若该版本不支持则静默无效，不影响功能。
         kwargs["tooltip"] = seg.url
     elif on_activate is not None:
-        kwargs["on_click"] = lambda e: on_activate(seg_idx)
+        kwargs["on_click"] = _click_activate(on_activate, seg_idx)
     return ui.TextSpan(**kwargs)
 
 
@@ -194,9 +212,9 @@ def segment_to_spans_partial(
     # on_click 处理
     on_click = None
     if seg.seg_type == SegType.LINK and seg.url:
-        on_click = lambda e, u=seg.url: _open_link_url(u)
+        on_click = _click_open_link(seg.url)
     elif on_activate is not None:
-        on_click = lambda e: on_activate(seg_idx)
+        on_click = _click_activate(on_activate, seg_idx)
 
     def _mk_span(text: str, style: ui.TextStyle, attach_click: bool) -> ui.TextSpan:
         if attach_click and on_click is not None:
@@ -379,7 +397,7 @@ def raw_to_visible_spans(
                 and cursor_raw_offset is not None
             ):
                 pieces = split_seg_for_display(seg, cursor_local=None)
-                for text, is_marker in pieces:
+                for text, _is_marker in pieces:
                     if not text:
                         continue
                     style = ui.TextStyle(

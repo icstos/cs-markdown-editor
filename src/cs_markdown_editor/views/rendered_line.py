@@ -52,7 +52,11 @@ from cs_markdown_editor.styles import (
     prefix_style,
 )
 from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES, display_text
-from cs_markdown_editor.utils.text_layout import image_fit_size, measure_text_width, resolve_image_src
+from cs_markdown_editor.utils.text_layout import (
+    image_fit_size,
+    measure_text_width,
+    resolve_image_src,
+)
 from cs_markdown_editor.views import _line_helpers, _spans
 from cs_markdown_editor.views.pixel_layout import (
     VisualLine,
@@ -94,7 +98,7 @@ def RenderedLine(
     # action ∈ {"copy_md","copy_image","save_as","delete"}，由 editor 分发
     on_image_action: Callable[[str, int, int, str, str], None] | None = None,
     # 文档路径：用于解析相对路径图片（assets/xxx.png → 文档目录/assets/xxx.png）。
-    # None 时相对路径保持原样（向后兼容，但本地图片可能无法显示）
+    # None（未保存文档）时相对路径保持原样，此时本地图片可能无法显示
     file_path: str | None = None,
     # 文档内搜索（浮层）：本行命中 [(s, e, is_current)]（raw 偏移）。仅做装饰
     # bgcolor（不改变文字/宽度/测量）；outward_range 有值时跳过避免覆盖选区高亮。

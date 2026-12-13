@@ -25,7 +25,14 @@ import ui
 
 from cs_markdown_editor.services.git.models import ChangeKind, FileChange, GitStatus
 from cs_markdown_editor.services.git.repository import GitRepository
-from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO, Radius, Spacing, get_colors, git_status_color
+from cs_markdown_editor.styles import (
+    FONT_MAIN,
+    FONT_MONO,
+    Radius,
+    Spacing,
+    get_colors,
+    git_status_color,
+)
 from cs_markdown_editor.views._widgets import _empty_hint
 from cs_markdown_editor.views.git_widgets import (
     file_row,

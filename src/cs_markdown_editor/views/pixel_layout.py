@@ -117,7 +117,6 @@ class LineLayoutCache:
         未提供或返回 None 时退回旧的单行占位估算（保持纯文本视图等场景的行为）。
         """
         self._layouts: list[LineLayout] = []
-        self._total_height: float = 0.0
         self._line_height = line_height
         self._content_width = content_width
         self._body_font_size = body_font_size
@@ -196,10 +195,6 @@ class LineLayoutCache:
         raw_off = vline.start_raw + local_off
         return (layout.li, raw_off)
 
-    @property
-    def total_height(self) -> float:
-        return self._total_height
-
     def _build(self, lines: list[Line]) -> None:
         """逐行累加 Y + 计算视觉行布局（浏览态：标记折叠）。
 
@@ -246,7 +241,6 @@ class LineLayoutCache:
                 )
             )
             y_acc += total_h
-        self._total_height = y_acc
 
 
 def _block_padding(line: Line) -> tuple[float, float, float]:

@@ -29,8 +29,8 @@ import contextlib
 import cs_markdown_editor.parser as parser
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
-from cs_markdown_editor.views.editor._helpers import _next_line_raw
 from cs_markdown_editor.views.editor._contracts import MultiCursorEnv
+from cs_markdown_editor.views.editor._helpers import _next_line_raw, editable_line
 
 # 高频编辑路径用原子化重解析（仅触发 1 次 observable 通知）
 _reparse_atomic = parser.reparse_line_atomic
@@ -376,12 +376,8 @@ def build_multi_cursor(ctx: MultiCursorEnv):
         副光标：broadcast_extend_left 同步扩展。
         行首时主光标不跨行（保持位置），副光标各自独立判定。
         """
-        if ctx.cursor_li is None:
-            return
-        li = ctx.cursor_li
-        if not (0 <= li < len(ctx.document.lines)):
-            return
-        if _is_fence(ctx.document.lines[li]):
+        cur = editable_line(ctx)
+        if cur is None:
             return
         base = ctx.cursor_ref.current.base if ctx.cursor_ref.current else ctx.cursor_off
         if base > 0:
@@ -400,16 +396,11 @@ def build_multi_cursor(ctx: MultiCursorEnv):
         副光标：broadcast_extend_right 同步扩展。
         行尾时主光标不跨行（保持位置），副光标各自独立判定。
         """
-        if ctx.cursor_li is None:
+        cur = editable_line(ctx)
+        if cur is None:
             return
-        li = ctx.cursor_li
-        if not (0 <= li < len(ctx.document.lines)):
-            return
-        if _is_fence(ctx.document.lines[li]):
-            return
-        raw = _line_raw(ctx.document.lines[li])
         base = ctx.cursor_ref.current.base if ctx.cursor_ref.current else ctx.cursor_off
-        if base < len(raw):
+        if base < len(cur.raw):
             new_base = base + 1
             if ctx.cursor_ref.current:
                 ctx.cursor_ref.current.base = new_base
@@ -458,15 +449,11 @@ def build_multi_cursor(ctx: MultiCursorEnv):
         Smart Home 三态：content_start → 0 → 不动。
         主光标 base 跳到 target，extent 保持不变（选区锚点）。
         """
-        if ctx.cursor_li is None:
-            return
-        li = ctx.cursor_li
-        if not (0 <= li < len(ctx.document.lines)):
-            return
-        if _is_fence(ctx.document.lines[li]):
+        cur = editable_line(ctx)
+        if cur is None:
             return
         base = ctx.cursor_ref.current.base if ctx.cursor_ref.current else ctx.cursor_off
-        target = ctx.step_home(li, base)
+        target = ctx.step_home(cur.li, base)
         if target is not None:
             new_base = target[1]
             if ctx.cursor_ref.current:
@@ -482,15 +469,11 @@ def build_multi_cursor(ctx: MultiCursorEnv):
         主光标 base 跳到行尾 raw_len，extent 保持不变（选区锚点）。
         已在行尾的主光标不扩展。
         """
-        if ctx.cursor_li is None:
-            return
-        li = ctx.cursor_li
-        if not (0 <= li < len(ctx.document.lines)):
-            return
-        if _is_fence(ctx.document.lines[li]):
+        cur = editable_line(ctx)
+        if cur is None:
             return
         base = ctx.cursor_ref.current.base if ctx.cursor_ref.current else ctx.cursor_off
-        target = ctx.step_end(li, base)
+        target = ctx.step_end(cur.li, base)
         if target is not None:
             new_base = target[1]
             if ctx.cursor_ref.current:
@@ -521,10 +504,7 @@ def build_multi_cursor(ctx: MultiCursorEnv):
         """是否有任何光标（主+副）有选区（base != extent）。"""
         if ctx.cursor_ref.current and ctx.cursor_ref.current.base != ctx.cursor_ref.current.extent:
             return True
-        for (_, base, extent) in ctx.secondary_cursors_ref.current:
-            if base != extent:
-                return True
-        return False
+        return any(base != extent for _, base, extent in ctx.secondary_cursors_ref.current)
 
     def collect_multi_cursor_text() -> list[str] | None:
         """收集所有有选区光标的选区文本，按行号升序返回文本列表。

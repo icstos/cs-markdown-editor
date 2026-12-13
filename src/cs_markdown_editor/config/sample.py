@@ -220,7 +220,7 @@ print: HelloWorld
 以下三者均可，推荐 ---
 ***
 ---
-+++ 
++++
 ```
 
 
@@ -322,7 +322,7 @@ $$
 
 `higher order roots:\sqrt[3]{2}` $\sqrt[3]{2}$
 `root sign:\surd[x+y]` $\surd[x+y]$
-`factions:\frac{a+b}{a-\frac{a}{b}}` $\frac{a+b}{a-\frac{a}{b}}$ 
+`factions:\frac{a+b}{a-\frac{a}{b}}` $\frac{a+b}{a-\frac{a}{b}}$
 `force large(display)faction:\dfrac{a+b}{a-\dfrac{a}{b}}`$\dfrac{a+b}{a-\dfrac{a}{b}}$
 `continued fraction:1+\cfrac{2}{3+\cfrac{4}{5+\cfrac{6}{7+\dotsb}}}=\frac{1}{\sqrt{e}-1}`
 $1+\cfrac{2}{3+\cfrac{4}{5+\cfrac{6}{7+\dotsb}}}=\frac{1}{\sqrt{e}-1}$
@@ -343,7 +343,7 @@ $1+\cfrac{2}{3+\cfrac{4}{5+\cfrac{6}{7+\dotsb}}}=\frac{1}{\sqrt{e}-1}$
 - `\eta` $\eta$
 - `\theta` $\theta$
   - `\Theta` $\Theta$
-- `\iota`$\iota$ 
+- `\iota`$\iota$
 - `\kappa` $\kappa$
 - `\lambda`  $\lambda$
   - `\Lambda`  $\Lambda$
@@ -364,6 +364,6 @@ $1+\cfrac{2}{3+\cfrac{4}{5+\cfrac{6}{7+\dotsb}}}=\frac{1}{\sqrt{e}-1}$
 - `\psi` $\psi$
   - `\Psi` $\Psi$
 - `\omega` $\omega$
-  - `\Omega`$\Omega$ 
+  - `\Omega`$\Omega$
 `\varphi` $\varphi$
 """

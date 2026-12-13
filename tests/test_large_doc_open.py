@@ -34,8 +34,8 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs  # noqa: E402
-from cs_markdown_editor.models.document import (  # noqa: E402
+import cs_markdown_editor.config.settings as cs
+from cs_markdown_editor.models.document import (
     BlockType,
     Document,
     Line,
@@ -44,16 +44,16 @@ from cs_markdown_editor.models.document import (  # noqa: E402
     new_line,
     new_segment,
 )
-from cs_markdown_editor.parser import parse_markdown  # noqa: E402
-from tests.harness import RenderHarness, walk  # noqa: E402
-from cs_markdown_editor.views.editor import (  # noqa: E402
+from cs_markdown_editor.parser import parse_markdown
+from cs_markdown_editor.views.editor import (
     _WINDOW_ACTIVATE,
     _WINDOW_CHUNK,
     _WINDOW_INITIAL,
     _WINDOW_MARGIN,
     MarkdownEditor,
 )
-from cs_markdown_editor.views.editor._render import _snap_window, resolve_window  # noqa: E402
+from cs_markdown_editor.views.editor._render import _snap_window, resolve_window
+from tests.harness import RenderHarness, walk
 
 # 设置文件隔离（同 tests/test_boot_smoke.py：受限环境下 pytest tmp_path 不可用）
 _SANDBOX = Path(__file__).resolve().parent / ".perf-sandbox"

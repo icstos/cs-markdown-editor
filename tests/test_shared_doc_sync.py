@@ -15,7 +15,6 @@ from unittest.mock import MagicMock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cs_markdown_editor.parser as parser
-
 from cs_markdown_editor.app._focus_router import build_focus_router
 from cs_markdown_editor.app.autosave import AutosaveContext, autosave_all_dirty
 
@@ -161,7 +160,8 @@ if __name__ == "__main__":
     d.test_independent_docs_not_synced()
     d.test_clean_side_reports_false_syncs_too()
     a = TestAutosaveDedupe()
-    import tempfile, pathlib
+    import pathlib
+    import tempfile
     tmp = pathlib.Path(tempfile.mkdtemp())
     a.test_shared_copies_saved_once()
     a.test_independent_docs_saved_each()

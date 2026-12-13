@@ -27,6 +27,7 @@ from cs_markdown_editor.views._editor_helpers import (
     _snap_indent_down,
     _snap_indent_up,
 )
+from cs_markdown_editor.views.editor._contracts import IndentEnv
 from cs_markdown_editor.views.editor._helpers import (
     _LIST_INDENT_UNIT,
     _LIST_MAX_SPACES,
@@ -34,7 +35,6 @@ from cs_markdown_editor.views.editor._helpers import (
     _inline_content,
     _next_line_raw,
 )
-from cs_markdown_editor.views.editor._contracts import IndentEnv
 
 # 高频编辑路径用原子化重解析（仅触发 1 次 observable 通知，替代 reparse_line 的 2-7 次）
 _reparse_atomic = parser.reparse_line_atomic

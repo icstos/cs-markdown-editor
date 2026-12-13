@@ -13,10 +13,10 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType  # noqa: E402
-from cs_markdown_editor.views.editor._cursor import build_cursor  # noqa: E402
+from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
+from cs_markdown_editor.views.editor._cursor import build_cursor
 
 
 class FakeRef:
@@ -96,7 +96,7 @@ def test_triple_backtick_enter_creates_code_block():
 def test_triple_backtick_with_lang_creates_code_block():
     """```python + 回车 → 代码块 lang=python。"""
     doc = Document(lines=[_para_line("```python")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=10)  # 光标在行尾
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=10)  # 光标在行尾
     on_submit = build_cursor(ctx)["on_submit"]
 
     on_submit("")
@@ -109,7 +109,7 @@ def test_triple_backtick_with_lang_creates_code_block():
 def test_four_backticks_creates_code_block():
     """4 个反引号 + 回车也触发（正则 ^`{3,}）。"""
     doc = Document(lines=[_para_line("````")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=4)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=4)
     on_submit = build_cursor(ctx)["on_submit"]
 
     on_submit("")
@@ -121,7 +121,7 @@ def test_backtick_with_trailing_content_not_triggered():
     """光标不在行尾（after 非空）→ 不触发围栏创建，走默认分割。"""
     doc = Document(lines=[_para_line("``` extra")])
     # 光标在 ``` 之后（base=3），after=" extra" 非空
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=3)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=3)
     on_submit = build_cursor(ctx)["on_submit"]
 
     on_submit("")
@@ -135,14 +135,14 @@ def test_heading_line_not_triggered():
     line = Line(block_type=BlockType.HEADING, raw="# ```")
     line.segments = [Segment(SegType.HEADING_PREFIX, "# ", "# "), Segment(SegType.TEXT, "```", "```")]
     doc = Document(lines=[line])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=len("# ```"))
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=len("# ```"))
     on_submit = build_cursor(ctx)["on_submit"]
 
     on_submit("")
 
     # 标题行不触发围栏（before 含 "# " 前缀，正则不匹配）
     assert doc.lines[0].block_type != BlockType.CODE or all(
-        l.block_type != BlockType.CODE for l in doc.lines
+        ln.block_type != BlockType.CODE for ln in doc.lines
     )
 
 

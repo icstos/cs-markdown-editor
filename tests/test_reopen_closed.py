@@ -31,8 +31,8 @@ from cs_markdown_editor.app._tab_helpers import (
 )
 from cs_markdown_editor.app._tab_management import build_tab_management
 from cs_markdown_editor.services.shortcuts import ACTION_REGISTRY, DEFAULT_SHORTCUTS
-from tests.test_tab_management import _make_ctx, _make_tab
 from cs_markdown_editor.views.key_bindings import _GLOBAL_ACTIONS
+from tests.test_tab_management import _make_ctx, _make_tab
 
 
 @pytest.fixture

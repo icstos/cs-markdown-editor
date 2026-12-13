@@ -26,7 +26,6 @@ from cs_markdown_editor.services.search import (
     replace_in_string,
 )
 
-
 # ---- flatten_matches ----
 
 

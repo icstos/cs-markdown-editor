@@ -25,8 +25,8 @@ import cs_markdown_editor.parser as parser
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_markdown_editor.utils.table_helpers import join_row
-from cs_markdown_editor.views.editor._helpers import _RE_UO_MARKER, _inline_content, _make_code_line
 from cs_markdown_editor.views.editor._contracts import BlocksEnv
+from cs_markdown_editor.views.editor._helpers import _RE_UO_MARKER, _inline_content, _make_code_line
 
 # 高频编辑路径用原子化重解析（仅触发 1 次 observable 通知）
 _reparse_atomic = parser.reparse_line_atomic
@@ -93,7 +93,7 @@ def build_blocks(ctx: BlocksEnv):
             # （基于 parse_markdown）整体替换，与 TABLE 一致的早返回模式。
             new_line = _make_code_line("", content)
             ctx.document.lines = (
-                ctx.document.lines[:li] + [new_line] + ctx.document.lines[li + 1 :]
+                [*ctx.document.lines[:li], new_line, *ctx.document.lines[li + 1:]]
             )
             ctx.mark_dirty()
             # 退出光标编辑态，代码块待用户点击进入编辑（Typora 式）

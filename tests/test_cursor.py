@@ -9,9 +9,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-from cs_markdown_editor.core.cursor import CursorState  # noqa: E402
+from cs_markdown_editor.core.cursor import CursorState
 
 
 # ---------------- 默认值 ----------------

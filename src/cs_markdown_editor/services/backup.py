@@ -36,6 +36,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import hashlib
 import logging
@@ -111,10 +112,7 @@ def get_backup_root(settings: dict[str, Any]) -> str:
     返回绝对路径，以 os.sep 分隔。
     """
     custom = settings.get("backup_dir")
-    if custom:
-        root = os.path.abspath(custom)
-    else:
-        root = _platform_default_root()
+    root = os.path.abspath(custom) if custom else _platform_default_root()
     # 确保根目录存在（自定义路径可能不存在）
     try:
         os.makedirs(root, exist_ok=True)
@@ -275,7 +273,7 @@ def format_backup_header(metadata: dict[str, Any]) -> str:
             # 转义换行（路径中不会出现，但防御性处理）
             value_str = str(value).replace("\n", "\\n")
             lines.append(f"{key}={value_str}")
-    # 额外键（向后兼容扩展）
+    # 固定顺序之外的额外键：追加在尾部，读回时按 key 取值
     for key, value in metadata.items():
         if key in ordered_keys or value is None:
             continue
@@ -313,15 +311,11 @@ def parse_backup_header(content: str) -> dict[str, Any] | None:
         value = value.replace("\\n", "\n")
         # 类型转换
         if key in ("timestamp", "cursor_row", "cursor_col"):
-            try:
+            with contextlib.suppress(ValueError):
                 metadata[key] = int(value)
-            except ValueError:
-                pass
         elif key == "scroll_offset":
-            try:
+            with contextlib.suppress(ValueError):
                 metadata[key] = float(value)
-            except ValueError:
-                pass
         else:
             metadata[key] = value
     return metadata

@@ -16,8 +16,8 @@ import types
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType  # noqa: E402
-from cs_markdown_editor.views.editor._replace import build_replace  # noqa: E402
+from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
+from cs_markdown_editor.views.editor._replace import build_replace
 
 
 class FakeRef:
@@ -116,7 +116,7 @@ def test_replace_match_in_doc_restoring_guard():
 def test_replace_match_in_doc_reparse_segments():
     """替换后 segments 正确重解析（reparse_line_atomic 原地更新）。"""
     doc = Document(lines=[_para_line("hello world")])
-    ctx, calls = _make_ctx(doc)
+    ctx, _calls = _make_ctx(doc)
     cbs = build_replace(ctx)
 
     cbs["replace_match_in_doc"](0, 0, 5, "HELLO")
@@ -171,7 +171,7 @@ def test_replace_all_in_doc_multi_line():
 def test_replace_all_in_doc_right_to_left():
     """行内右→左验证：替换文本长度不同时偏移正确。"""
     doc = Document(lines=[_para_line("aXa Xa aXa")])
-    ctx, calls = _make_ctx(doc)
+    ctx, _calls = _make_ctx(doc)
     cbs = build_replace(ctx)
 
     # 匹配 "X" → "YYYY"（变长）
@@ -210,7 +210,7 @@ def test_replace_all_in_doc_restoring_guard():
 def test_replace_all_in_doc_invalid_line_skipped():
     """无效行号跳过，不影响其他行。"""
     doc = Document(lines=[_para_line("foo")])
-    ctx, calls = _make_ctx(doc)
+    ctx, _calls = _make_ctx(doc)
     cbs = build_replace(ctx)
 
     replacements = [
@@ -226,7 +226,7 @@ def test_replace_all_in_doc_invalid_line_skipped():
 def test_replace_all_in_doc_invalid_span_skipped():
     """无效偏移跳过，有效偏移仍替换。"""
     doc = Document(lines=[_para_line("foo")])
-    ctx, calls = _make_ctx(doc)
+    ctx, _calls = _make_ctx(doc)
     cbs = build_replace(ctx)
 
     # (0,3) 有效, (5,10) 无效（越界）
@@ -240,7 +240,7 @@ def test_replace_all_in_doc_invalid_span_skipped():
 def test_replace_all_in_doc_reparse_segments():
     """批量替换后 segments 正确重解析。"""
     doc = Document(lines=[_para_line("foo bar foo")])
-    ctx, calls = _make_ctx(doc)
+    ctx, _calls = _make_ctx(doc)
     cbs = build_replace(ctx)
 
     replacements = [(0, [(0, 3, "AAA"), (8, 11, "BBB")])]

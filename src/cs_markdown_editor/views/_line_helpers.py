@@ -18,10 +18,7 @@ def _has_visible_text(line: Line) -> bool:
     误判为空行而只渲染单空格占位。任何非 TEXT 段都是格式段或前缀段，其 raw 骨架
     非空，必有可见渲染。
     """
-    for s in line.segments:
-        if s.text or s.seg_type != SegType.TEXT:
-            return True
-    return False
+    return any(s.text or s.seg_type != SegType.TEXT for s in line.segments)
 
 
 def _has_inline_math(line: Line) -> bool:

@@ -15,11 +15,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from ui import ft  # noqa: E402
+from ui import ft
 
-from cs_markdown_editor.parser import parse_markdown  # noqa: E402
-from cs_markdown_editor.styles import _current_colors  # noqa: E402
-from cs_markdown_editor.views.segment_view import raw_to_visible_spans  # noqa: E402
+from cs_markdown_editor.parser import parse_markdown
+from cs_markdown_editor.styles import _current_colors
+from cs_markdown_editor.views.segment_view import raw_to_visible_spans
 
 
 def _span_text(spans: list[ft.TextSpan]) -> str:

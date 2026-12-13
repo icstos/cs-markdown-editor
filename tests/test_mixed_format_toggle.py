@@ -19,10 +19,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from cs_markdown_editor.models.document import SegType  # noqa: E402
-from cs_markdown_editor.parser import parse_markdown  # noqa: E402
-from cs_markdown_editor.utils.segment_helpers import WRAP_SYNTAX  # noqa: E402
-from cs_markdown_editor.views.editor._inline_format import _compute_wrap_toggle  # noqa: E402
+from cs_markdown_editor.models.document import SegType
+from cs_markdown_editor.parser import parse_markdown
+from cs_markdown_editor.utils.segment_helpers import WRAP_SYNTAX
+from cs_markdown_editor.views.editor._inline_format import _compute_wrap_toggle
 
 
 def _toggle(raw: str, a_off: int, b_off: int, fmt: str) -> tuple[str, tuple]:
@@ -155,21 +155,21 @@ def test_triple_unwrap_highlight():
 
 def test_wrap_selection_stays_on_content():
     """wrap 后选区保持在内容上（不含标记）。"""
-    new_raw, new_sel = _toggle("普通文本", 0, 4, "bold")
+    _new_raw, new_sel = _toggle("普通文本", 0, 4, "bold")
     # new_raw = `**普通文本**`，选区应在 `普通文本` 上，即 [2, 6)
     assert new_sel == (0, 2, 0, 6)
 
 
 def test_unwrap_selection_stays_on_content():
     """unwrap 后选区保持在内容上（与 wrap 一致）。"""
-    new_raw, new_sel = _toggle("***加粗斜体***", 3, 7, "italic")
+    _new_raw, new_sel = _toggle("***加粗斜体***", 3, 7, "italic")
     # new_raw = `**加粗斜体**`，选区应在 `加粗斜体` 上，即 [2, 6)
     assert new_sel == (0, 2, 0, 6)
 
 
 def test_triple_unwrap_selection_stays_on_content():
     """三重嵌套 unwrap 后选区保持在内容上。"""
-    new_raw, new_sel = _toggle("==**~~三重~~**==", 6, 8, "strike")
+    _new_raw, new_sel = _toggle("==**~~三重~~**==", 6, 8, "strike")
     # new_raw = `==**三重**==`，内容 `三重` 在 [4, 6)
     assert new_sel == (0, 4, 0, 6)
 

@@ -17,6 +17,7 @@
 """
 
 import asyncio
+import contextlib
 from collections.abc import Callable
 from datetime import datetime
 
@@ -210,9 +211,7 @@ class KeyDispatcher:
         if table_ref is not None and table_ref.current is not None:
             return True
         math_ref = getattr(actions, "math_focus_ref", None)
-        if math_ref is not None and math_ref.current is not None:
-            return True
-        return False
+        return bool(math_ref is not None and math_ref.current is not None)
 
     def _foreign_input_focused(self) -> bool:
         """非编辑器原生输入框（侧边栏搜索/替换/过滤、文件对话框输入等）是否聚焦。
@@ -297,11 +296,15 @@ class KeyDispatcher:
         if fn is None:
             return
         if style == "task":
-            page = self._page_ref.current
-            if page is not None:
-                page.run_task(fn)
+            self._run_on_page(fn)
         else:
             fn()
+
+    def _run_on_page(self, coro_fn, *args) -> None:
+        """在页面事件循环上调度协程函数；协程未装配或 page 尚未就绪时静默跳过。"""
+        page = self._page_ref.current
+        if coro_fn is not None and page is not None:
+            page.run_task(coro_fn, *args)
 
     def _handle_multi_cursor_clipboard(self, combo: str, actions) -> bool:
         """多光标模式下的剪贴板快捷键：Ctrl+C/X/V 同步操作所有光标选区。
@@ -313,46 +316,44 @@ class KeyDispatcher:
             ``True`` 表示已消费该按键（调用方直接返回）。
         """
         browse_sc = self._shortcut_mgr.get("browse")
+        has_sel = (
+            getattr(actions, "has_multi_cursor_selection", None) is not None
+            and actions.has_multi_cursor_selection()
+        )
         # Ctrl+C：有选区时复制所有选区文本
-        if matches(combo, browse_sc.get("copy", "ctrl+c")):
-            if (
-                getattr(actions, "has_multi_cursor_selection", None) is not None
-                and actions.has_multi_cursor_selection()
-                and actions.copy_multi_cursor_selection is not None
-            ):
-                page = self._page_ref.current
-                if page is not None:
-                    page.run_task(actions.copy_multi_cursor_selection)
-                return True
+        if (
+            matches(combo, browse_sc.get("copy", "ctrl+c"))
+            and has_sel
+            and actions.copy_multi_cursor_selection is not None
+        ):
+            self._run_on_page(actions.copy_multi_cursor_selection)
+            return True
         # Ctrl+X：有选区时剪切所有选区，无选区时剪切各光标所在行（回退原生）
-        if matches(combo, browse_sc.get("cut", "ctrl+x")):
-            if (
-                getattr(actions, "has_multi_cursor_selection", None) is not None
-                and actions.has_multi_cursor_selection()
-                and actions.cut_multi_cursor_selection is not None
-            ):
-                page = self._page_ref.current
-                if page is not None:
-                    page.run_task(actions.cut_multi_cursor_selection)
-                return True
+        if (
+            matches(combo, browse_sc.get("cut", "ctrl+x"))
+            and has_sel
+            and actions.cut_multi_cursor_selection is not None
+        ):
+            self._run_on_page(actions.cut_multi_cursor_selection)
+            return True
         # Ctrl+V：读取剪贴板后智能粘贴到所有光标
-        if matches(combo, browse_sc.get("paste", "ctrl+v")):
-            if actions.paste_to_multi_cursors is not None:
-                self._paste_old_draft.current = ""
-                self._begin_paste(actions)
-                page = self._page_ref.current
-                if page is not None:
-                    page.run_task(self._do_multi_cursor_paste)
-                return True
+        if (
+            matches(combo, browse_sc.get("paste", "ctrl+v"))
+            and actions.paste_to_multi_cursors is not None
+        ):
+            self._paste_old_draft.current = ""
+            self._begin_paste(actions)
+            self._run_on_page(self._do_multi_cursor_paste)
+            return True
         # Ctrl+Shift+V：纯文本粘贴到所有光标（剥离 Markdown 语法）
-        if matches(combo, browse_sc.get("paste_plain", "ctrl+shift+v")):
-            if actions.paste_to_multi_cursors_plain is not None:
-                self._paste_old_draft.current = ""
-                self._begin_paste(actions)
-                page = self._page_ref.current
-                if page is not None:
-                    page.run_task(self._do_multi_cursor_paste_plain)
-                return True
+        if (
+            matches(combo, browse_sc.get("paste_plain", "ctrl+shift+v"))
+            and actions.paste_to_multi_cursors_plain is not None
+        ):
+            self._paste_old_draft.current = ""
+            self._begin_paste(actions)
+            self._run_on_page(self._do_multi_cursor_paste_plain)
+            return True
         return False
 
     def _handle_global_shortcuts(self, combo: str, norm: str, actions, cb) -> bool:
@@ -384,9 +385,12 @@ class KeyDispatcher:
 
         # Ctrl+A 全选（原生控件聚焦时放行交由原生处理）
         if matches(combo, browse_sc.get("select_all", "ctrl+a")):
-            if actions is not None and not self._native_field_focused(actions):
-                if actions.select_all is not None:
-                    actions.select_all()
+            if (
+                actions is not None
+                and not self._native_field_focused(actions)
+                and actions.select_all is not None
+            ):
+                actions.select_all()
             return True
 
         # Ctrl+F：装配了文档内搜索浮层时唤起浮层（聚焦其输入框），否则回退侧边栏搜索面板。
@@ -553,9 +557,9 @@ class KeyDispatcher:
                 and getattr(actions, "handle_code_backspace", None) is not None
                 and getattr(actions, "code_focus_ref", None) is not None
                 and actions.code_focus_ref.current is not None
+                and actions.handle_code_backspace(actions.code_focus_ref.current)
             ):
-                if actions.handle_code_backspace(actions.code_focus_ref.current):
-                    return
+                return
             # 代码块边界方向键跳出（Typora 式）：光标在代码块第一行按 ↑ / 行首按
             # ← / 最后一行按 ↓ / 行尾按 → 时跳出到相邻行（无相邻行则创建新行）。
             # handle_code_exit 内部按 code_focus_ref + 实时光标位置判定边界并执行
@@ -569,9 +573,8 @@ class KeyDispatcher:
                 and actions.handle_code_exit(norm)
             ):
                 return
-            if not (e.ctrl or e.meta or e.alt):
-                if norm in self._NATIVE_NAV_KEYS:
-                    return
+            if not (e.ctrl or e.meta or e.alt) and norm in self._NATIVE_NAV_KEYS:
+                return
             if combo in self._NATIVE_CLIPBOARD_COMBO:
                 return
 
@@ -586,38 +589,28 @@ class KeyDispatcher:
             browse_sc = self._shortcut_mgr.get("browse")
             # Ctrl+C：复制 outward_sel 选区文本（不删除）
             if matches(combo, browse_sc.get("copy", "ctrl+c")):
-                if actions.handle_outward_copy is not None:
-                    page = self._page_ref.current
-                    if page is not None:
-                        page.run_task(actions.handle_outward_copy)
+                self._run_on_page(actions.handle_outward_copy)
                 return
             # Ctrl+V：先删除选区，再在删除点粘贴
             if matches(combo, browse_sc.get("paste", "ctrl+v")):
                 actions.handle_outward_delete()
                 self._paste_old_draft.current = ""
                 self._begin_paste(actions)
-                page = self._page_ref.current
-                if page is not None:
-                    page.run_task(self._do_paste_check)
+                self._run_on_page(self._do_paste_check)
                 return
             # Ctrl+Shift+V：先删除选区，再在删除点粘贴纯文本（剥离 Markdown）
             if matches(combo, browse_sc.get("paste_plain", "ctrl+shift+v")):
                 actions.handle_outward_delete()
                 self._paste_old_draft.current = ""
                 self._begin_paste(actions)
-                page = self._page_ref.current
-                if page is not None:
-                    page.run_task(self._do_paste_plain_check)
+                self._run_on_page(self._do_paste_plain_check)
                 return
             if norm in ("backspace", "delete"):
                 if actions.handle_outward_delete is not None:
                     actions.handle_outward_delete()
                 return
             if matches(combo, browse_sc.get("cut", "ctrl+x")):
-                if actions.handle_outward_cut is not None:
-                    page = self._page_ref.current
-                    if page is not None:
-                        page.run_task(actions.handle_outward_cut)
+                self._run_on_page(actions.handle_outward_cut)
                 return
             if norm == "escape":
                 if actions.clear_outward_sel is not None:
@@ -668,12 +661,11 @@ class KeyDispatcher:
         layer = "edit" if actions is not None and actions.cursor_li is not None else "browse"
         shortcuts = self._shortcut_mgr.get(layer)
 
-        if layer == "edit" and actions is not None:
-            if self._handle_edit_nav(actions, e, norm):
-                # 上/下键编辑态导航成功：启动长按自驱动重复（页面级，不依赖 KeyboardListener）
-                if norm in ("arrowup", "arrowdown"):
-                    self._start_arrow_repeat(norm)
-                return
+        if layer == "edit" and actions is not None and self._handle_edit_nav(actions, e, norm):
+            # 上/下键编辑态导航成功：启动长按自驱动重复（页面级，不依赖 KeyboardListener）
+            if norm in ("arrowup", "arrowdown"):
+                self._start_arrow_repeat(norm)
+            return
 
         # 浏览态 Backspace：删除 SelectionArea 选区文本
         if (
@@ -984,12 +976,11 @@ class KeyDispatcher:
                     self._paste_old_draft.current = ""
                     self._begin_paste(actions)
                     page.run_task(self._do_paste_check)
-            elif matches(combo, shortcuts.get("paste_plain", "ctrl+shift+v")):
+            elif matches(combo, shortcuts.get("paste_plain", "ctrl+shift+v")) and actions is not None:
                 # 纯文本粘贴：仅编辑态（cursor_li is not None），不触发图片粘贴
-                if actions is not None:
-                    self._paste_old_draft.current = ""
-                    self._begin_paste(actions)
-                    page.run_task(self._do_paste_plain_check)
+                self._paste_old_draft.current = ""
+                self._begin_paste(actions)
+                page.run_task(self._do_paste_plain_check)
             return
         # edit 层（save/save_as 同理由动作表负责，见上）
         if matches(combo, shortcuts.get("undo", "ctrl+z")):
@@ -1016,13 +1007,12 @@ class KeyDispatcher:
                 self._paste_old_draft.current = ""
                 self._begin_paste(actions)
                 page.run_task(self._do_paste_check)
-        elif matches(combo, shortcuts.get("paste_plain", "ctrl+shift+v")):
+        elif matches(combo, shortcuts.get("paste_plain", "ctrl+shift+v")) and actions is not None:
             # Ctrl+Shift+V：纯文本粘贴（剥离 Markdown 语法）
             # 非原生粘贴快捷键，Flutter TextField 不拦截 → 无双重插入风险
-            if actions is not None:
-                self._paste_old_draft.current = ""
-                self._begin_paste(actions)
-                page.run_task(self._do_paste_plain_check)
+            self._paste_old_draft.current = ""
+            self._begin_paste(actions)
+            page.run_task(self._do_paste_plain_check)
 
     # ---- 剪贴板异步操作 ----
     async def _do_copy(self) -> None:
@@ -1060,11 +1050,9 @@ class KeyDispatcher:
         # 不能据此判断有无选区——编辑态无行内选区，直接走 cut_current_line。
         if actions.cursor_li is not None:
             if actions.cut_current_line is not None:
-                try:
+                # 会话已销毁 / 控件未挂载时无法写入剪贴板；其余异常照常抛出
+                with contextlib.suppress(RuntimeError):
                     await actions.cut_current_line()
-                except RuntimeError:
-                    # 会话已销毁 / 控件未挂载时无法写入剪贴板；其余异常照常抛出
-                    pass
             return
         # 浏览态：有 SelectionArea 选区文本时剪切选区
         plain = actions.selection_text_ref.current or ""

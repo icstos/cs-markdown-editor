@@ -36,7 +36,7 @@ def _get_md():
     """
     import mistune
 
-    return mistune.create_markdown(renderer="ast", plugins=_INLINE_PLUGINS + ["table"])
+    return mistune.create_markdown(renderer="ast", plugins=[*_INLINE_PLUGINS, "table"])
 
 
 @functools.lru_cache(maxsize=1)
@@ -50,7 +50,7 @@ def _get_html_md():
 
     return mistune.create_markdown(
         renderer="html",
-        plugins=_INLINE_PLUGINS + ["table", "footnotes", "task_lists"],
+        plugins=[*_INLINE_PLUGINS, "table", "footnotes", "task_lists"],
     )
 
 

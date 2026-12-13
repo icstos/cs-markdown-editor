@@ -13,10 +13,10 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType  # noqa: E402
-from cs_markdown_editor.views.editor._fence import build_fence  # noqa: E402
+from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
+from cs_markdown_editor.views.editor._fence import build_fence
 
 
 class FakeRef:
@@ -84,7 +84,7 @@ def test_empty_code_block_deleted():
 def test_whitespace_only_code_block_deleted():
     """仅空白字符的代码块也视为空 → 删除（Typora 式）。"""
     doc = Document(lines=[_make_code_line("   \n\t  ")])
-    ctx, calls = _make_ctx(doc)
+    ctx, _calls = _make_ctx(doc)
     handle = build_fence(ctx)["handle_code_backspace"]
 
     result = handle(0)
@@ -117,7 +117,7 @@ def test_non_code_block_not_deleted():
     para = Line(block_type=BlockType.PARAGRAPH, raw="hello")
     para.segments = [Segment(SegType.TEXT, "hello", "hello")]
     doc = Document(lines=[para])
-    ctx, calls = _make_ctx(doc)
+    ctx, _calls = _make_ctx(doc)
     handle = build_fence(ctx)["handle_code_backspace"]
 
     result = handle(0)

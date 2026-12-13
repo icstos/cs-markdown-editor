@@ -359,10 +359,6 @@ class CommitDetail:
     def total_additions(self) -> int:
         return sum(f.additions or 0 for f in self.files)
 
-    @property
-    def total_deletions(self) -> int:
-        return sum(f.deletions or 0 for f in self.files)
-
 
 @dataclass(slots=True)
 class BranchInfo:

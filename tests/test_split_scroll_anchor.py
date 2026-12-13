@@ -32,8 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import cs_markdown_editor.config.settings as cs
 from cs_markdown_editor.app import App
 from cs_markdown_editor.parser import parse_markdown
-from tests.harness import RenderHarness, walk
 from cs_markdown_editor.views.editor import MarkdownEditor
+from tests.harness import RenderHarness, walk
 
 _SANDBOX = Path(__file__).resolve().parent / ".split-scroll-sandbox"
 _SANDBOX.mkdir(parents=True, exist_ok=True)

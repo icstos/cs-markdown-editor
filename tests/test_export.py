@@ -14,9 +14,9 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-from cs_markdown_editor.services.export import (  # noqa: E402
+from cs_markdown_editor.services.export import (
     _DEFAULT_HTML_CSS,
     build_standalone_html,
     detect_pandoc,
@@ -25,7 +25,6 @@ from cs_markdown_editor.services.export import (  # noqa: E402
     export_to_pdf,
     reset_pandoc_cache,
 )
-
 
 # ================ detect_pandoc ================
 

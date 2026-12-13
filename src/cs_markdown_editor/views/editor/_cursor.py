@@ -562,7 +562,7 @@ def build_cursor(ctx: CursorEnv):
             last_raw = parts[-1] + after
             last_line = parser.parse_markdown(last_raw).lines[0]
             # 原地插入多行 + notify()，避免 O(N) 列表重建
-            ctx.document.lines[li + 1 : li + 1] = middle + [last_line]
+            ctx.document.lines[li + 1 : li + 1] = [*middle, last_line]
             ctx.document.notify()
             ctx.mark_dirty()
             last_li = li + 1 + len(middle)

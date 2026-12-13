@@ -34,11 +34,11 @@ from cs_markdown_editor.styles import (
     heading_text_color,
     outline_heading_weight,
 )
-from tests.harness import RenderHarness, walk
 from cs_markdown_editor.utils.toc import compute_toc
 from cs_markdown_editor.views.line_view import LineView
 from cs_markdown_editor.views.segment_view import raw_to_visible_spans
 from cs_markdown_editor.views.toc import render_outline_panel
+from tests.harness import RenderHarness, walk
 
 LEVELS = (1, 2, 3, 4, 5, 6)
 MODES = (ft.ThemeMode.LIGHT, ft.ThemeMode.DARK)

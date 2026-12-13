@@ -15,4 +15,4 @@ from cs_markdown_editor.core.actions import EditorActions
 from cs_markdown_editor.core.cursor import CursorState
 from cs_markdown_editor.core.history import EditHistory, EditorSnapshot
 
-__all__ = ["CursorState", "EditorActions", "EditHistory", "EditorSnapshot"]
+__all__ = ["CursorState", "EditHistory", "EditorActions", "EditorSnapshot"]

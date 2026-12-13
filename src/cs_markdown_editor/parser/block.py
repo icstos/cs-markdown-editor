@@ -21,14 +21,12 @@ from cs_markdown_editor.models.document import (
     BlockType,
     Document,
     Line,
-    SegType,
     Segment,
+    SegType,
     new_document,
     new_line,
     new_segment,
 )
-from cs_markdown_editor.utils.table_helpers import is_table_separator
-
 from cs_markdown_editor.parser._engine import (
     _RE_CODE_FENCE,
     _RE_FRONTMATTER_FENCE,
@@ -43,6 +41,7 @@ from cs_markdown_editor.parser._engine import (
     _RE_UO_LIST,
 )
 from cs_markdown_editor.parser.inline import parse_inline
+from cs_markdown_editor.utils.table_helpers import is_table_separator
 
 
 def _detect_block(raw: str) -> tuple[BlockType, dict]:
@@ -240,7 +239,7 @@ def parse_markdown(text: str) -> Document:
             if j < n:
                 # 找到配对关闭围栏，合并为 frontmatter 块
                 content = "\n".join(inner_lines)
-                full = f"---\n" + (content + "\n" if inner_lines else "") + "---"
+                full = "---\n" + (content + "\n" if inner_lines else "") + "---"
                 out.append(
                     new_line(
                         BlockType.FRONTMATTER, full,

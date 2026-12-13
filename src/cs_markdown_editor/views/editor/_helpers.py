@@ -7,6 +7,7 @@
 - _inline_content：取行内内容源码（去块级前缀）
 - _next_line_raw：回车续行 raw 计算
 - _make_code_line：通过 parse_markdown 构造可靠 CODE 行（围栏合并）
+- EditableLine / editable_line：编辑类动作的「可编辑行」公共前置
 - 模块级预编译正则 + 列表/引用常量
 
 依赖项：
@@ -16,11 +17,36 @@
 """
 
 import re
+from typing import NamedTuple
 
 import ui
 
 import cs_markdown_editor.parser as parser
 from cs_markdown_editor.models.document import BlockType, Line, SegType
+from cs_markdown_editor.utils.segment_helpers import is_fence, line_raw
+
+
+class EditableLine(NamedTuple):
+    """光标当前所在的可编辑行：行号 / 行对象 / 行源码。"""
+
+    li: int
+    line: Line
+    raw: str
+
+
+def editable_line(ctx) -> EditableLine | None:
+    """当前光标所在的可编辑行；浏览态 / 行号越界 / 围栏块返回 None。
+
+    编辑类动作（行内格式化、方向键移动、选区扩展…）的公共前置：不可编辑就
+    什么都不做。三条判定集中一处，避免各动作各写一遍而口径漂移。
+    """
+    li = ctx.cursor_li
+    if li is None or not (0 <= li < len(ctx.document.lines)):
+        return None
+    line = ctx.document.lines[li]
+    if is_fence(line):
+        return None
+    return EditableLine(li, line, line_raw(line))
 
 
 def _make_stable_cb(ref: ui.Ref, key: str):

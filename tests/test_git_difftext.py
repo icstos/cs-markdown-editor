@@ -11,7 +11,6 @@ from cs_markdown_editor.services.git.difftext import (
 )
 from cs_markdown_editor.services.git.models import DiffLineKind
 
-
 SINGLE_FILE_DIFF = """\
 diff --git a/notes.md b/notes.md
 index 1111111..2222222 100644

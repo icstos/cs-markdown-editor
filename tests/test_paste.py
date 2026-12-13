@@ -20,11 +20,11 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType  # noqa: E402
-from cs_markdown_editor.views.editor._cursor import build_cursor  # noqa: E402
-from cs_markdown_editor.views.editor._multi_cursor import build_multi_cursor  # noqa: E402
+from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
+from cs_markdown_editor.views.editor._cursor import build_cursor
+from cs_markdown_editor.views.editor._multi_cursor import build_multi_cursor
 
 
 class FakeRef:
@@ -131,7 +131,7 @@ def test_single_line_paste_inserts_at_cursor():
 def test_single_line_paste_at_line_start():
     """单行粘贴在行首：文本插入到行首。"""
     doc = Document(lines=[_para_line("world")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=0)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("hello ")
@@ -143,7 +143,7 @@ def test_single_line_paste_at_line_start():
 def test_single_line_paste_at_line_end():
     """单行粘贴在行尾：文本追加到行尾。"""
     doc = Document(lines=[_para_line("hello")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=5)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=5)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste(" world")
@@ -208,7 +208,7 @@ def test_multi_line_paste_splits_into_lines():
     """
     doc = Document(lines=[_para_line("start end")])
     # 光标在 "start " 之后（offset=6）
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=6, paste_active=True)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=6, paste_active=True)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("line1\nline2\nline3")
@@ -229,7 +229,7 @@ def test_multi_line_paste_splits_into_lines():
 def test_multi_line_paste_at_line_start():
     """多行粘贴在行首：原行内容移到最后一行末尾。"""
     doc = Document(lines=[_para_line("original")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=0)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("a\nb")
@@ -242,7 +242,7 @@ def test_multi_line_paste_at_line_start():
 def test_multi_line_paste_at_line_end():
     """多行粘贴在行尾：原行内容保留在第一行末尾。"""
     doc = Document(lines=[_para_line("original")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=8)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=8)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("a\nb")
@@ -278,7 +278,7 @@ def test_multi_line_paste_preserves_line_structure():
     """多行粘贴保持完整行结构：3 行文本 + 原行分割 = 4 行。"""
     doc = Document(lines=[_para_line("HEADTAIL")])
     # 光标在 "HEAD" 之后（offset=4）
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=4)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=4)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("第一行\n第二行\n第三行")
@@ -299,7 +299,7 @@ def test_multi_line_paste_does_not_concatenate():
     将 "a\\nb\\nc" 拼接成 "abc" 一行。修复后必须保持 3 行结构。
     """
     doc = Document(lines=[_para_line("")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=0, paste_active=True)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0, paste_active=True)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     clip_text = "a\nb\nc"
@@ -322,7 +322,7 @@ def test_paste_plain_strips_markdown_syntax():
     Ctrl+Shift+V Typora 式行为：**bold** → bold，# 标题 → 标题文本
     """
     doc = Document(lines=[_para_line("text")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=4)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=4)
     handle_paste_plain = build_cursor(ctx)["handle_paste_plain"]
 
     handle_paste_plain("**bold** and `code`")
@@ -334,7 +334,7 @@ def test_paste_plain_strips_markdown_syntax():
 def test_paste_plain_strips_heading_marker():
     """纯文本粘贴：剥离标题 # 标记。"""
     doc = Document(lines=[_para_line("")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=0)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
     handle_paste_plain = build_cursor(ctx)["handle_paste_plain"]
 
     handle_paste_plain("# 标题")
@@ -346,7 +346,7 @@ def test_paste_plain_strips_heading_marker():
 def test_paste_plain_strips_list_marker():
     """纯文本粘贴：剥离列表 - 标记。"""
     doc = Document(lines=[_para_line("")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=0)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
     handle_paste_plain = build_cursor(ctx)["handle_paste_plain"]
 
     handle_paste_plain("- 列表项")
@@ -358,7 +358,7 @@ def test_paste_plain_strips_list_marker():
 def test_paste_plain_preserves_line_structure():
     """纯文本粘贴多行：每行独立剥离语法，保持行结构。"""
     doc = Document(lines=[_para_line("")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=0)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
     handle_paste_plain = build_cursor(ctx)["handle_paste_plain"]
 
     handle_paste_plain("**bold**\n# heading\n`code`")
@@ -373,7 +373,7 @@ def test_paste_plain_preserves_line_structure():
 def test_paste_plain_empty_text_noop():
     """纯文本粘贴空文本：无操作。"""
     doc = Document(lines=[_para_line("abc")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=0)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
     handle_paste_plain = build_cursor(ctx)["handle_paste_plain"]
 
     handle_paste_plain("")
@@ -388,7 +388,7 @@ def test_paste_plain_empty_text_noop():
 def test_paste_empty_text_noop():
     """空文本粘贴：无操作，但重置 paste_in_progress（防御性）。"""
     doc = Document(lines=[_para_line("abc")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=1, paste_active=True)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=1, paste_active=True)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("")
@@ -402,7 +402,7 @@ def test_paste_empty_text_noop():
 def test_paste_browse_mode_noop():
     """浏览态（cursor_li is None）：不粘贴，但重置 paste_in_progress。"""
     doc = Document(lines=[_para_line("abc")])
-    ctx, calls = _make_ctx(doc, cursor_li=None, base=0, paste_active=True)
+    ctx, _calls = _make_ctx(doc, cursor_li=None, base=0, paste_active=True)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("text")
@@ -419,7 +419,7 @@ def test_paste_fence_line_skipped():
     code_line.segments = [Segment(SegType.CODE, "print('hi')", "print('hi')")]
     code_line.raw = "```python\nprint('hi')\n```"
     doc = Document(lines=[code_line])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=0, paste_active=True)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0, paste_active=True)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("new code")
@@ -434,7 +434,7 @@ def test_paste_fence_line_skipped():
 def test_paste_out_of_range_li_noop():
     """越界行号：无操作，但重置 paste_in_progress。"""
     doc = Document(lines=[_para_line("abc")])
-    ctx, calls = _make_ctx(doc, cursor_li=5, base=0, paste_active=True)
+    ctx, _calls = _make_ctx(doc, cursor_li=5, base=0, paste_active=True)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("text")
@@ -482,7 +482,7 @@ def test_multi_cursor_paste_non_smart_fallback_to_handle_paste():
     全文插入到主光标，清除副光标。
     """
     doc = Document(lines=[_para_line("aaa"), _para_line("bbb")])
-    ctx, calls = _make_ctx(
+    ctx, _calls = _make_ctx(
         doc, cursor_li=0, base=1, paste_active=True,
         secondary_cursors=[(1, 1, 1)],
     )
@@ -510,7 +510,7 @@ def test_multi_cursor_paste_plain_strips_then_distributes():
     先 strip_markdown 剥离语法，再逐行分配。
     """
     doc = Document(lines=[_para_line("aaa"), _para_line("bbb")])
-    ctx, calls = _make_ctx(
+    ctx, _calls = _make_ctx(
         doc, cursor_li=0, base=1, paste_active=True,
         secondary_cursors=[(1, 1, 1)],
     )
@@ -530,7 +530,7 @@ def test_multi_cursor_paste_plain_strips_then_distributes():
 def test_multi_cursor_paste_no_secondary_cursors_noop():
     """无副光标时多光标粘贴：无操作。"""
     doc = Document(lines=[_para_line("abc")])
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=0, secondary_cursors=[])
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0, secondary_cursors=[])
     paste_to_multi_cursors = build_multi_cursor(ctx)["paste_to_multi_cursors"]
 
     paste_to_multi_cursors("text")
@@ -542,7 +542,7 @@ def test_multi_cursor_paste_no_secondary_cursors_noop():
 def test_multi_cursor_paste_cursor_li_none_noop():
     """多光标粘贴但主光标 cursor_li is None：无操作。"""
     doc = Document(lines=[_para_line("abc")])
-    ctx, calls = _make_ctx(
+    ctx, _calls = _make_ctx(
         doc, cursor_li=None, base=0,
         secondary_cursors=[(0, 0, 0)],
     )
@@ -563,7 +563,7 @@ def test_multi_cursor_paste_smart_replaces_selection():
     剪贴板 2 行 "X\\nY"，智能匹配后各光标替换选区。
     """
     doc = Document(lines=[_para_line("aaa"), _para_line("bbb")])
-    ctx, calls = _make_ctx(
+    ctx, _calls = _make_ctx(
         doc, cursor_li=0, base=1, paste_active=True,
         secondary_cursors=[(1, 1, 3)],  # 副光标有选区 [1,3)
     )

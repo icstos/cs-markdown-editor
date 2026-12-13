@@ -19,7 +19,14 @@
 
 from __future__ import annotations
 
-from cs_markdown_editor.models.document import BlockType, Document, SegType, new_document, new_line, new_segment
+from cs_markdown_editor.models.document import (
+    BlockType,
+    Document,
+    SegType,
+    new_document,
+    new_line,
+    new_segment,
+)
 
 
 def parse_plain_text(text: str, lang: str = "") -> Document:

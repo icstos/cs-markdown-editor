@@ -111,10 +111,7 @@ def cursor_text_field(
     # content_width - cursor_px_x ≈ 0，极窄 TextField 会触发 Windows IME
     # composing text 翻倍 bug。Stack clip_behavior=NONE 不裁切，多出的宽度
     # 不影响视觉（TextField 文字透明），仅保证 IME 有足够空间管理组合文本。
-    if content_width is not None:
-        w = max(content_width - cursor_px_x, 200.0)
-    else:
-        w = 200.0
+    w = max(content_width - cursor_px_x, 200.0) if content_width is not None else 200.0
     kwargs: dict = {
         # key = li + nav_seq：同行输入不重建（保 IME），切行/撤销/移动时重建
         "key": f"cursor-field-li-{li}-seq-{nav_seq}",

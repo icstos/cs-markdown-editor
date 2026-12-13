@@ -83,8 +83,9 @@ def test_apply_fonts_registers_cs_ui_bundled_fonts():
     """
 
     class _Page:
-        fonts: dict[str, str] = {}
-        web = False
+        def __init__(self) -> None:
+            self.fonts: dict[str, str] = {}
+            self.web = False
 
     page = _Page()
     family = ui.apply_fonts(page)
@@ -93,7 +94,7 @@ def test_apply_fonts_registers_cs_ui_bundled_fonts():
     assert set(page.fonts) == set(ui.font_sources()), "登记的字体清单应与 cs-ui 同源"
     for name in (ui.BODY_FAMILY, ui.BOLD_FAMILY, ui.MONO_FAMILY):
         assert name in page.fonts, f"{name} 未登记，粗体/等宽会退回系统字体"
-    assert text_layout.FONT_FILES == ui.font_sources()
+    assert ui.font_sources() == text_layout.FONT_FILES
 
 
 def test_weights_switch_to_the_bold_face():

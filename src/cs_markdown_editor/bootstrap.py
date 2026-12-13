@@ -24,7 +24,6 @@ import asyncio
 import ctypes
 import logging
 import os
-import sys
 
 from cs_markdown_editor.utils import diagnostics, event_guard
 from cs_markdown_editor.utils.log import (

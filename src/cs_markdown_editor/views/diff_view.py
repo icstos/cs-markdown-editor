@@ -54,7 +54,7 @@ def compute_diff_for_editors(
 
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
-            for i, j in zip(range(i1, i2), range(j1, j2)):
+            for i, j in zip(range(i1, i2), range(j1, j2), strict=True):
                 marks_left[i] = "equal"
                 marks_right[j] = "equal"
                 last_left = i

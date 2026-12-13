@@ -10,10 +10,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-from cs_markdown_editor.services import file_ops  # noqa: E402
-from cs_markdown_editor.services.file_io import read_text, write_text  # noqa: E402
+from cs_markdown_editor.services import file_ops
+from cs_markdown_editor.services.file_io import read_text, write_text
 
 
 # ---------------- file_io ----------------

@@ -38,13 +38,13 @@ from cs_markdown_editor.app._file_io_ops import _save_dialog_exts, _text_for_wri
 from cs_markdown_editor.models.document import BlockType, SegType
 from cs_markdown_editor.services.document_loader import UnsupportedFileType, load_document
 from cs_markdown_editor.services.file_io import read_text_auto, read_text_detailed
-from tests.harness import RenderHarness, walk
 from cs_markdown_editor.utils import text_formats
 from cs_markdown_editor.views import code_block as blk
 from cs_markdown_editor.views._editor_helpers import parse_draft_lines
 from cs_markdown_editor.views.editor._blocks import build_blocks
 from cs_markdown_editor.views.editor._fence import build_fence
 from cs_markdown_editor.views.line_view import LineView
+from tests.harness import RenderHarness, walk
 
 PY_SAMPLE = "import os\n\n\ndef main():\n    print('hi')\n"
 
@@ -575,8 +575,8 @@ def test_root_spacing_follows_toolbar():
 
 def test_editor_tree_has_no_gap_above_first_block():
     """真实渲染：工具栏隐藏时，ToolArea 之后直接就是正文（间距 0）。"""
-    from tests.harness import RenderHarness
     from cs_markdown_editor.views.editor import MarkdownEditor
+    from tests.harness import RenderHarness
 
     doc = parser.parse_plain_text("import os\nprint(1)\n", "python")
     for show, want in ((False, 0), (True, 10)):

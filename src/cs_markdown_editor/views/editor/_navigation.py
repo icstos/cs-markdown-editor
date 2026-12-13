@@ -28,6 +28,7 @@ from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_markdown_editor.views._editor_helpers import _vline_off_at_x
 from cs_markdown_editor.views.editor._contracts import NavigationEnv
+from cs_markdown_editor.views.editor._helpers import editable_line
 
 
 def build_navigation(ctx: NavigationEnv):
@@ -40,14 +41,11 @@ def build_navigation(ctx: NavigationEnv):
 
     def move_left():
         """← ：光标左移；行首则跳上一行行尾。"""
-        if ctx.cursor_li is None:
+        cur = editable_line(ctx)
+        if cur is None:
             return
-        li = ctx.cursor_li
-        if not (0 <= li < len(ctx.document.lines)):
-            return
-        if _is_fence(ctx.document.lines[li]):
-            return
-        off = ctx.cursor_base(len(_line_raw(ctx.document.lines[li])))
+        li = cur.li
+        off = ctx.cursor_base(len(cur.raw))
         if off > 0:
             ctx.set_cursor(li, off - 1)
             ctx.broadcast_move_left()
@@ -61,14 +59,10 @@ def build_navigation(ctx: NavigationEnv):
 
     def move_right():
         """→ ：光标右移；行尾则跳下一行行首。"""
-        if ctx.cursor_li is None:
+        cur = editable_line(ctx)
+        if cur is None:
             return
-        li = ctx.cursor_li
-        if not (0 <= li < len(ctx.document.lines)):
-            return
-        if _is_fence(ctx.document.lines[li]):
-            return
-        raw = _line_raw(ctx.document.lines[li])
+        li, raw = cur.li, cur.raw
         off = ctx.cursor_base(len(raw))
         if off < len(raw):
             ctx.set_cursor(li, off + 1)

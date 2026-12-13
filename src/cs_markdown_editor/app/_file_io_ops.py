@@ -34,6 +34,7 @@ backup_tab_before_overwrite / check_external_change
 """
 
 import asyncio
+import contextlib
 import logging
 import os
 
@@ -455,15 +456,13 @@ def build_file_io_ops(ctx: FileIoEnv):
                 return True  # 两侧均无修改，无需保存
             # 保存左侧
             if left_dirty and left_path and left_doc is not None:
-                if not await _save_one_side_atomic(
-                    left_path, left_doc, tab, "left", tab_index
-                ):
+                saved = await _save_one_side_atomic(left_path, left_doc, tab, "left", tab_index)
+                if not saved:
                     return False
             # 保存右侧
             if right_dirty and right_path and right_doc is not None:
-                if not await _save_one_side_atomic(
-                    right_path, right_doc, tab, "right", tab_index
-                ):
+                saved = await _save_one_side_atomic(right_path, right_doc, tab, "right", tab_index)
+                if not saved:
                     return False
             latest = list(ctx.tabs_ref.current)
             latest[tab_index] = {
@@ -546,10 +545,8 @@ def build_file_io_ops(ctx: FileIoEnv):
         doc.file_path = path
         doc.dirty = False
         # 记录保存后的 mtime，用于后续外部修改检测
-        try:
+        with contextlib.suppress(OSError):
             tab["_last_known_mtime"] = os.path.getmtime(path)
-        except OSError:
-            pass
         # 不可变更新该 tab，基于最新 tabs_ref 避免批量保存时覆盖前序结果；
         # 共享同一 document 的其他标签（同文件另一组副本）同步 dirty=False /
         # mtime / 路径——内容实时同步，保存状态也必须一致
@@ -643,10 +640,8 @@ def build_file_io_ops(ctx: FileIoEnv):
         doc.file_path = path
         doc.dirty = False
         # 记录保存后的 mtime，用于后续外部修改检测
-        try:
+        with contextlib.suppress(OSError):
             tab["_last_known_mtime"] = os.path.getmtime(path)
-        except OSError:
-            pass
         # 共享同一 document 的其他标签（同文件另一组副本）同步 dirty=False / mtime
         latest = list(ctx.tabs_ref.current)
         for j in range(len(latest)):
@@ -849,10 +844,8 @@ def build_file_io_ops(ctx: FileIoEnv):
         doc.file_path = new_path
         doc.dirty = False
         # 记录新路径的 mtime
-        try:
+        with contextlib.suppress(OSError):
             tab["_last_known_mtime"] = os.path.getmtime(new_path)
-        except OSError:
-            pass
         # 切换当前编辑上下文到新路径
         latest = list(ctx.tabs_ref.current)
         latest[tab_index] = {
@@ -871,7 +864,7 @@ def build_file_io_ops(ctx: FileIoEnv):
     async def export_doc(fmt: str = "html"):
         """导出为指定格式（html/docx/pdf）。
 
-        fmt: html / docx / pdf（默认 html，向后兼容）
+        fmt: html / docx / pdf（默认 html）
         对比标签不支持导出（两侧均可独立导出，请切到对应编辑标签）。
         pandoc 不可用时，HTML 回退 mistune 渲染，docx/pdf 给出安装提示。
         """

@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.parser import (  # noqa: E402
+from cs_markdown_editor.parser import (
     apply_inline_format_to_selections,
     compute_markdown_from_selections,
     compute_markdown_from_text,
@@ -20,7 +20,7 @@ from cs_markdown_editor.parser import (  # noqa: E402
     match_text_to_selections,
     parse_markdown,
 )
-from cs_markdown_editor.utils.segment_helpers import display_text  # noqa: E402
+from cs_markdown_editor.utils.segment_helpers import display_text
 
 
 def _line_display(line) -> str:
@@ -211,7 +211,7 @@ def test_match_projection_not_found_returns_empty():
 def test_apply_format_wrap_bold_single_line():
     """单行包裹加粗：选中文本变 **文本**。"""
     doc = parse_markdown("文本")
-    new_lines, li, si, off = apply_inline_format_to_selections(
+    new_lines, li, _si, off = apply_inline_format_to_selections(
         doc.lines, {0: (0, 2)}, "**", "wrap"
     )
     assert new_lines[0].raw == "**文本**", f"raw={new_lines[0].raw!r}"
@@ -223,7 +223,7 @@ def test_apply_format_wrap_bold_single_line():
 def test_apply_format_link():
     """链接格式：选区变 [text](url)。"""
     doc = parse_markdown("文本")
-    new_lines, li, si, off = apply_inline_format_to_selections(
+    new_lines, _li, _si, off = apply_inline_format_to_selections(
         doc.lines, {0: (0, 2)}, "", "link"
     )
     assert new_lines[0].raw == "[文本](url)", f"raw={new_lines[0].raw!r}"
@@ -243,7 +243,7 @@ def test_apply_format_partial_bold():
 def test_apply_format_empty_selection():
     """空选区 → 原样返回。"""
     doc = parse_markdown("文本")
-    new_lines, li, si, off = apply_inline_format_to_selections(
+    _new_lines, li, si, off = apply_inline_format_to_selections(
         doc.lines, {}, "**", "wrap"
     )
     assert li == 0 and si == 0 and off == 0
@@ -272,7 +272,7 @@ def test_delete_single_line_partial():
     from cs_markdown_editor.parser import segment_raw
 
     doc = parse_markdown("abcdef")
-    new_lines, li, si, off = delete_selections(doc.lines, {0: (2, 4)})
+    new_lines, li, _si, _off = delete_selections(doc.lines, {0: (2, 4)})
     assert segment_raw(new_lines[0].segments) == "abef", (
         f"segments={segment_raw(new_lines[0].segments)!r}"
     )
@@ -282,7 +282,7 @@ def test_delete_single_line_partial():
 def test_delete_single_line_full():
     """单行整行删除（整行选中）。"""
     doc = parse_markdown("aaa\nbbb")
-    new_lines, li, _, _ = delete_selections(doc.lines, {0: (0, 3)})
+    new_lines, _li, _, _ = delete_selections(doc.lines, {0: (0, 3)})
     assert len(new_lines) == 1, f"expected 1 line, got {len(new_lines)}"
     assert new_lines[0].raw == "bbb", f"raw={new_lines[0].raw!r}"
 
@@ -308,7 +308,7 @@ def test_delete_cross_line_partial():
 def test_delete_empty_selection():
     """空选区 → 原样返回。"""
     doc = parse_markdown("文本")
-    new_lines, li, si, off = delete_selections(doc.lines, {})
+    _new_lines, li, si, off = delete_selections(doc.lines, {})
     assert li == 0 and si == 0 and off == 0
 
 
@@ -318,7 +318,7 @@ def test_delete_preserves_heading_prefix():
     # display 行0 = "标题内容"（前缀透明，6 字符）
     # 删除 "题内容" + "第二" → 保留 "# 标" + "行"
     new_lines, _, _, _ = delete_selections(doc.lines, {0: (2, 6), 1: (0, 2)})
-    assert new_lines[0].block_type.name == "HEADING", f"block_type lost"
+    assert new_lines[0].block_type.name == "HEADING", "block_type lost"
     assert "标" in new_lines[0].raw, f"raw={new_lines[0].raw!r}"
     assert "行" in new_lines[0].raw, f"raw={new_lines[0].raw!r}"
 

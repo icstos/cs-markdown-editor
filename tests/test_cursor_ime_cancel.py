@@ -18,10 +18,10 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType  # noqa: E402
-from cs_markdown_editor.views.editor._cursor import build_cursor  # noqa: E402
+from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
+from cs_markdown_editor.views.editor._cursor import build_cursor
 
 
 class FakeRef:
@@ -115,7 +115,7 @@ def test_composing_cancel_third_char_trims():
     """第三字 composing 取消：last_value="你好kb" + value="你好" → 文档裁剪为 "你好"。"""
     doc = Document(lines=[_para_line("你好kb")])
     session = {"li": 0, "start_off": 0, "last_value": "你好kb"}
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=4, session=session)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=4, session=session)
     handle_char_input = build_cursor(ctx)["handle_char_input"]
 
     handle_char_input("你好")
@@ -129,7 +129,7 @@ def test_composing_full_cancel_empty():
     """composing 全部放弃（无已上屏文本）：last_value="vb" + value="" → 文档裁剪为 ""。"""
     doc = Document(lines=[_para_line("vb")])
     session = {"li": 0, "start_off": 0, "last_value": "vb"}
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=2, session=session)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=2, session=session)
     handle_char_input = build_cursor(ctx)["handle_char_input"]
 
     handle_char_input("")
@@ -143,7 +143,7 @@ def test_composing_cancel_pinyin():
     """拼音 composing 取消：last_value="你ha" + value="你" → 文档裁剪为 "你"。"""
     doc = Document(lines=[_para_line("你ha")])
     session = {"li": 0, "start_off": 0, "last_value": "你ha"}
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=3, session=session)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=3, session=session)
     handle_char_input = build_cursor(ctx)["handle_char_input"]
 
     handle_char_input("你")
@@ -159,7 +159,7 @@ def test_composing_shrink_backspace():
     """composing 期间 Backspace：last_value="你vb" + value="你v" → 文档裁剪为 "你v"。"""
     doc = Document(lines=[_para_line("你vb")])
     session = {"li": 0, "start_off": 0, "last_value": "你vb"}
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=3, session=session)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=3, session=session)
     handle_char_input = build_cursor(ctx)["handle_char_input"]
 
     handle_char_input("你v")
@@ -175,7 +175,7 @@ def test_composing_cancel_then_submit_no_double_trim():
     """composing 取消后再 on_submit：last_value 已裁剪为 "你"，on_submit 不重复裁剪。"""
     doc = Document(lines=[_para_line("你vb")])
     session = {"li": 0, "start_off": 0, "last_value": "你vb"}
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=3, session=session)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=3, session=session)
     # handle_char_input 与 on_submit 共享同一 ctx（同一 session）
     cbs = build_cursor(ctx)
     handle_char_input = cbs["handle_char_input"]
@@ -199,7 +199,7 @@ def test_normal_compose_append_not_affected():
     """正常 composing 追加：last_value="v" + value="vb" → 文档追加 "b"（非裁剪）。"""
     doc = Document(lines=[_para_line("v")])
     session = {"li": 0, "start_off": 0, "last_value": "v"}
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=1, session=session)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=1, session=session)
     handle_char_input = build_cursor(ctx)["handle_char_input"]
 
     handle_char_input("vb")
@@ -214,7 +214,7 @@ def test_ime_compose_commit_not_affected():
     """IME 组合完成上屏：last_value="wq" + value="你" → replace（非裁剪）。"""
     doc = Document(lines=[_para_line("wq")])
     session = {"li": 0, "start_off": 0, "last_value": "wq"}
-    ctx, calls = _make_ctx(doc, cursor_li=0, base=2, session=session)
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=2, session=session)
     handle_char_input = build_cursor(ctx)["handle_char_input"]
 
     handle_char_input("你")

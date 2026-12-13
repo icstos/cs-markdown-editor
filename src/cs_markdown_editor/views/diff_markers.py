@@ -10,7 +10,7 @@
 设计要点：
 - @ft.memo 启用浅比较 memoization（@ft.component 默认不 memo，每次重渲染都
   重跑函数体）。浅比较要求所有 prop 身份稳定：字符串 / int / 枚举用 == 命中，
-  on_close 由 App use_memo 稳定化（close_current_tab，读 close_tab_ref + 
+  on_close 由 App use_memo 稳定化（close_current_tab，读 close_tab_ref +
   active_index_ref），故 memo 在 diff 内容 / 主题 / 标签不变时成立。
 - 纯展示组件，无 hooks、无内部状态：所有数据经 props 传入。
 - _stat_badge 为模块级纯函数构造器，避免组件内重复构造相同徽章控件树。

@@ -63,10 +63,8 @@ def _run_task_safe(page, coro_fn, *args, **kwargs) -> None:
         _ = page.session  # 销毁后抛 RuntimeError("destroyed session")
     except RuntimeError:
         return
-    try:
+    with contextlib.suppress(RuntimeError):
         page.run_task(coro_fn, *args, **kwargs)
-    except RuntimeError:
-        pass
 
 
 def build_scroll(ctx: ScrollEnv):
@@ -370,9 +368,8 @@ def build_scroll(ctx: ScrollEnv):
             return
         # 点击场景：用户点击的行必然已构建（可见才能点击），line_heights 缓存
         # 有实测高度 -> 跳过滚动。零误差判断，不受估算累积偏差影响。
-        if only_when_offscreen:
-            if ctx.line_heights_ref.current.get(li, 0.0) > 0:
-                return
+        if only_when_offscreen and ctx.line_heights_ref.current.get(li, 0.0) > 0:
+            return
         cursor_y_in_line = 0.0
         if 0 <= li < len(ctx.document.lines):
             off = ctx.cursor_base()
@@ -473,7 +470,7 @@ def build_scroll(ctx: ScrollEnv):
     def jump_to(li: int, off: int | None = None):
         """跳转到指定行（可选精确 offset）。
 
-        off=None 时退化为 off=0（向后兼容大纲 / [toc] / 测试 mock 等仅传 li 的调用方）；
+        off=None 时退化为 off=0（大纲 / [toc] 等只要行号的调用方）；
         off=int 时跳到精确 raw 偏移（侧边栏搜索结果点击关键词位置）。
         围栏块（CODE/MATH/HR/TOC/TABLE）无法定位 offset，fallback 到浏览态。
         set_cursor 内部会钳制 off 到 [0, len(raw)]，越界安全。

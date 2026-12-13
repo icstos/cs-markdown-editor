@@ -8,7 +8,8 @@
 - read_text_detailed(path: str) -> tuple[str, str, str]：同上，另返回实际使用的编码
   （跨文件替换要按原编码写回，否则 GBK 文件会被写成 UTF-8）
 - detect_eol(text: str) -> str：识别换行风格（保存时还原用）
-- write_text(path: str, text: str, encoding="utf-8") -> None：直接写入（兼容旧调用方）
+- write_text(path: str, text: str, encoding="utf-8") -> None：直接写入（配置等
+  非关键文件；文档落盘走 write_text_atomic）
 - write_text_atomic(path: str, text: str, encoding="utf-8") -> None：
   原子写入（临时文件 → 校验 → 替换）；encoding 供纯文本文档按原编码写回
 

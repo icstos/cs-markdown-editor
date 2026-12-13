@@ -18,12 +18,11 @@ from unittest.mock import MagicMock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-from cs_markdown_editor.services import backup as bk  # noqa: E402
-from cs_markdown_editor.services import recovery as rc  # noqa: E402
-from cs_markdown_editor.services.file_io import read_text, write_text, write_text_atomic  # noqa: E402
-
+from cs_markdown_editor.services import backup as bk
+from cs_markdown_editor.services import recovery as rc
+from cs_markdown_editor.services.file_io import read_text, write_text, write_text_atomic
 
 # ---------------------------------------------------------------------------
 # 辅助工厂
@@ -420,7 +419,6 @@ class TestWriteBackup:
         tab = _editor_tab(file_path="/x/n.md")
         body = "# 标题\n\n段落"
         path = bk.write_backup(s, tab, body, now=_dt())
-        content = read_text(path)
         meta, parsed_body = bk.parse_backup_file(path)
         assert parsed_body == body
         assert meta is not None
@@ -832,8 +830,8 @@ class TestDedupeBackupsByDoc:
     def test_keeps_latest_per_doc(self, tmp_path):
         s = _settings(tmp_path)
         tab = _editor_tab(file_path="/x/n.md")
-        p1 = bk.write_backup(s, tab, "same", now=_dt(h=10))
-        p2 = bk.write_backup(s, tab, "same", now=_dt(h=11))
+        bk.write_backup(s, tab, "same", now=_dt(h=10))
+        bk.write_backup(s, tab, "same", now=_dt(h=11))
         p3 = bk.write_backup(s, tab, "same", now=_dt(h=12))
         infos = bk.scan_backups(s)  # 已按时间降序
         deduped = rc.dedupe_backups_by_doc(infos)

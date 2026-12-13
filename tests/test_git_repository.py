@@ -394,7 +394,7 @@ def test_log_filter_by_keyword(history_repo):
 def test_log_filter_by_path(history_repo):
     hits = history_repo.log(limit=50, path="b.md")
     # b.md 只在「初始提交」与偶数次修改里出现
-    assert all("初始提交" == h.summary or "次修改" in h.summary for h in hits)
+    assert all(h.summary == "初始提交" or "次修改" in h.summary for h in hits)
     assert all(h.summary != "第1次修改" for h in hits)
 
 
@@ -441,7 +441,7 @@ def test_branch_metadata_reports_current_and_subject(repo):
     _write(repo, "a.md", "one\n")
     repo.stage(["a.md"])
     repo.commit("init")
-    current = [b for b in repo.local_branches() if b.current][0]
+    current = next(b for b in repo.local_branches() if b.current)
     assert current.name == "main"
     assert current.subject == "init"
     assert current.sha

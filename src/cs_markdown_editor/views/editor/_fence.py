@@ -298,7 +298,7 @@ def build_fence(ctx: FenceEnv):
         ctx.undo_push_pending.current = True
         new_line = Line(block_type=BlockType.PARAGRAPH, raw="")
         new_line.segments = [Segment(SegType.TEXT, "", "")]
-        ctx.document.lines = ctx.document.lines[:li] + [new_line] + ctx.document.lines[li + 1:]
+        ctx.document.lines = [*ctx.document.lines[:li], new_line, *ctx.document.lines[li + 1:]]
         ctx.mark_dirty()
         # 清理代码块聚焦状态（模拟 on_code_blur 的清理，防止编辑框卸载时
         # on_blur 未触发导致 code_focus_ref 残留，_native_field_focused 误判）

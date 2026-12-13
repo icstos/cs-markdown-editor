@@ -32,11 +32,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from cs_markdown_editor.parser import parse_markdown
 from cs_markdown_editor.parser.selection import extract_outward_text
 from cs_markdown_editor.styles import get_colors
-from tests.harness import RenderHarness
 from cs_markdown_editor.utils.segment_helpers import FENCE_BLOCK_TYPES, line_raw
 from cs_markdown_editor.views import line_view as lv
 from cs_markdown_editor.views._editor_helpers import _build_highlight_map, range_hits_fence
 from cs_markdown_editor.views.pixel_layout import LineLayoutCache
+from tests.harness import RenderHarness
 
 MD = "PARA_ABOVE_TEXT\n\n```python\nA = 1\nB = 2\nC = 3\n```\n\nPARA_BELOW_TEXT\n"
 # 行号：0=段落 1=空行 2=代码块 3=空行 4=段落

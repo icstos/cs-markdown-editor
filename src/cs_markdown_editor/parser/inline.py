@@ -14,8 +14,7 @@
 - _node_raw_text 递归重建嵌套包裹器语法，保证 "".join(segments raw) 还原行源码。
 """
 
-from cs_markdown_editor.models.document import SegType, Segment, new_segment
-
+from cs_markdown_editor.models.document import Segment, SegType, new_segment
 from cs_markdown_editor.parser._engine import _INLINE_WRAPPERS, _RE_INLINE_MATH, _get_md
 
 

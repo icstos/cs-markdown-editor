@@ -41,7 +41,7 @@ def _selected_line_starts(value: str, lo: int, hi: int) -> list[int]:
     """
     starts = [_line_start(value, lo)]
     nxt = value.find("\n", lo)
-    while 0 <= nxt and nxt + 1 < hi:
+    while nxt >= 0 and nxt + 1 < hi:
         starts.append(nxt + 1)
         nxt = value.find("\n", nxt + 1)
     return starts

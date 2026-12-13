@@ -31,7 +31,15 @@ import ui
 
 from cs_markdown_editor.services.git.difftext import MAX_DIFF_LINES, build_split_rows
 from cs_markdown_editor.services.git.models import DiffLine, DiffLineKind, FileDiff, SplitRow
-from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO, Radius, Spacing, get_colors, git_status_color, only_border
+from cs_markdown_editor.styles import (
+    FONT_MAIN,
+    FONT_MONO,
+    Radius,
+    Spacing,
+    get_colors,
+    git_status_color,
+    only_border,
+)
 from cs_markdown_editor.views.git_widgets import git_icon_button, git_text_button, letter_badge
 
 __all__ = ["MODE_SPLIT", "MODE_UNIFIED", "GitDiffView"]

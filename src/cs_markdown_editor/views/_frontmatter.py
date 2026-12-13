@@ -20,7 +20,14 @@ from cs_markdown_editor.services.clipboard import (
     copy_text_to_clipboard,
     paste_row_from_clipboard,
 )
-from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO, Radius, Spacing, _current_colors, only_border
+from cs_markdown_editor.styles import (
+    FONT_MAIN,
+    FONT_MONO,
+    Radius,
+    Spacing,
+    _current_colors,
+    only_border,
+)
 from cs_markdown_editor.views import _block_frame
 
 # 前置元数据属性行拖拽分组（避免与其他 Draggable 冲突）

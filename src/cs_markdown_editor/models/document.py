@@ -93,11 +93,6 @@ class Segment:
     level: int = 0
     marks: tuple = ()
 
-    @staticmethod
-    def text_seg(text: str) -> "Segment":
-        """快速构造纯文本段。"""
-        return Segment(SegType.TEXT, text, text)
-
 
 @dataclass
 @ui.observable

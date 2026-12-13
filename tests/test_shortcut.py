@@ -267,7 +267,7 @@ def test_resolve_real_lnk_created_by_powershell(tmp_path):
     escaped = str(lnk).replace("'", "''")
     import subprocess
 
-    r = subprocess.run(  # noqa: S603
+    r = subprocess.run(
         [
             "powershell", "-NoProfile", "-Command",
             f"$s=(New-Object -ComObject WScript.Shell)"

@@ -7,12 +7,13 @@ pop_undo / pop_redo、容量限制、redo 栈清空时机、两类快照不相�
 
 import os
 import sys
+from dataclasses import FrozenInstanceError
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-from cs_markdown_editor.core.history import EditHistory, EditorSnapshot, LineEditSnapshot  # noqa: E402
+from cs_markdown_editor.core.history import EditHistory, EditorSnapshot, LineEditSnapshot
 
 
 # ---------------- 快照构造助手 ----------------
@@ -31,13 +32,13 @@ def line_snap(idx: int = 0, raw: str = "x", li: int | None = 0, off: int = 0) ->
 # ---------------- 不可变性 ----------------
 def test_editor_snapshot_frozen():
     snap = full_snap()
-    with pytest.raises(Exception):
+    with pytest.raises(FrozenInstanceError):
         snap.markdown = "b"  # type: ignore[misc]
 
 
 def test_line_snapshot_frozen():
     snap = line_snap()
-    with pytest.raises(Exception):
+    with pytest.raises(FrozenInstanceError):
         snap.raw = "y"  # type: ignore[misc]
 
 

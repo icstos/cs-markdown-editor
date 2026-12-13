@@ -74,6 +74,89 @@ from cs_markdown_editor.views._widgets import (
 _LINE_CACHE: dict[str, tuple[tuple[int, int], list[str]]] = {}
 
 
+def _click_with_path(handler: Callable[[str], None], path: str) -> Callable[[object], None]:
+    """返回绑定 path 的点击回调；path 在工厂里显式绑定，循环内也不会晚绑定。"""
+
+    def on_click(e) -> None:
+        handler(path)
+
+    return on_click
+
+
+def _file_row(
+    name: str,
+    name_tooltip: str,
+    icon_name: str,
+    icon_color: str,
+    is_active: bool,
+    indent: int,
+    c,
+    on_click: Callable | None,
+) -> ui.Container:
+    """文件行：chevron 占位 + 图标 + 名称。
+
+    .lnk 一律 SHORTCUT 图标，与 .md 文档图标一眼可分；当前文档用 link 主题色提示。
+    参数全部显式传入（不在循环里闭包捕获），同一行可安全构造两次（行本体 + 拖拽占位）。
+    """
+    return _list_item(
+        ui.Row(
+            controls=[
+                ui.Container(width=14),  # chevron 占位，与文件夹行对齐
+                ui.Icon(icon_name, size=13, color=c.link if is_active else icon_color),
+                ui.Text(
+                    name,
+                    size=12,
+                    color=c.text,
+                    font_family=FONT_MAIN,
+                    weight=ui.FontWeight.W_600 if is_active else ui.FontWeight.NORMAL,
+                    max_lines=1,
+                    overflow=ui.TextOverflow.ELLIPSIS,
+                    expand=True,
+                    tooltip=name_tooltip,
+                ),
+            ],
+            spacing=Spacing.MD,
+        ),
+        c,
+        on_click=on_click,
+        indent=indent,
+        active=is_active,
+    )
+
+
+def _dir_row(
+    name: str,
+    chevron_icon: str,
+    folder_icon: str,
+    indent: int,
+    c,
+    on_click: Callable | None,
+) -> ui.Container:
+    """文件夹行：chevron（▸折叠 / ▾展开）+ 动态 folder icon + 整行点击 toggle。"""
+    return _list_item(
+        ui.Row(
+            controls=[
+                ui.Icon(chevron_icon, size=14, color=c.muted),
+                ui.Icon(folder_icon, size=13, color=c.muted),
+                ui.Text(
+                    name,
+                    size=12,
+                    color=c.text,
+                    font_family=FONT_MAIN,
+                    weight=ui.FontWeight.W_600,
+                    max_lines=1,
+                    overflow=ui.TextOverflow.ELLIPSIS,
+                    expand=True,
+                ),
+            ],
+            spacing=Spacing.MD,
+        ),
+        c,
+        on_click=on_click,
+        indent=indent,
+    )
+
+
 def _build_preview_spans(
     raw: str,
     matches: list[tuple[int, int]],
@@ -319,49 +402,25 @@ def _render_files_panel(
                 )
                 # 点击分流：文本类 / 指向文本的快捷方式 → 编辑器打开（open_file_by_path
                 # 内部解析 .lnk）；图片/压缩包/可执行文件等 → 系统默认程序
+                _file_click: Callable | None = None
                 if is_openable:
-                    _file_click: Callable | None = lambda e, p=abspath: on_open_file(p)
+                    _file_click = _click_with_path(on_open_file, abspath)
                 elif on_open_external is not None:
-                    _file_click = lambda e, p=abspath: on_open_external(p)
-                else:
-                    _file_click = None
+                    _file_click = _click_with_path(on_open_external, abspath)
 
-                def _file_row_icon() -> ui.Control:
-                    """文件图标：.lnk 用 SHORTCUT，与 .md 文档图标一眼可分。"""
-                    return ui.Icon(
-                        icon_name,
-                        size=13,
-                        color=c.link if is_active else icon_color,
-                    )
-
-                def _build_file_row() -> ui.Container:
-                    return _list_item(
-                        ui.Row(
-                            controls=[
-                                ui.Container(width=14),  # chevron 占位，与文件夹行对齐
-                                _file_row_icon(),
-                                ui.Text(
-                                    name,
-                                    size=12,
-                                    color=c.text,
-                                    font_family=FONT_MAIN,
-                                    weight=ui.FontWeight.W_600 if is_active else ui.FontWeight.NORMAL,
-                                    max_lines=1,
-                                    overflow=ui.TextOverflow.ELLIPSIS,
-                                    expand=True,
-                                    tooltip=name_tooltip,
-                                ),
-                            ],
-                            spacing=Spacing.MD,
-                        ),
-                        c,
-                        on_click=_file_click,
-                        indent=indent,
-                        active=is_active,
-                    )
+                row_args = {
+                    "name": name,
+                    "name_tooltip": name_tooltip,
+                    "icon_name": icon_name,
+                    "icon_color": icon_color,
+                    "is_active": is_active,
+                    "indent": indent,
+                    "c": c,
+                    "on_click": _file_click,
+                }
 
                 inner = _wrap_context_menu(
-                    _build_file_row(),
+                    _file_row(**row_args),
                     abspath or "",
                     is_dir=False,
                     on_action=on_file_context_action,
@@ -381,7 +440,7 @@ def _render_files_panel(
                             _wrap_drop_target(
                                 _wrap_draggable(
                                     inner,
-                                    ui.Container(opacity=0.35, content=_build_file_row()),
+                                    ui.Container(opacity=0.35, content=_file_row(**row_args)),
                                     _drag_feedback(name, icon_name, icon_color, c),
                                     drag_registry,
                                     abspath,
@@ -401,36 +460,20 @@ def _render_files_panel(
                 is_expanded = bool(abspath and abspath in expanded_dirs)
                 chevron_icon = ui.Icons.EXPAND_MORE if is_expanded else ui.Icons.CHEVRON_RIGHT
                 folder_icon = ui.Icons.FOLDER_OPEN_OUTLINED if is_expanded else ui.Icons.FOLDER_OUTLINED
+                _dir_click: Callable | None = None
                 if on_toggle_dir is not None:
-                    _dir_click: Callable | None = lambda e, p=abspath: on_toggle_dir(p)
-                else:
-                    _dir_click = None
+                    _dir_click = _click_with_path(on_toggle_dir, abspath)
 
-                def _build_dir_row() -> ui.Container:
-                    return _list_item(
-                        ui.Row(
-                            controls=[
-                                ui.Icon(chevron_icon, size=14, color=c.muted),
-                                ui.Icon(folder_icon, size=13, color=c.muted),
-                                ui.Text(
-                                    name,
-                                    size=12,
-                                    color=c.text,
-                                    font_family=FONT_MAIN,
-                                    weight=ui.FontWeight.W_600,
-                                    max_lines=1,
-                                    overflow=ui.TextOverflow.ELLIPSIS,
-                                    expand=True,
-                                ),
-                            ],
-                            spacing=Spacing.MD,
-                        ),
-                        c,
-                        on_click=_dir_click,
-                        indent=indent,
-                    )
+                dir_args = {
+                    "name": name,
+                    "chevron_icon": chevron_icon,
+                    "folder_icon": folder_icon,
+                    "indent": indent,
+                    "c": c,
+                    "on_click": _dir_click,
+                }
 
-                dir_row = _build_dir_row()
+                dir_row = _dir_row(**dir_args)
                 # 拖拽悬停高亮（状态驱动）：构建期按 highlight_dir 计算背景，
                 # 事件回调经 set_highlight_dir 触发重渲染刷新（控件冻结禁 update）
                 if can_drag and abspath == highlight_dir:
@@ -448,7 +491,7 @@ def _render_files_panel(
                     # 最外层「竞技场占位 GD」同文件行（见 _wrap_row_gesture）
                     draggable = _wrap_draggable(
                         inner,
-                        ui.Container(opacity=0.35, content=_build_dir_row()),
+                        ui.Container(opacity=0.35, content=_dir_row(**dir_args)),
                         _drag_feedback(name, folder_icon, c.muted, c),
                         drag_registry,
                         abspath,
@@ -959,10 +1002,14 @@ def _render_search_result_item(
         raw = document.lines[li].raw or ""
     first_off = matches[0][0] if matches else 0
     if path is None:
-        on_click = lambda e, l=li, off=first_off: on_jump_to_line(l, off)
+        def on_click(e, line_no=li, off=first_off):
+            on_jump_to_line(line_no, off)
+
         key = f"search-{li}"
     else:
-        on_click = lambda e, p=path, l=li, off=first_off: on_open_file_and_jump(p, l, off)
+        def on_click(e, p=path, line_no=li, off=first_off):
+            on_open_file_and_jump(p, line_no, off)
+
         key = f"cross-{path}-{li}"
     return _list_item(
         ui.Column(
@@ -1406,7 +1453,7 @@ def Sidebar(
             if current_replacements and on_replace_all_in_doc is not None:
                 on_replace_all_in_doc(current_replacements)
             # 其他文件逐个读→改→写（按各文件自身的编码与换行写回）
-            for fpath, hits in other_files:
+            for fpath, _hits in other_files:
                 if replace_token_ref.current != my_token:
                     return
                 loaded = _read_edit_text(fpath)
@@ -1422,15 +1469,11 @@ def Sidebar(
                     continue
             # 刷新文件系统版本（触发跨文件搜索重扫）
             if on_bump_fs_version is not None:
-                try:
+                with contextlib.suppress(RuntimeError):
                     on_bump_fs_version()
-                except RuntimeError:
-                    pass
             # session 销毁防御：异步替换完成时 session 可能已销毁
-            try:
+            with contextlib.suppress(RuntimeError):
                 set_current_match_idx(0)
-            except RuntimeError:
-                pass
 
         page.run_task(_do)
 

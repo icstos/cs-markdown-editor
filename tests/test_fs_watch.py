@@ -20,7 +20,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_markdown_editor.services.file_tree import poll_fs_changes, scan_files, tree_signature
 
-
 # ---- tree_signature：签名与树内容一一对应 ----
 
 
@@ -103,7 +102,7 @@ async def _drive_poll(root, base, changes, stop, checks):
         stop["flag"] = True
         try:
             await asyncio.wait_for(task, timeout=2.0)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             task.cancel()
 
 

@@ -173,7 +173,7 @@ def _ps_resolve(path: str) -> str | None:
         return None
     escaped = path.replace("'", "''")
     try:
-        out = subprocess.run(  # noqa: S603
+        out = subprocess.run(
             [
                 "powershell", "-NoProfile", "-STA", "-Command",
                 f"(New-Object -ComObject WScript.Shell)"

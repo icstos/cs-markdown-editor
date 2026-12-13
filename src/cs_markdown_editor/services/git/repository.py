@@ -19,7 +19,6 @@ import os
 from cs_markdown_editor.services.git.difftext import (
     detect_binary,
     parse_single_file_diff,
-    parse_unified_diff,
     scan_merge_markers,
     synthetic_added_diff,
 )

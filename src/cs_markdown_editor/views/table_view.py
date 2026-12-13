@@ -364,7 +364,7 @@ def TableView(
         """Tab(1)/Shift+Tab(-1)：移动到下一/上一格。末格 Tab 新增行。"""
         _commit_current()
         current = edit_cell or (header_idx, 0)
-        all_rows = [header_idx] + row_indices
+        all_rows = [header_idx, *row_indices]
         try:
             row_idx = all_rows.index(current[0])
         except ValueError:
@@ -392,7 +392,7 @@ def TableView(
         """
         _commit_current()
         current = edit_cell or (header_idx, 0)
-        all_rows = [header_idx] + row_indices
+        all_rows = [header_idx, *row_indices]
         try:
             row_idx = all_rows.index(current[0])
         except ValueError:
@@ -409,7 +409,7 @@ def TableView(
         """ArrowUp：移动到上一行同列。首行不动作（Excel 行为）。"""
         _commit_current()
         current = edit_cell or (header_idx, 0)
-        all_rows = [header_idx] + row_indices
+        all_rows = [header_idx, *row_indices]
         try:
             row_idx = all_rows.index(current[0])
         except ValueError:

@@ -18,8 +18,8 @@ import sys
 # 确保项目根目录在 sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.parser import parse_markdown  # noqa: E402
-from cs_markdown_editor.models.document import SegType  # noqa: E402
+from cs_markdown_editor.models.document import SegType
+from cs_markdown_editor.parser import parse_markdown
 
 
 def _first_task_line(text: str):
@@ -109,7 +109,6 @@ def test_format_task_conversion():
     prefix_types = (SegType.HEADING_PREFIX, SegType.LIST_PREFIX, SegType.QUOTE_PREFIX)
     content = "".join(seg.raw for seg in line.segments if seg.seg_type not in prefix_types)
     new_raw = "- [ ] " + content
-    rebuilt = parse_markdown(new_raw + "\n")
     rl = _first_task_line(new_raw + "\n")
     assert rl.task is True
     assert rl.checked is False
@@ -152,7 +151,6 @@ def test_toggle_preserves_marker_and_indent():
     line = _first_task_line("  * [x] 保持标记\n")
     line.checked = not line.checked  # x → 空格
     new_prefix = _rebuild_prefix(line)
-    rebuilt = parse_markdown(new_prefix + "保持标记\n")
     rl = _first_task_line(new_prefix + "保持标记\n")
     assert rl.checked is False
     assert rl.level == 2
@@ -197,7 +195,6 @@ def test_enter_on_task_with_content_splits():
     prefix_raw = line.segments[0].raw
     content = "有内容"
     before = prefix_raw + content
-    after = ""
     # 关键：before.strip() 不在退出条件中（有内容）
     assert before.strip() not in ("- [ ]", "- [x]", "- [X]")
     # 续行前缀

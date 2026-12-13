@@ -246,7 +246,7 @@ def flatten_tree(
     目录的 abspath 由 root_dir + 目录名拼接（供右键菜单与展开/折叠状态匹配使用）。
 
     展开/折叠控制（VSCode 风格动态扁平化）：
-    - expanded=None：全展开（向后兼容旧语义，供测试/无状态场景使用）
+    - expanded=None：全展开（无状态渲染 / 测试用，不保留折叠状态）
     - force_expand=True：强制全展开（过滤模式下显示所有匹配项，忽略折叠状态）
     - 否则：仅当 dir_path ∈ expanded 时递归展开子层，实现点击 toggle 展开/折叠
     目录节点本身始终输出（让用户能看到折叠的目录并点击展开）。

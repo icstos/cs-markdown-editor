@@ -9,8 +9,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.config.sample import SAMPLE_MD  # noqa: E402
-from cs_markdown_editor.parser import parse_markdown, serialize, to_html  # noqa: E402
+from cs_markdown_editor.config.sample import SAMPLE_MD
+from cs_markdown_editor.parser import parse_markdown, serialize, to_html
 
 
 def test_sample_md_roundtrip():
@@ -36,10 +36,10 @@ def test_sample_md_has_diverse_blocks():
 def test_sample_md_has_task_items():
     """SAMPLE_MD 含任务列表项（- [x] / - [ ]）。"""
     doc = parse_markdown(SAMPLE_MD)
-    task_lines = [l for l in doc.lines if l.task]
+    task_lines = [ln for ln in doc.lines if ln.task]
     assert len(task_lines) >= 2, f"任务项不足: {len(task_lines)}"
-    checked = [l for l in task_lines if l.checked]
-    unchecked = [l for l in task_lines if not l.checked]
+    checked = [ln for ln in task_lines if ln.checked]
+    unchecked = [ln for ln in task_lines if not ln.checked]
     assert checked, "无已勾选任务项"
     assert unchecked, "无未勾选任务项"
 

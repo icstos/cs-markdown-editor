@@ -99,7 +99,7 @@ _PLAIN_SOURCE_MAX_LINES = 1500
 # 即编辑期 flet 控件树 diff 的成本与文档总行数解耦（实测 1555 行文档：项数
 # 1555 → 160，单次重渲染 39.6ms → 4.5ms）。
 # 详见 views/editor/_render.py 模块 docstring 与 tests/test_large_doc_open.py。
-_WINDOW_ACTIVATE = 200   # 行数超过此值才启用窗口化（小文档全量构造，行为与旧版一致）
+_WINDOW_ACTIVATE = 200   # 行数超过此值才启用窗口化（小文档全量构造）
 _WINDOW_INITIAL = 160    # 首屏构造行数（约 4~6 屏，够填满任意常见视口高度）
 _WINDOW_MARGIN = 40      # 视口外上下各预留的行数（滚动时提前物化）
 _WINDOW_CHUNK = 120      # 每次外扩的最少行数（迟滞：避免逐行跨越边界时频繁重渲染）

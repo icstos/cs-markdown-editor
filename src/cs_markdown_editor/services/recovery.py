@@ -47,6 +47,7 @@ from cs_markdown_editor.services.backup import (
     parse_backup_file,
     scan_backups,
 )
+
 # 解析入口与普通打开同源（按扩展名分派），不能在这里自己再写一份分派逻辑
 from cs_markdown_editor.services.document_loader import parse_document_text
 
@@ -164,7 +165,7 @@ def find_recoverable_on_startup(
         if not os.path.isfile(p):
             continue
         # 复用 _build_backup_info（延迟导入避免循环）
-        from cs_markdown_editor.services.backup import _build_backup_info  # noqa: PLC0415
+        from cs_markdown_editor.services.backup import _build_backup_info
         # 从路径反推 day_date
         parent = os.path.basename(os.path.dirname(p))
         day_date: datetime.date | None = None

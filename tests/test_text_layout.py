@@ -13,14 +13,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest  # noqa: E402
+import pytest
 
-from cs_markdown_editor.utils.text_layout import (  # noqa: E402
+from cs_markdown_editor.utils.text_layout import (
+    _FLET_DEFAULT_LETTER_SPACING,
+    _IMG_MAX,
     FONT_FILES,
     FONT_MAIN,
     FONT_MONO,
-    _FLET_DEFAULT_LETTER_SPACING,
-    _IMG_MAX,
     _font_covers_cjk,
     _shape_width,
     clear_text_layout_cache,
@@ -29,7 +29,7 @@ from cs_markdown_editor.utils.text_layout import (  # noqa: E402
     measure_text_width,
     resolve_image_src,
 )
-from tests._image_bytes import png_bytes  # noqa: E402
+from tests._image_bytes import png_bytes
 
 # 字体文件是否可用（决定能否做正值断言）：清单来自 cs-ui，本项目不再自带字体
 _FONT_AVAILABLE = bool(FONT_FILES.get(FONT_MAIN)) and os.path.exists(FONT_FILES[FONT_MAIN])
@@ -187,7 +187,7 @@ def test_measurable_fonts_match_cs_ui_registry():
     """
     import ui
 
-    assert FONT_FILES == ui.font_sources()
+    assert ui.font_sources() == FONT_FILES
     for family, path in FONT_FILES.items():
         assert os.path.exists(path), f"{family} 的字体文件不存在：{path}"
     for family in (FONT_MAIN, FONT_MONO):

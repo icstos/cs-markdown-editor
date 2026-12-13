@@ -744,7 +744,7 @@ tests/                      # 单元测试（python -m pytest tests/ -q，共 97
 - **`StrutStyle` 强制行高**：渲染层 Text 与 cursor TextField 共用同一 `StrutStyle` 实例（`force_strut_height=True`），保证光标 baseline 与渲染层文字 baseline 像素级对齐
 - **原生 OpenType 整形测量**（`utils/font_shaper.py`）：自己解析字体文件的 cmap / hmtx / GSUB（连字、上下文替换）/ GPOS（字偶间距），不依赖 uharfbuzz；替代 Pillow `getlength`（截断字形 advance，数字每字偏差 0.2px 累积导致光标重叠），光标像素级对齐渲染层 TextSpan
 - **原生图片尺寸读取**（`utils/image_size.py`）：按魔数识别 PNG / JPEG / GIF / BMP / WebP（外加剪贴板 DIB），只读文件头几十字节拿宽高，不解码整帧、不依赖 Pillow；粘贴截图时原样落盘，不再统一重编码成 PNG
-- **letter_spacing 补偿**：Flet 0.86 `Text` 默认 `letter_spacing=0.25`（非 Flutter 标准 0.0），测量端按 0.25/字形补偿，否则光标偏移随字符数线性累积
+- **letter_spacing 补偿**：渲染层每个字形 advance 加 0.25px，测量端按 0.25/字形补偿，否则光标偏移随字符数线性累积；真机实测（flet 1.2）不显式设置与显式 0.25 的渲染宽度逐位相同
 - **CJK 字体回退**：等宽族（JetBrains Mono）不含 CJK 字形时按 CJK 边界切分，CJK 片段按整字宽 1em 排（平台中文屏显字体对汉字恒为 1em），贴合 Skia 渲染回退行为
 - **行级撤销快照**：`LineEditSnapshot` 仅存单行 raw + 光标位置（内存 O(1)/操作），替代全文档序列化；行结构变化仍走 `EditorSnapshot` 全文快照
 - **URL 智能折叠**：`split_seg_for_display(seg, cursor_local)` 根据 `cursor_local` 控制 LINK/IMAGE 的 URL 子段可见性；`cursor_local=None` 返回非空供 `pixel_layout` 偏移测量，渲染层对 marker 零宽度处理

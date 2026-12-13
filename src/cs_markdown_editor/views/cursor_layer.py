@@ -140,11 +140,10 @@ def cursor_text_field(
         "text_style": ui.TextStyle(
             font_family=FONT_MAIN,
             color=ui.Colors.TRANSPARENT,
-            # letter_spacing 必须与测量端（_FLET_DEFAULT_LETTER_SPACING）
-            # 及渲染层 ft.Text 默认值（0.25）对齐。TextField 的 text_style 默认
-            # letter_spacing=None（Flutter 标准 0.0），若不显式设置，TextField
-            # 内文字宽度比测量端 advance每字少 0.25px，连续输入时光标与渲染
-            # 内容距离线性累积（N 字 → N×0.25px 偏移）。
+            # 字距与测量端（_FLET_DEFAULT_LETTER_SPACING）同值。实测 flet 1.2 下
+            # 不显式设置与显式 0.25 的渲染宽度逐位相同（Flutter 端默认仍落到
+            # 0.25），故此处属冗余但无害的保险：一旦框架改了默认字距，测量端与
+            # 渲染端仍同值，光标不会随字数线性漂移（N 字 → N×Δ 偏移）。
             letter_spacing=_FLET_DEFAULT_LETTER_SPACING,
         ),
         # 行高与渲染层共用同一 strut 实例参数

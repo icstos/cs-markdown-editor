@@ -16,11 +16,11 @@
   FreeType+HarfBuzz）逐位一致，光标像素坐标因此与 TextSpan 贴合。
   不用 Pillow `getlength`：它会截断字形 advance（575/1000×16=9.2 截成 9.0），
   数字每字偏差 0.2px，多字累积导致光标与文字重叠。
-- Flet letter_spacing 补偿：Flet 的 Text 控件默认 TextStyle.letter_spacing=0.25
-  （非 Flutter 标准 0.0），Skia 渲染时每个字形 advance 都加 0.25px（含末字形）。
+- Flet letter_spacing 补偿：Flet 渲染时每个字形 advance 都加 0.25px（含末字形）。
   整形返回的是字体原始 advance，需按字形数补偿 _FLET_DEFAULT_LETTER_SPACING，
   否则光标偏移随字符数线性累积（10 位数字累积 2.5px）。渲染层未显式设置 letter_spacing，
-  全部使用默认值 0.25，故测量端统一按 0.25/字形补偿。
+  真机实测（flet 1.2）不设与显式 0.25 的渲染宽度逐位相同，即 Flutter 端默认就落到
+  0.25，故测量端统一按 0.25/字形补偿。
 - CJK 回退：请求字体不含 CJK 字形时按 CJK 边界切分，CJK 片段按整字宽 1em 累加，
   贴合 Skia 渲染回退行为（等宽族 JetBrains Mono 不含 CJK，走这条分支；
   正文族自带 CJK，直接整形）。
@@ -60,11 +60,11 @@ _CJK_RE = re.compile(
     r"[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\ufeff\uff00-\uffef]"
 )
 
-# Flet 的 Text 控件默认 TextStyle.letter_spacing=0.25（非 Flutter 标准 0.0）。
-# Skia 渲染时对每个字形（含末字形）的 advance 都加 0.25px，故 HarfBuzz 原始 advance
+# 渲染层每个字形（含末字形）的 advance 都加 0.25px，故整形得到的原始 advance
 # 需按字形数补偿，否则光标偏移随字符数线性累积（10 位数字累积 2.5px 偏差）。
 # 渲染层（styles.segment_style / prefix_style / rendered_line._line_style 等）均未
-# 显式设置 letter_spacing，统一使用该默认值，故测量端按 0.25/字形补偿即可对齐。
+# 显式设置 letter_spacing；真机实测（flet 1.2）不设与显式 0.25 的渲染宽度逐位相同，
+# 即 Flutter 端默认就落到 0.25，故测量端按 0.25/字形补偿即可对齐。
 _FLET_DEFAULT_LETTER_SPACING = 0.25
 
 

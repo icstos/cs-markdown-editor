@@ -69,12 +69,15 @@ def main(argv: list[str] | None = None) -> None:
     set_start_theme(args.theme)
     set_start_size(args.width, args.height)
     view = ui.AppView.FLET_APP if args.desktop else ui.AppView.WEB_BROWSER
+    # 字体与主程序同源：cs-ui 随包字体。Web 端浏览器读不到服务端文件系统，
+    # 得先把它们铺进 assets 目录（桌面端不需要，跳过）。
+    if view == ui.AppView.WEB_BROWSER:
+        ui.stage_fonts(_ROOT / "assets")
     ui.run(
         site_main,
         view=view,
         host=None if args.desktop else args.host,
         port=0 if args.desktop else args.port,
-        # 字体与主程序同源：assets/fonts/
         assets_dir=str(_ROOT / "assets"),
         # 介绍站点更常见的场景是内网演示，默认本地加载渲染内核
         no_cdn=not args.cdn,

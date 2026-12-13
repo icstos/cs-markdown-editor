@@ -64,8 +64,8 @@ pip install "flet[web]==1.0.4"
 
 **配色与编辑器同源。** 站点不定义任何颜色常量——标题六级色阶、链接蓝、代码底色、
 暗色降饱和策略全部取自 `styles.Colors`。因此「网站里看到的蓝」与「应用里看到的蓝」
-是同一个值，切主题时两处一起变。字体同理，直接引用 `assets/fonts/` 下的
-AlibabaPuHuiTi 与 NotoSansMonoCJKsc。
+是同一个值，切主题时两处一起变。字体同理：直接调 `ui.apply_fonts(page)`，
+用 cs-ui 随包的正文字体与等宽字体，站点不携带任何字体文件。
 
 **内容只有一个来源。** 所有文案与数字集中在 `_content.py`，且该模块**不 import
 flet**——可以在没有 Flutter 的环境里直接断言内容。运行时事实（版本号、环境摘要）

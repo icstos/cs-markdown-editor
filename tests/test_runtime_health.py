@@ -164,7 +164,7 @@ def test_char_width_cache_is_bounded(monkeypatch):
     monkeypatch.setattr(text_layout, "_measure_uncached", lambda *_: 8.0)
     try:
         for i in range(text_layout._CHAR_WIDTH_CACHE_MAX + 10):
-            text_layout.measure_text_width(chr(0x10000 + i), "Alibaba", 16)
+            text_layout.measure_text_width(chr(0x10000 + i), text_layout.FONT_MAIN, 16)
         assert len(text_layout._char_width_cache) <= text_layout._CHAR_WIDTH_CACHE_MAX
     finally:
         text_layout._char_width_cache.clear()

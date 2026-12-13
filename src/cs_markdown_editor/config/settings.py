@@ -38,7 +38,7 @@ DEFAULT_SETTINGS: Settings = {
     "body_font_size": 16,
     "zoom": 100,  # 界面缩放百分比（Typora 式：Ctrl+Shift+= 放大 / Ctrl+Shift+- 缩小 / Ctrl+Shift+0 重置）
     "line_height": 1.6,
-    "font_family": "Alibaba",
+    # 字体不设项：正文/等宽字体由 cs-ui 统一提供（ui.core.fonts），应用只跟着走。
     "auto_save": True,
     "remember_focus_mode": False,
     "show_toolbar": True,

@@ -4,9 +4,11 @@
 对外接口：
 - measure_text_width(text, font_family, size) -> float：文本像素宽度
 - image_fit_size(src, max_size=500) -> tuple[int|None, int|None]：图片显示尺寸
-- FONT_FILES：dict[str, str]，字体文件路径表（供外部扩展）
+- FONT_FILES：dict[str, str]，cs-ui 随包字体的「族名 → 文件」表（测量用）
 
 设计要点：
+- 字体文件一律取 cs-ui 的（`ui.font_sources()`）：本项目不携带、也不登记字体，
+  渲染层用哪几个文件，这里就量哪几个文件——两处清单同源，不会漂移。
 - 文本测量使用 HarfBuzz（与 Skia/Flutter 渲染同一引擎）整形后取 advance 之和，
   保证光标像素坐标与渲染层 TextSpan 像素级对齐。Pillow 的 getlength 会截断
   字形 advance（如 575/1000×16=9.2 截成 9.0），数字每字偏差 0.2px，多字累积
@@ -16,9 +18,9 @@
   HarfBuzz 整形返回的是字体原始 advance，需按字形数补偿 _FLET_DEFAULT_LETTER_SPACING，
   否则光标偏移随字符数线性累积（10 位数字累积 2.5px）。渲染层未显式设置 letter_spacing，
   全部使用默认值 0.25，故测量端统一按 0.25/字形补偿。
-- CJK 回退：主字体不含 CJK 字形时按 CJK 边界切分，CJK 片段改用主中文字体测量，
-  贴合 Skia 渲染回退行为。（当前 FONT_MAIN / FONT_MONO 都自带 CJK 字形，
-  该分支仅在字体缺失或换用不含 CJK 的等宽字体时兜底。）
+- CJK 回退：请求字体不含 CJK 字形时按 CJK 边界切分，CJK 片段按整字宽 1em 累加，
+  贴合 Skia 渲染回退行为（等宽族 JetBrains Mono 不含 CJK，走这条分支；
+  正文族自带 CJK，直接整形）。
 - 单字符宽度缓存（_char_width_cache）：行内 X 偏移逐字符累加时高频调用，缓存后
   首次测量外均为 O(1) 查表。
 - 图片尺寸按 src 缓存，避免重复 IO / 网络请求。
@@ -28,6 +30,7 @@
 """
 
 import io
+import logging
 import os
 import re
 import urllib.request
@@ -35,18 +38,20 @@ from collections import OrderedDict
 
 import uharfbuzz as _hb
 
-from cs_markdown_editor._paths import assets_dir
+import ui
 
-# 字体族常量（与 styles.py 保持一致，避免循环依赖）
-FONT_MAIN = "Alibaba"
-FONT_MONO = "NotoSansMonoCJKsc"
+from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO
 
-_ASSETS_FONTS = str(assets_dir() / "fonts")
+log = logging.getLogger(__name__)
 
-_FONT_FILES: dict[str, str] = {
-    FONT_MAIN: os.path.join(_ASSETS_FONTS, "AlibabaPuHuiTi-3-55-Regular.otf"),
-    FONT_MONO: os.path.join(_ASSETS_FONTS, "NotoSansMonoCJKsc-Regular.otf"),
-}
+# 字体族 → 字体文件：**唯一来源是 cs-ui**（随包分发，已存在才列出）。
+# 渲染侧登记的表与测量侧这张表因此永远指向同一批文件。
+FONT_FILES: dict[str, str] = dict(ui.font_sources())
+_missing_fonts = [f for f in (FONT_MAIN, FONT_MONO) if f not in FONT_FILES]
+if _missing_fonts:
+    # 打包漏带字体时不拦启动（界面仍能起），但必须留痕：否则表现为"光标全错、
+    # 命中全偏"，无从定位。
+    log.warning("cs-ui 随包字体缺失，文本测量将退化为 0 宽：%s", _missing_fonts)
 
 # CJK 与全角字符范围：主字体（如 Consolas）不含这些字形时需回退到主中文字体
 _CJK_RE = re.compile(
@@ -140,7 +145,7 @@ def _get_hb_font(font_family: str, size: int) -> tuple[_hb.Font, int] | None:
     cached = _hb_fonts.get(key)
     if cached is not None:
         return cached
-    path = _FONT_FILES.get(font_family)
+    path = FONT_FILES.get(font_family)
     if not path or not os.path.exists(path):
         return None
     face = _hb_faces.get(font_family)
@@ -162,7 +167,7 @@ def _get_hb_font(font_family: str, size: int) -> tuple[_hb.Font, int] | None:
 
 
 # 字体族 -> 该 Face 是否自带常用 CJK 字形（**必须逐个 Face 探测，不能按字体族硬编码**：
-# `_FONT_FILES` 的路径是可被外部替换的，判定要跟着真实文件走）
+# `FONT_FILES` 的路径是可被外部替换的，判定要跟着真实文件走）
 _HAS_CJK_CACHE_MAX = 256
 _has_cjk_cache: dict[str, bool] = {}
 
@@ -193,7 +198,7 @@ def _font_covers_cjk(font_family: str) -> bool:
     """该字体族是否自带 CJK 字形（可独立承担中文排版，无需回退）。
 
     仅在字体文件可加载且探测为"覆盖"时返回 True；文件缺失时返回 False，
-    让调用方走"回退到 FONT_MAIN 测量"的保守分支。
+    让调用方走"CJK 按 1em 累加"的保守分支。
     """
     if font_family in _has_cjk_cache:
         return _has_cjk_cache[font_family]
@@ -233,8 +238,22 @@ def _hb_shape_width(text: str, font_family: str, size: int) -> float:
     return raw_advance + len(positions) * _FLET_DEFAULT_LETTER_SPACING
 
 
+def _cjk_run_offsets(text: str, size: int) -> list[float]:
+    """CJK/全角片段的逐字偏移：汉字恒为整字宽（1em）+ Flet 字距。
+
+    回退分支只在**请求字体没有 CJK 字形**时走（等宽族 JetBrains Mono 就是这种），
+    此时字形由平台中文屏显字体提供（微软雅黑 / 苹方 / Noto CJK）——这些字体的
+    汉字 advance 都是 1.0em（实测雅黑 upem=2048、advance=2048），全角与半角
+    严格 2:1。而随包正文字体阿里巴巴普惠体的汉字是 0.984em，拿它去量回退片段
+    会让每个汉字少 0.256px，光标随中文长度左偏——所以这里不用正文族整形，
+    直接按 1em/字算。
+    """
+    step = size + _FLET_DEFAULT_LETTER_SPACING
+    return [i * step for i in range(len(text) + 1)]
+
+
 def _measure_uncached(text: str, font_family: str, size: int) -> float:
-    """无缓存测量：FONT_MAIN 或无 CJK 时直接整形；否则按 CJK 边界切分回退主中文字体。
+    """无缓存测量：字体自带 CJK（或文本无 CJK）时直接整形；否则按 CJK 边界切分。
 
     核心算法原理（CJK 回退）：
     - 缺字现象：请求字体不含 CJK 字形时，HarfBuzz 输出 .notdef（glyph id=0），
@@ -244,18 +263,15 @@ def _measure_uncached(text: str, font_family: str, size: int) -> float:
       主字体缺失会按 fallback 链回退到系统 CJK 字体（Microsoft YaHei 等），
       CJK 字符实际渲染宽度约 1em（size px）。
     - 切分策略：按 _CJK_RE 边界将文本切为「非 CJK 段 + CJK 段」交替序列，
-      非 CJK 段用请求字体整形（捕获拉丁字符间 kerning），CJK 段统一用 FONT_MAIN
-      （Alibaba，含完整 CJK 字形）测量，模拟 Skia 回退行为。
+      非 CJK 段用请求字体整形（捕获拉丁字符间 kerning），CJK 段按整字宽 1em 累加
+      （见 `_cjk_run_offsets`），模拟 Skia 把缺字交给平台中文字体的行为。
     - 段间 kerning 损失：CJK 与拉丁字符之间通常无 GPOS kerning 表，实验验证
       '中1文2' HB 切分累加 = Flet 渲染（差 4×0.25 letter_spacing 补偿后归零）。
 
-    ⚠️ 触发条件已从"字体族 == FONT_MAIN"改为**逐字体探测 CJK 覆盖率**
-    （`_face_has_cjk_glyphs`）：当前两个字体族都自带 CJK 字形（FONT_MONO 用的
-    NotoSansMonoCJKsc 含完整 CJK 且严格等宽），本回退分支**在正常路径上不触发**。
-    这一步是必须的——若仍按字体族判定，中文会被强行送去 FONT_MAIN（Alibaba，
-    比例字体：中文 15.744px / 拉丁 9.792px @16）测量，而实际渲染用的是
-    NotoSansMonoCJKsc（中文 16.0 / 拉丁 8.0）→ 测量比渲染**宽 0.256px/汉字**，
-    代码块的光标会随中文注释长度累积右偏，同时等宽栅格被破坏。
+    ⚠️ 触发条件是**逐字体探测 CJK 覆盖率**（`_face_has_cjk_glyphs`），不按字体族硬编码：
+    正文族（阿里巴巴普惠体）自带 CJK，直接整形；等宽族（JetBrains Mono）没有 CJK
+    字形，中文走回退分支（1em/字）。若按字体族硬编码，换字体后中文会被送去错的
+    字面，测量与渲染宽度分家，光标随字符数累积偏移。
     保留该分支是为了兜住"字体文件缺失 / 外部替换成不含 CJK 的等宽字体"这类退化情形。
     """
     if not _CJK_RE.search(text) or _font_covers_cjk(font_family):
@@ -266,8 +282,8 @@ def _measure_uncached(text: str, font_family: str, size: int) -> float:
         if m.start() > pos:
             # 非 CJK 段：用请求字体整形（保留拉丁字符间 kerning）
             total += _hb_shape_width(text[pos:m.start()], font_family, size)
-        # CJK 段：换主中文字体测量（模拟 Skia 字体回退）
-        total += _hb_shape_width(m.group(), FONT_MAIN, size)
+        # CJK 段：按整字宽 1em 排（模拟 Skia 交给平台中文屏显字体）
+        total += _cjk_run_offsets(m.group(), size)[-1]
         pos = m.end()
     if pos < len(text):
         # 尾部非 CJK 段
@@ -357,11 +373,11 @@ def _compute_offsets(text: str, font_family: str, size: int) -> list[float]:
     被 measure_text_offsets 调用，独立出来便于 LRU 缓存包裹。
     """
     # CJK 回退：字体自带 CJK 字形（或文本无 CJK）时直接整形；
-    # 否则按 CJK 边界切分，CJK 片段换主中文字体（与 _measure_uncached 同一判据）。
+    # 否则按 CJK 边界切分，CJK 片段按整字宽 1em 累加（与 _measure_uncached 同一判据）。
     if not _CJK_RE.search(text) or _font_covers_cjk(font_family):
         return _hb_cluster_offsets(text, font_family, size)
-    # 混合 CJK：逐段整形后按段拼接偏移（CJK 段用 FONT_MAIN，非 CJK 段用原字体）
-    # 各段独立整形，段间累计 acc 拼接，模拟 Skia 分段回退渲染
+    # 混合 CJK：逐段计算后按段拼接偏移（CJK 段 1em/字，非 CJK 段用原字体整形）
+    # 各段独立计算，段间累计 acc 拼接，模拟 Skia 分段回退渲染
     offsets: list[float] = [0.0]
     acc = 0.0  # 段间累计 X 偏移
     pos = 0
@@ -373,9 +389,9 @@ def _compute_offsets(text: str, font_family: str, size: int) -> list[float]:
             for o in sub_off[1:]:  # 跳过 sub_off[0]=0（已含在 acc 中）
                 offsets.append(acc + o)
             acc += sub_off[-1]
-        # CJK 段：换主中文字体整形
+        # CJK 段：按整字宽 1em 排
         sub = m.group()
-        sub_off = _hb_cluster_offsets(sub, FONT_MAIN, size)
+        sub_off = _cjk_run_offsets(sub, size)
         for o in sub_off[1:]:
             offsets.append(acc + o)
         acc += sub_off[-1]

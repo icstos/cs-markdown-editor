@@ -27,7 +27,7 @@
 - **智能复制粘贴**：跨行复制自动还原为 Markdown 源码；多行粘贴自动拆分为新行
 - **智能剪切**：渲染态 `Ctrl+X` 复制 Markdown 源码并删除选中；编辑态段内选区同步提交剪切后草稿（避免与原生 TextField 剪切竞态导致双份剪切）；向外选区复制 raw 文本并删除选区
 - **原文模式**：一键切换到纯 Markdown 源码编辑
-- **设置面板**：编辑 / 外观 / 行为 / 快捷键 / 高级五个分区，可配置内容宽度、边距、字号、行高、字体、自动保存、专注模式、工具栏显隐、代码主题、导出格式等
+- **设置面板**：编辑 / 外观 / 行为 / 快捷键 / 高级五个分区，可配置内容宽度、边距、字号、行高、自动保存、专注模式、工具栏显隐、代码主题、导出格式等
 
 ### 块级支持
 
@@ -626,12 +626,9 @@ cs-markdown-editor/
 ├── main.py                  # 启动引导：把 src/ 放进 sys.path 后调用 bootstrap.run()
 ├── settings.json            # 用户设置（内容宽度、边距、字号、行高、主题、代码高亮、快捷键等）
 ├── pyproject.toml           # 项目元数据与依赖
-├── assets/
-│   ├── fonts/
-│   │   └── AlibabaPuHuiTi-3-55-Regular.otf
-│   └── images/              # 示例图片等资源
+├── assets/                  # 应用资源（图标 / 示例图片）；字体随 cs-ui 包分发，这里不放
 └── src/cs_markdown_editor/  # 应用包（下列功能子包均在其下）
-    ├── bootstrap.py         # 入口实现：注册字体/主题、page.render(App)
+    ├── bootstrap.py         # 入口实现：字体/主题（交给 cs-ui）、page.render(App)
     ├── _paths.py            # 资源/设置路径唯一出口
     ├── styles.py            # 主题配色、段→TextStyle、标题字重、列表色阶、Border 工具
     ├── app/                     # App 组件包（AppContext + 控制器模式）
@@ -747,7 +744,7 @@ tests/                      # 单元测试（python -m pytest tests/ -q，共 97
 - **`StrutStyle` 强制行高**：渲染层 Text 与 cursor TextField 共用同一 `StrutStyle` 实例（`force_strut_height=True`），保证光标 baseline 与渲染层文字 baseline 像素级对齐
 - **HarfBuzz 整形测量**：替代 Pillow `getlength`（截断字形 advance，数字每字偏差 0.2px 累积导致光标重叠）；HarfBuzz 与 Skia 同引擎，光标像素级对齐渲染层 TextSpan
 - **letter_spacing 补偿**：Flet 0.86 `Text` 默认 `letter_spacing=0.25`（非 Flutter 标准 0.0），测量端按 0.25/字形补偿，否则光标偏移随字符数线性累积
-- **CJK 字体回退**：主字体不含 CJK 字形时按 CJK 边界切分，CJK 片段改用主中文字体测量，贴合 Skia 渲染回退行为
+- **CJK 字体回退**：等宽族（JetBrains Mono）不含 CJK 字形时按 CJK 边界切分，CJK 片段按整字宽 1em 排（平台中文屏显字体对汉字恒为 1em），贴合 Skia 渲染回退行为
 - **行级撤销快照**：`LineEditSnapshot` 仅存单行 raw + 光标位置（内存 O(1)/操作），替代全文档序列化；行结构变化仍走 `EditorSnapshot` 全文快照
 - **URL 智能折叠**：`split_seg_for_display(seg, cursor_local)` 根据 `cursor_local` 控制 LINK/IMAGE 的 URL 子段可见性；`cursor_local=None` 返回非空供 `pixel_layout` 偏移测量，渲染层对 marker 零宽度处理
 - **原子化重解析**：高频编辑路径用 `reparse_line_atomic`（仅触发 1 次 observable 通知，替代 `reparse_line` 的 2-7 次）

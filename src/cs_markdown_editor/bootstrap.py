@@ -2,7 +2,7 @@
 
 应用启动入口（逻辑实现；仓库根 main.py 只做 sys.path 引导后调用 run()）
 
-- 注册本地字体 AlibabaPuHuiTi-3-55-Regular
+- 字体与主题全部交给 cs-ui（`ui.apply_fonts` / `ui.Theme`），本应用不自带字体文件
 - 声明式渲染：page.render(App)
 - App 组件已拆分到 app/ 包（AppContext + 控制器模式）：
   - app.App：根组件（hooks + ctx + 装配 + render）
@@ -27,7 +27,12 @@ import os
 import sys
 
 from cs_markdown_editor.utils import diagnostics
-from cs_markdown_editor.utils.log import attach_asyncio, attach_flet, session_header, setup
+from cs_markdown_editor.utils.log import (
+    attach_asyncio,
+    attach_flet,
+    session_header,
+    setup,
+)
 
 # 日志必须最先安装：早于 `import ui` / `import cs_markdown_editor.app`，否则 UI 框架与 app 在导入期、
 # 启动期抛出的异常只能表现为「窗口没出来」，没有任何可供定位的痕迹。
@@ -35,6 +40,7 @@ setup()
 
 import ui  # noqa: E402
 
+from cs_markdown_editor._paths import assets_dir  # noqa: E402
 from cs_markdown_editor.app import App  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -50,6 +56,7 @@ def _dpi_scale() -> float:
     if os.name == "nt":
         try:
             import winreg
+
             with winreg.OpenKey(
                 winreg.HKEY_CURRENT_USER,
                 r"Control Panel\Desktop\WindowMetrics",
@@ -102,19 +109,21 @@ async def main(page: ui.Page):
 
     with diagnostics.timed("启动 · 页面配置", slow_ms=500):
         page.title = "Markdown 编辑器"
-        # 随包字体的注册表：key 即 `font_family` 的取值（styles.FONT_MAIN / FONT_MONO），
-        # value 是相对 `assets/` 的路径。两个字体文件都随包分发（`pyproject.toml`
-        # 的 `[tool.flet.app]` 未排除 `assets/`），打包后同样可用。
-        page.fonts = {
-            "Alibaba": "fonts/AlibabaPuHuiTi-3-55-Regular.otf",
-            "NotoSansMonoCJKsc": "fonts/NotoSansMonoCJKsc-Regular.otf",
-        }
+        # 字体：整套用 cs-ui 的（随包阿里巴巴普惠体 Regular/Bold + JetBrains Mono），
+        # 本应用既不携带字体文件，也不写任何字体族名。apply_fonts 做三件事：
+        # 登记字体清单、装「按字重选族」钩子（粗体落到真 Bold 字面）、返回正文字体族。
+        # Web 端浏览器读不到服务端文件系统，随包字体得先铺进 assets 目录再按相对
+        # 路径取（桌面端直接用绝对路径，不复制）；静态资源是按请求读目录的，
+        # 启动后补进去同样生效。
+        if getattr(page, "web", False):
+            ui.stage_fonts(assets_dir())
+        font_family = ui.apply_fonts(page)
         # 亮/暗两套主题，由 App 的 theme_mode state 切换
         # 背景色由 App.apply_theme 通过 page.bgcolor 单独设置，不放在 ColorScheme
         # ColorScheme.surface 与 styles._LIGHT/_DARK.bg 对齐，保证 Flet 原生控件
         # （按钮 / 对话框 / 弹窗）与文档画布同色，无色块错位
         page.theme = ui.Theme(
-            font_family="Alibaba",
+            font_family=font_family,
             color_scheme=ui.ColorScheme(
                 surface="#FAFBFC",
                 on_surface="#1F2329",
@@ -122,7 +131,7 @@ async def main(page: ui.Page):
             ),
         )
         page.dark_theme = ui.Theme(
-            font_family="Alibaba",
+            font_family=font_family,
             color_scheme=ui.ColorScheme(
                 surface="#14161A",
                 on_surface="#E6EDF3",

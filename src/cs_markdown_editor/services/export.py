@@ -25,11 +25,25 @@ import shutil
 import subprocess
 import tempfile
 
+import ui
+
 from cs_markdown_editor.parser._engine import _get_html_md
 
 # pandoc 路径缓存（None=未检测/不可用，str=可执行路径）
 _pandoc_cache: list[str | None] = [None]
 _pandoc_checked: list[bool] = [False]
+
+
+def _css_font_stack(families: list[str]) -> str:
+    """族名列表 → CSS `font-family` 值（含空格的族名要加引号，否则整串失效）。"""
+    return ", ".join(f'"{name}"' if " " in name else name for name in families)
+
+
+# 导出文档的字体栈与界面同源：cs-ui 的随包字体打头，平台系统字体收尾。
+# 收件人的机器不一定装了随包字体，所以回退链要完整 —— 打开时仍是干净的中文
+# 屏显字体，不会掉到宋体/默认等宽的混排上。
+_BODY_FONT_STACK = _css_font_stack([ui.active_family(), *ui.body_font_fallback()])
+_MONO_FONT_STACK = _css_font_stack([ui.monospace_family(), *ui.monospace_font_fallback()])
 
 
 def detect_pandoc() -> str | None:
@@ -113,8 +127,7 @@ def _run_pandoc(args: list[str], tmp_md: str) -> None:
 _DEFAULT_HTML_CSS = """
 html { scroll-behavior: smooth; }
 body {
-  font-family: "Alibaba PuHuiTi", "PingFang SC", "Microsoft YaHei",
-               -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: __BODY_FONT__;
   max-width: 880px;
   margin: 40px auto;
   padding: 0 28px;
@@ -140,8 +153,7 @@ p { margin: 0.7em 0; }
 a { color: #0969da; text-decoration: none; }
 a:hover { text-decoration: underline; }
 code, pre {
-  font-family: "JetBrains Mono", "Cascadia Code", "Consolas",
-               "Source Code Pro", monospace;
+  font-family: __MONO_FONT__;
   font-size: 0.92em;
 }
 code {
@@ -208,6 +220,13 @@ li input[type="checkbox"] { margin-right: 0.4em; }
   mark { background: #3a2e00; color: #e3b341; }
 }
 """
+
+
+# 占位符换成真实字体栈：CSS 里全是 `{}`，用 str.format 会把这些当成字段名，
+# 所以用最简单的字符串替换。
+_DEFAULT_HTML_CSS = _DEFAULT_HTML_CSS.replace(
+    "__BODY_FONT__", _BODY_FONT_STACK
+).replace("__MONO_FONT__", _MONO_FONT_STACK)
 
 
 def build_standalone_html(body_html: str, title: str = "文档") -> str:

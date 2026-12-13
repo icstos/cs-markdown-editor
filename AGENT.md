@@ -16,7 +16,7 @@
   - `ui.Row` / `ui.Column` 默认 spacing 是 8（flet 原生 10），`ui.ListView` 默认 clip_behavior 是 ANTI_ALIAS。项目里依赖原生默认值的地方都**显式传参锁住几何**（`spacing=10` / `clip_behavior=ui.ClipBehavior.HARD_EDGE`），删掉就会静默改掉全站像素。
   - 测试与探针统一 `from ui import ft`（`ui.ft` 就是 flet 模块，isinstance / 常量断言基准不变）；flet 私有 API 只在 `tests/_flet_internals.py` 一处导入。
   - 已反哺到 cs-ui 的公共能力：`ui.SearchField` / `ui.SearchFieldPalette`（行内搜索框，`views/_widgets._search_box` 消费它）、`ui.focus_ring`（实心外扩聚焦环，`styles.focus_ring` 委托它）、`ui.ObservableList`（声明式可观察列表）。改这些要同步跑 cs-ui 的 `gen_ui_registry.py`、`ui-mcp build`、`check_all.py`。
-- **运行环境与前提**：Windows 优先的桌面应用；字体 `assets/fonts/AlibabaPuHuiTi-3-55-Regular.otf`（注册名 "Alibaba"）；用户设置持久化于项目根 `settings.json`（由 `config/settings.py` 深合并管理，非源码，禁止提交改动假设）；备份目录由 `services/backup.py` 管理。
+- **运行环境与前提**：Windows 优先的桌面应用；字体由 cs-ui 随包提供（`ui.core.fonts`：阿里巴巴普惠体 Regular/Bold + JetBrains Mono），本项目**不携带、不登记任何字体文件**；用户设置持久化于项目根 `settings.json`（由 `config/settings.py` 深合并管理，非源码，禁止提交改动假设）；备份目录由 `services/backup.py` 管理。
 
 ## 2. 任务-目录-文档映射表
 
@@ -59,7 +59,7 @@
 
 **分层依赖顺序（上层 → 下层，禁止反向）**：
 
-1. `main.py` — 启动引导（sys.path）；实现见 `src/cs_markdown_editor/bootstrap.py`：注册字体/主题、`page.render(App)`
+1. `main.py` — 启动引导（sys.path）；实现见 `src/cs_markdown_editor/bootstrap.py`：字体/主题（交给 cs-ui）、`page.render(App)`
 2. `src/cs_markdown_editor/app/` — App 组件层（`AppContext` 状态容器 + 控制器模式）：唯一持有 `page` 全局操作权的层（`page.on_keyboard_event` 绑定、`page.theme_mode` 同步写入、对话框/overlay 挂载）
 3. `src/cs_markdown_editor/views/` — 声明式视图层：`views/editor/`（MarkdownEditor 根组件包，`EditorContext` + 工厂模式，约 20 个 `_*.py` 工厂模块）+ 顶层视图组件（`sidebar.py`/`tab_bar.py`/`line_view.py`/`rendered_line.py`/`cursor_layer.py`/`pixel_layout.py`/`segment_view.py`/`key_bindings.py` 等）
 4. `src/cs_markdown_editor/core/` — 编辑器核心状态契约：`actions.py`（EditorActions dataclass，editor → App/key_bindings 动作契约）、`cursor.py`（CursorState）、`history.py`（EditHistory）
@@ -98,7 +98,8 @@
 
 - 禁止给透明光标 TextField（`views/cursor_layer.py`）设置 `value` 属性或改用受控值同步，后果：Flet 重渲染同步 value 打断 IME 组合态，中文输入丢字/跳变；清空内部 value 必须维持 `use_effect([clear_value_seq])` 异步清空机制。
 - 禁止拆散 `views/editor/_cursor.py`（光标/IME 输入核心组为紧耦合设计），后果：跨文件状态同步引入光标跳动类回归。
-- 禁止改动 `utils/text_layout.py` 与 `views/pixel_layout.py` 的 HarfBuzz 整形测量与 letter_spacing=0.25/字形补偿、CJK 字体回退切分逻辑，后果：光标 X 与渲染层 TextSpan 像素级对齐失效，偏移随字符数线性累积。
+- 禁止改动 `utils/text_layout.py` 与 `views/pixel_layout.py` 的 HarfBuzz 整形测量与 letter_spacing=0.25/字形补偿、CJK 字体回退切分逻辑（回退片段按整字宽 1em 累加），后果：光标 X 与渲染层 TextSpan 像素级对齐失效，偏移随字符数线性累积。
+- 禁止在项目内重新引入字体文件、字体文件路径、`page.fonts` 赋值或写死的字体族名（含 "Alibaba" / "NotoSansMonoCJKsc"），后果：渲染侧与测量侧两份清单开始漂移，“界面一半用新字体”且光标宽度失准；字体只从 `ui` 取（`ui.apply_fonts` / `FONT_MAIN` / `FONT_MONO` / `FONT_BOLD`），由 `tests/test_font_source.py` 守护。
 - 禁止在渲染层与光标层使用不同的断行算法：两者必须共用 `_line_visual_layout`（软换行），后果：换行点不一致导致光标 Y 定位与渲染文本错位。
 - 禁止在高频编辑路径用 `reparse_line` 替代 `reparse_line_atomic`，后果：单次编辑触发 2-7 次 observable 通知，大文档输入卡顿。
 - 禁止原地修改 `lines[i].raw`（或任何 observable 集合元素字段）后直接 `document.lines = lines` 而不创建新 `Line`/`Segment` 对象，后果：observable 浅比较判定未变化，UI 不重渲染（表格 `add_col`/`set_align` 等结构操作已踩过此坑）。

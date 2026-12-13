@@ -4,6 +4,48 @@
 
 ## [未发布]
 
+### 2026-12-13 重构：字体配置彻底交给 cs-ui（不再随项目自带字体文件）
+
+诉求原文：「彻底去除项目内字体文件配置，采用 cs-ui 的字体的配置。要求目标简单、架构简单、设计简单、实现简单，采用最佳实践，遵循软件交互直觉，符合用户体验，界面美观、大气、科学、清晰。」
+
+改之前，字体配置散在四处：`assets/fonts/*.otf`（随包）、`bootstrap.py` 的 `page.fonts`
+字面量、`styles.py` / `text_layout.py` 各自写死的族名与文件路径、设置面板里一个**对排版
+毫无作用**的「字体」下拉，导出的 HTML 里还有另一份字体栈。换一次字体要改五处，漏一处就是
+“界面一半用新字体”的半张脸效果。
+
+顺带发现一个真 bug：cs-ui 的字重钩子（weight ≥ 600 落到同族 Bold 字面）早就在生效，
+但项目从没登记过 Bold 字面——所以标题、加粗一直在用系统回退字体渲染，和正文不是同一套字。
+
+#### 单一来源：`ui.core.fonts`
+
+| 位置 | 改动 |
+|---|---|
+| `assets/fonts/` | **删除**（字体随 cs-ui 包分发：普惠体 Regular/Bold + JetBrains Mono） |
+| `bootstrap.py` | `page.fonts` 字面量 → `ui.apply_fonts(page)`（登记清单 + 字重钩子 + 返回正文字体族）；主题只跟着这个族名走；Web 端先 `ui.stage_fonts` |
+| `styles.py` | `FONT_MAIN/MONO` = `ui.BODY_FAMILY` / `ui.monospace_family()`；新增 `FONT_BOLD` = 同族 Bold 字面 |
+| `utils/text_layout.py` | `FONT_FILES` = `ui.font_sources()`（渲染侧登记哪几个文件，测量就量哪几个）；族名直接 import `styles`，不再写第二份 |
+| `views/pixel_layout.py` | 新增 `_line_family`：标题行按 `block_weight` 用 Bold 字面测宽（渲染层已被钩子换族，测量不跟就会比实际窄 ~2%）；`strong` / 块级前缀同 |
+| `services/export.py` | 导出 HTML 的字体栈改由 `ui.active_family()` + `ui.body_font_fallback()` / `ui.monospace_*` 拼 |
+| `config/settings.py` / `views/settings_dialog.py` | 删掉 `font_family` 设置项与「字体」下拉（它从没接过渲染，是个无效开关） |
+| `docs/` | 站点同样改调 `ui.apply_fonts`；Web 端启动前 `ui.stage_fonts` 铺字体 |
+
+#### 等宽族换成 JetBrains Mono 后的测量口径
+
+cs-ui 的等宽字体不含 CJK 字形，代码块里的中文由平台中文屏显字体出字形。测量端原来用
+正文字体（普惠体，汉字 0.984em）去量回退片段，每个汉字少 0.256px，光标会随中文注释长度
+左偏。改为：**回退片段按整字宽 1em 累加**（雅黑 / 苹方 / Noto CJK 的汉字 advance 实测都是
+1.0em，全角与半角严格 2:1），与 Skia 的实际排版同口径。
+
+行盒高度不受影响：cs-ui 的代码视图两层（高亮 `ft.Text` 与叠层编辑框）都给 `height`，
+CJK 回退字形撑不高某一行，不会回到“光标逐行上飘”。
+
+#### 验收
+
+- 新增 `tests/test_font_source.py`（6 条架构守护）：源码禁止再出现 `assets/fonts` / `page.fonts =` / `.otf` / 具体字体文件名；`apply_fonts` 确实登记了 BODY+BOLD+MONO；字重 → 字面的映射正确；设置里没有字体项。
+- `tests/test_text_layout.py` 改写字体可用性判定（改取 `ui.font_sources()`），等宽拉丁 0.5em → 0.6em，CJK 改为「1em/字」口径。
+- 真机截图：正文字体一致、标题为真 Bold、代码块 5 行行高均匀（含 2 行中文注释）。
+- 全量 `pytest -q`：1883 → 1889 passed（4 条原已失败的 code-block 头部 tooltip 用例不变）。
+
 ### 2026-11-01 修复：从代码块前/后拖动鼠标时选不上代码块
 
 诉求原文：「优化对代码块的支持：鼠标从代码块前/后点击拖动选中代码块区域时当前无法选中代码块（需要可以正常选中）」。

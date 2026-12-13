@@ -500,9 +500,6 @@ def _appearance_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui
                     _slider_row(c, "行高", settings["line_height"],
                                 lambda v: on_update("line_height", round(float(v), 1)),
                                 minv=1.2, maxv=2.0, divisions=8),
-                    _dropdown_row(c, "字体", settings["font_family"],
-                                  ["Alibaba", "Sans", "Serif", "Monospace"],
-                                  lambda v: on_update("font_family", v)),
                 ],
             ),
             _card(

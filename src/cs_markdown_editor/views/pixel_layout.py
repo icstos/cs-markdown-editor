@@ -22,7 +22,7 @@ VisualLine。渲染层与光标测量共用同一换行函数，换行点天然�
 
 依赖项：
 - models：BlockType / Line / SegType / Segment
-- styles：FONT_MAIN / FONT_MONO / block_text_size
+- styles：FONT_MAIN / FONT_MONO / FONT_BOLD / block_text_size / block_weight
 - utils.segment_helpers：MONO_SEGTYPES / PREFIX_SEGTYPES / display_text /
   split_seg_for_display（段类型常量与显示拆分）
 - utils.text_layout：measure_text_offsets（cluster 级光标偏移）/ measure_text_width（文本像素宽度）
@@ -31,8 +31,16 @@ VisualLine。渲染层与光标测量共用同一换行函数，换行点天然�
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import ui
+
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
-from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO, block_text_size
+from cs_markdown_editor.styles import (
+    FONT_BOLD,
+    FONT_MAIN,
+    FONT_MONO,
+    block_text_size,
+    block_weight,
+)
 from cs_markdown_editor.utils.segment_helpers import (
     FENCE_BLOCK_TYPES,
     MONO_SEGTYPES,
@@ -275,15 +283,35 @@ def _layout_last_raw_off(layout: LineLayout) -> int:
     return layout.visual_lines[-1].end_raw
 
 
-def _seg_font_metrics(seg: Segment, base: int) -> tuple[str, int]:
+def _line_family(line: Line) -> str:
+    """整行基准字体族：与渲染层同一条规则——标题按 block_weight 落 Bold 字面。
+
+    cs-ui 的字重钩子把 weight ≥ 600 的文字换成同族 Bold 字面（Flutter 不合成
+    粗体）。测量若还按 Regular 算，粗体行会比实际渲染窄 ~2%，长标题会溢出一两个
+    字的宽度，光标也会在行末偏左。
+    """
+    weight = block_weight(line.block_type, line.level or 0)
+    return FONT_BOLD if ui.is_bold_weight(weight) else FONT_MAIN
+
+
+def _seg_font_metrics(
+    seg: Segment, base: int, line_family: str = FONT_MAIN
+) -> tuple[str, int]:
     """段对应的 (font_family, size)，与 segment_view.segment_style 一致。
 
-    codespan/inline_math 用 FONT_MONO + base-1；其余用 FONT_MAIN + base。
-    weight 不影响 advance（Pillow getlength 不考虑 weight），与 Skia 基本一致。
+    - 等宽段（codespan / inline_math）：FONT_MONO + base-1；
+    - 粗体段（strong / 块级前缀）、以及粗体标题行：FONT_BOLD + base；
+    - 其余：跟整行基准族 + base。
     """
     if seg.seg_type in MONO_SEGTYPES:
         return (FONT_MONO, max(base - 1, 12))
-    return (FONT_MAIN, base)
+    if (
+        seg.seg_type in PREFIX_SEGTYPES
+        or seg.seg_type == SegType.STRONG
+        or SegType.STRONG in (seg.marks or ())
+    ):
+        return (FONT_BOLD, base)
+    return (line_family, base)
 
 
 def _line_raw_offsets_x(
@@ -303,6 +331,7 @@ def _line_raw_offsets_x(
     acc = 0.0
     raw_offset = 0
     seg_count = len(line.segments)
+    line_family = _line_family(line)
 
     for seg_idx, seg in enumerate(line.segments):
         seg_start = raw_offset
@@ -327,7 +356,7 @@ def _line_raw_offsets_x(
             # 本段标记展开（占宽），下一段若无标记则无影响（TEXT 段无标记）。
             cursor_in_seg = seg_start <= cursor_raw_offset <= seg_end
 
-        font, size = _seg_font_metrics(seg, base)
+        font, size = _seg_font_metrics(seg, base, line_family)
         seg_raw_len = len(seg.raw)
 
         if cursor_in_seg:
@@ -381,7 +410,7 @@ def _line_raw_offsets_x(
 
     # 兜底：segments 拼接 != line.raw（围栏块 CODE/MATH 无围栏标记）
     if len(offsets) - 1 != len(line.raw):
-        offsets = measure_text_offsets(line.raw, FONT_MAIN, base)
+        offsets = measure_text_offsets(line.raw, line_family, base)
     return offsets
 
 

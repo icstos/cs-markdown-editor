@@ -6,8 +6,8 @@
 - 段样式映射（segment_style / prefix_style）
 - 通用 Border 工具（only_border）
 
-依赖项：models（BlockType / SegType / Segment）、flet。
-对外接口：见每条 def 与模块顶层常量 FONT_MAIN / FONT_MONO。
+依赖项：models（BlockType / SegType / Segment）、ui（字体族取自 cs-ui）。
+对外接口：见每条 def 与模块顶层常量 FONT_MAIN / FONT_MONO / FONT_BOLD。
 
 文本测量与图片尺寸相关功能已迁移至 utils/text_layout.py；
 本模块仅保留样式与配色职责，避免职责重叠。
@@ -23,19 +23,17 @@ from cs_markdown_editor.models.document import (
     SegType,
 )
 
-# 字体族。两者都是**随包分发**的本地字体（`assets/fonts/`），在 `main.py` 里经
-# `page.fonts` 注册——不依赖用户机器上装了什么。
-# - FONT_MAIN：正文（AlibabaPuHuiTi-3-55-Regular.otf），含完整 CJK 字形。
-# - FONT_MONO：代码块 / 行内代码 / 公式 / 行号（NotoSansMonoCJKsc-Regular.otf）。
-#   **必须用这个含 CJK 的等宽字体，不能用 Consolas 之类的系统等宽字体**：
-#   后者不含 CJK 字形，中文注释与全角标点会走 Skia 的字体回退链，落到一个**非等宽**
-#   的 CJK 字体上——代码块里"中文注释比英文代码宽"、制表对齐错位，且回退字体的
-#   行盒更高（中文行 25px vs 纯 ASCII 24px），叠层编辑框的光标会逐行漂移。
-#   Noto Sans Mono CJK SC 实测（HarfBuzz，upem=1000）：拉丁恒 0.5em、CJK 恒 1.0em
-#   （`a`=8.0 / `abc`=24.0 / `中文`=32.0 @ 字号 16），全角与半角严格 2:1，
-#   中英混排也不破栅格；且自带 CJK 字形，回退链不再被触发。
-FONT_MAIN = "Alibaba"
-FONT_MONO = "NotoSansMonoCJKsc"
+# 字体族：名字取自 cs-ui（`ui.core.fonts`），本应用不携带、不登记任何字体文件。
+# - FONT_MAIN：随包正文族（阿里巴巴普惠体 3.0）。粗体不用手写族名——cs-ui 装了
+#   "按字重选族"钩子，weight ≥ 600 自动落到同族 Bold 字面（Flutter 不合成粗体）。
+# - FONT_MONO：随包等宽族（JetBrains Mono）。代码块 / 行内代码 / 公式 / 行号用它。
+#
+# 两者都只是"别名"，不是本项目的配置：换字体只改 cs-ui 一处，全应用跟着变。
+# FONT_BOLD 是同族的真 Bold 字面（85 Bold）——渲染层由 cs-ui 的字重钩子自动
+# 切过去，测量层（pixel_layout）也得跟着用，否则粗体行会比测量宽 ~2%。
+FONT_MAIN = ui.BODY_FAMILY
+FONT_MONO = ui.monospace_family()
+FONT_BOLD = ui.family_for_weight(ui.FontWeight.BOLD, FONT_MAIN)
 
 # 顶栏行高（逻辑像素）：标签行与大纲头部共用同一高度，使两列顶栏连成**同一条水平带**
 # ——底边线重合、下方内容区（编辑区 / 大纲列表）顶部齐平。

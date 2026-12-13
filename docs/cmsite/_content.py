@@ -445,7 +445,6 @@ DOCS: tuple[DocEntry, ...] = (
             DocBlock("kv", items=(
                 ("content_max_width", "正文最大宽度（默认 1080）"),
                 ("body_font_size / line_height", "字号与行高（默认 16 / 1.6）"),
-                ("font_family", "正文字体（默认随包的阿里巴巴普惠体 3.0）"),
                 ("zoom", "界面缩放，`Ctrl+Shift+=` 增减"),
                 ("word_wrap", "自动换行，对应 `Alt+Z`"),
                 ("auto_save / auto_save_interval", "自动保存与间隔（分钟）"),

@@ -1193,9 +1193,10 @@ def test_click_on_gutter_falls_to_row_start():
 def test_click_x_uses_midpoint_snap():
     """列命中用中点吸附：点在字符左半 → 落在它之前，右半 → 落在它之后。
 
-    字宽 = 0.5em + 字距补偿 0.25（FONT_MONO 的拉丁 advance 实测恒为 0.5em）。
+    字宽 = 0.6em + 字距补偿 0.25（FONT_MONO 即 cs-ui 随包 JetBrains Mono，
+    拉丁 advance 实测恒为 0.6em；与 `ui.mono_advance_em()` 的取值同源）。
     """
-    adv = 16 * 0.5 + 0.25
+    adv = 16 * 0.6 + 0.25
     with _rendered() as h:
         left_half = _caret_offset_after_tap(h, 0, _text_x(h, adv * 2 + adv * 0.25), 0.0)
     with _rendered() as h:

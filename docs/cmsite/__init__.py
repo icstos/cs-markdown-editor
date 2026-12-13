@@ -65,19 +65,18 @@ async def main(page: ui.Page) -> None:
     """
     inject_runtime_facts()
 
-    # 与主程序同一套随包字体（assets/fonts/），保证站点与编辑器观感一致。
-    page.fonts = {
-        "Alibaba": "fonts/AlibabaPuHuiTi-3-55-Regular.otf",
-        "NotoSansMonoCJKsc": "fonts/NotoSansMonoCJKsc-Regular.otf",
-    }
+    # 字体与主程序同源：整套由 cs-ui 提供（随包阿里巴巴普惠体 + JetBrains Mono）。
+    # 站点不携带、也不登记字体文件；Web 端浏览器读不到服务端文件系统，随包字体
+    # 已由 docs/main.py 在启动前铺进 assets（`ui.stage_fonts`）。
+    font_family = ui.apply_fonts(page)
     page.theme = ui.Theme(
-        font_family="Alibaba",
+        font_family=font_family,
         color_scheme=ui.ColorScheme(
             surface="#FAFBFC", on_surface="#1F2329", primary="#1677FF"
         ),
     )
     page.dark_theme = ui.Theme(
-        font_family="Alibaba",
+        font_family=font_family,
         color_scheme=ui.ColorScheme(
             surface="#14161A", on_surface="#E6EDF3", primary="#6BA0F5"
         ),

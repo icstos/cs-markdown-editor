@@ -1581,7 +1581,7 @@ def Sidebar(
     def _on_pan_start(e: ui.DragStartEvent):
         set_dragging(True)
         # 标记侧边栏拖拽中：编辑器 _on_content_resize 据此跳过 set_viewport_w，
-        # 避免开启换行时拖拽过程每帧触发全量软换行重算（HarfBuzz 测量）导致卡顿。
+        # 避免开启换行时拖拽过程每帧触发全量软换行重算（文本整形 测量）导致卡顿。
         # 用 page 属性传递标志，免去跨组件 props 链路改动。
         page = ui.context.page
         if page is not None:

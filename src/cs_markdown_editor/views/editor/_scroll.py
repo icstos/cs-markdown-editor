@@ -121,7 +121,7 @@ def build_scroll(ctx: ScrollEnv):
         落到另一行上。
 
         快路径：未滚动（offset ≤ 0）直接返回 0，避免为「首屏取位置」白建一遍
-        行偏移前缀和（大文档下那是一次 O(n) 估算，含 HarfBuzz 测量）。
+        行偏移前缀和（大文档下那是一次 O(n) 估算，含文本整形测量）。
         """
         if ctx.scroll_offset_ref.current <= 0:
             return 0
@@ -154,7 +154,7 @@ def build_scroll(ctx: ScrollEnv):
         content_width 重算为 min(视口宽度, content_max_width) → 文本按新宽度换行。
         去重：宽度变化 >1px 才更新 state，避免 sub-pixel 抖动引发频繁重渲染。
 
-        侧边栏拖拽中跳过 set_viewport_w：开启换行时每帧全量软换行重算（HarfBuzz
+        侧边栏拖拽中跳过 set_viewport_w：开启换行时每帧全量软换行重算（文本整形
         测量）会导致卡顿。viewport_w_ref 已记录最新宽度，拖拽结束后由 editor
         use_effect([settings]) 一次性同步（page.sidebar_dragging 标志由 Sidebar
         _on_pan_start/_on_pan_end 设置）。

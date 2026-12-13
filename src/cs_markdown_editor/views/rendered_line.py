@@ -123,7 +123,7 @@ def RenderedLine(
 
     # 软换行视觉行布局（惰性计算，仅普通文本行/任务行/空行使用）
     _vlayout_cache: list = [None]  # [0] = (wrap_width, visual_lines) or None
-    # 行内 offsets_x 缓存：_line_raw_offsets_x 结果（含 HarfBuzz 整形测量）。
+    # 行内 offsets_x 缓存：_line_raw_offsets_x 结果（含原生 OpenType 整形测量）。
     # vlayout 计算和 hit_test 共用同一份，避免激活行点击时重复测量。
     _offsets_cache: list[list[float] | None] = [None]
 
@@ -169,7 +169,7 @@ def RenderedLine(
         scan_forward 自动跳过零宽度区域定位到内容起点。
 
         性能优化：非任务行复用 _get_offsets() 缓存（与 vlayout 共用同一份
-        _line_raw_offsets_x 结果），避免每次点击/拖拽重新调用 HarfBuzz 整形测量。
+        _line_raw_offsets_x 结果），避免每次点击/拖拽重新调用文本整形测量。
         """
         if line.task:
             # 任务行：前缀已折叠（display_text=""），用浏览态 offsets

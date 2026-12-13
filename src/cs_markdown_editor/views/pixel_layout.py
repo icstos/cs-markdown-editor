@@ -16,7 +16,7 @@ text_height = block_text_size * line_height（单视觉行高）。
 VisualLine。渲染层与光标测量共用同一换行函数，换行点天然一致。
 围栏岛屿（CODE/MATH/HR/TOC/TABLE）不参与换行，占位单 vline。
 
-行内 X：逐段用 measure_text_offsets（HarfBuzz cluster 级整形，与 Skia 同引擎）
+行内 X：逐段用 measure_text_offsets（cluster 级整形，与渲染层读同一份字体数据）
 累加。光标不在段内时标记折叠（零宽度），仅 display_text 内容占像素宽度；
 光标在段内时标记变灰可见并占宽度。
 
@@ -325,7 +325,7 @@ def _line_raw_offsets_x(
       标题 # /引用 > 前缀零宽度；无序列表 - 渲染为 • 占宽度；行内 ** ` 等标记零宽度。
     - cursor_raw_offset=int（激活行）：光标所在段用 measure_text_offsets 做
       cluster 级整形测量 raw（含标记宽度，捕获 kerning），其余段标记折叠。
-      保证光标 X 与渲染层 TextSpan 像素级对齐（HarfBuzz 与 Skia 同引擎）。
+      保证光标 X 与渲染层 TextSpan 像素级对齐（测量与渲染读同一份字体文件的字形数据）。
     """
     offsets: list[float] = [0.0]
     acc = 0.0
@@ -481,7 +481,7 @@ def _line_visual_layout(
 
     性能优化：_precomputed_offsets 允许调用方传入已计算的 offsets_x（来自
     _line_raw_offsets_x），避免激活行在 RenderedLine / _cursor_overlay / hit_test
-    三处重复调用 _line_raw_offsets_x（内含 HarfBuzz 整形测量）。传入时跳过内部
+    三处重复调用 _line_raw_offsets_x（内含文本整形测量）。传入时跳过内部
     _line_raw_offsets_x 调用，直接用预计算结果做换行切分。
     """
     if _precomputed_offsets is not None:

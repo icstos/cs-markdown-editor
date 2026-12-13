@@ -3,6 +3,8 @@
 覆盖 measure_text_width / measure_text_offsets 缓存与单调性、
 image_fit_size 缩放与缓存、clear_text_layout_cache。
 字体由 cs-ui 随包提供；文件缺失时跳过相关断言。
+测量走原生 OpenType 整形（utils/font_shaper），本文件只验证**对外契约**；
+整形器自身（cmap / hmtx / kern / liga / calt）由 tests/test_font_shaper.py 守护。
 """
 
 import os
@@ -19,7 +21,7 @@ from cs_markdown_editor.utils.text_layout import (  # noqa: E402
     _FLET_DEFAULT_LETTER_SPACING,
     _IMG_MAX,
     _font_covers_cjk,
-    _hb_shape_width,
+    _shape_width,
     clear_text_layout_cache,
     image_fit_size,
     measure_text_offsets,
@@ -85,7 +87,7 @@ def test_measure_mono_font_positive():
 def test_measure_mono_is_strictly_halfwidth_for_latin():
     """FONT_MONO 的拉丁字宽严格等于 0.6em —— 等宽栅格的基石（JetBrains Mono）。
 
-    容差取 1e-4：`_hb_shape_width` 对「设计单位 × size」的大整数求和后再除以 upem，
+    容差取 1e-4：`_shape_width` 对「设计单位 × size」的大整数求和后再除以 upem，
     浮点除法会带出 ~1e-4 量级的末位误差，与字体设计值无关，不影响像素级光标对齐。
     容差再收紧就会变成脆断言。
 
@@ -138,7 +140,7 @@ def test_mono_cjk_fallback_matches_rendered_fallback_font():
     assert not _font_covers_cjk(FONT_MONO), "JetBrains Mono 不含 CJK 字形"
 
     # 正文族：测量 = 直接整形（不切段）
-    direct = _hb_shape_width("中文ab", FONT_MAIN, 16)
+    direct = _shape_width("中文ab", FONT_MAIN, 16)
     assert measure_text_width("中文ab", FONT_MAIN, 16) == pytest.approx(direct, abs=1e-6)
     # 等宽族：汉字 1em/字，拉丁 0.6em/字
     offsets = measure_text_offsets("中文ab", FONT_MONO, 16)

@@ -2,12 +2,11 @@
 
 ## 1. 项目核心定义
 
-- **定位**：对标 Typora 的光标级所见即所得（WYSIWYG）Markdown 桌面编辑器。核心能力：Stack 双层架构（底层渲染层 + 顶层透明 TextField 光标层）、像素级光标对齐（HarfBuzz）、IME 友好输入、软换行 2D 视觉行布局、多文档标签、文件对比 diff、拆分编辑器（左右独立标签组，同文件副本共享 document 实时同步）、侧边栏文件树（.lnk 快捷方式支持 + 外部变化实时监测）/大纲/搜索、快捷键自定义、自动保存与崩溃恢复。
+- **定位**：对标 Typora 的光标级所见即所得（WYSIWYG）Markdown 桌面编辑器。核心能力：Stack 双层架构（底层渲染层 + 顶层透明 TextField 光标层）、像素级光标对齐（原生 OpenType 整形）、IME 友好输入、软换行 2D 视觉行布局、多文档标签、文件对比 diff、拆分编辑器（左右独立标签组，同文件副本共享 document 实时同步）、侧边栏文件树（.lnk 快捷方式支持 + 外部变化实时监测）/大纲/搜索、快捷键自定义、自动保存与崩溃恢复。
 - **技术栈与版本**：
   - Python ≥ 3.12（`requires-python`，模型层用 `StrEnum`）
   - **cs-ui ≥ 1.2.0.dev0，< 1.3**（唯一 UI 依赖；它自带受版本约束的 flet 1.2.x。声明式原语 `@ui.component` + `use_state`/`use_effect` + `@ui.observable`/`@ui.memo`，启动 `ui.run(main)` + `page.render(App)`；`ui.DataTable` 的滚动模式已并入原独立表格扩展引擎，表格不再有独立依赖）
   - mistune ≥ 3.3.4（行内 AST 解析 + HTML 导出）
-  - uharfbuzz ≥ 0.40.0（文本整形测量，与 Skia/Flutter 同引擎）
   - Pillow ≥ 12.3.0（图片尺寸读取）
   - Pygments ≥ 2.19.0（代码块语法分词，`services/code_highlight.py`；惰性导入）
   - watchdog ≥ 4.0.0（外部修改检测，原生文件通知）
@@ -98,7 +97,7 @@
 
 - 禁止给透明光标 TextField（`views/cursor_layer.py`）设置 `value` 属性或改用受控值同步，后果：Flet 重渲染同步 value 打断 IME 组合态，中文输入丢字/跳变；清空内部 value 必须维持 `use_effect([clear_value_seq])` 异步清空机制。
 - 禁止拆散 `views/editor/_cursor.py`（光标/IME 输入核心组为紧耦合设计），后果：跨文件状态同步引入光标跳动类回归。
-- 禁止改动 `utils/text_layout.py` 与 `views/pixel_layout.py` 的 HarfBuzz 整形测量与 letter_spacing=0.25/字形补偿、CJK 字体回退切分逻辑（回退片段按整字宽 1em 累加），后果：光标 X 与渲染层 TextSpan 像素级对齐失效，偏移随字符数线性累积。
+- 禁止改动 `utils/font_shaper.py` 的整形语义（cmap / hmtx / GSUB liga·calt / GPOS kern）与 `utils/text_layout.py`、`views/pixel_layout.py` 的 letter_spacing=0.25/字形补偿、CJK 字体回退切分逻辑（回退片段按整字宽 1em 累加），后果：光标 X 与渲染层 TextSpan 像素级对齐失效，偏移随字符数线性累积。
 - 禁止在项目内重新引入字体文件、字体文件路径、`page.fonts` 赋值或写死的字体族名（含 "Alibaba" / "NotoSansMonoCJKsc"），后果：渲染侧与测量侧两份清单开始漂移，“界面一半用新字体”且光标宽度失准；字体只从 `ui` 取（`ui.apply_fonts` / `FONT_MAIN` / `FONT_MONO` / `FONT_BOLD`），由 `tests/test_font_source.py` 守护。
 - 禁止在渲染层与光标层使用不同的断行算法：两者必须共用 `_line_visual_layout`（软换行），后果：换行点不一致导致光标 Y 定位与渲染文本错位。
 - 禁止在高频编辑路径用 `reparse_line` 替代 `reparse_line_atomic`，后果：单次编辑触发 2-7 次 observable 通知，大文档输入卡顿。

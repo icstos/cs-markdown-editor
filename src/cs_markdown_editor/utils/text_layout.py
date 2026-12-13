@@ -1,21 +1,24 @@
 """文本像素测量与图片尺寸读取。
 
-依赖项：uharfbuzz（文本整形测量）、Pillow（PIL.Image 图片尺寸）、标准库 io/os/re/urllib。
+依赖项：标准库 + `utils/font_shaper`（原生 OpenType 整形）、Pillow（图片尺寸）、
+`ui`（随包字体清单）。
 对外接口：
 - measure_text_width(text, font_family, size) -> float：文本像素宽度
+- measure_text_offsets(text, font_family, size) -> list[float]：逐字符光标 X 偏移
 - image_fit_size(src, max_size=500) -> tuple[int|None, int|None]：图片显示尺寸
 - FONT_FILES：dict[str, str]，cs-ui 随包字体的「族名 → 文件」表（测量用）
 
 设计要点：
 - 字体文件一律取 cs-ui 的（`ui.font_sources()`）：本项目不携带、也不登记字体，
   渲染层用哪几个文件，这里就量哪几个文件——两处清单同源，不会漂移。
-- 文本测量使用 HarfBuzz（与 Skia/Flutter 渲染同一引擎）整形后取 advance 之和，
-  保证光标像素坐标与渲染层 TextSpan 像素级对齐。Pillow 的 getlength 会截断
-  字形 advance（如 575/1000×16=9.2 截成 9.0），数字每字偏差 0.2px，多字累积
-  导致光标与文字重叠——改用 HarfBuzz 后彻底消除该偏差。
+- 文本测量用**原生 OpenType 整形**（`utils/font_shaper`，零第三方依赖）：按字体
+  文件的 cmap / hmtx / GSUB / GPOS 把字形算出来，advance 与渲染层（Skia 走
+  FreeType+HarfBuzz）逐位一致，光标像素坐标因此与 TextSpan 贴合。
+  不用 Pillow `getlength`：它会截断字形 advance（575/1000×16=9.2 截成 9.0），
+  数字每字偏差 0.2px，多字累积导致光标与文字重叠。
 - Flet letter_spacing 补偿：Flet 的 Text 控件默认 TextStyle.letter_spacing=0.25
   （非 Flutter 标准 0.0），Skia 渲染时每个字形 advance 都加 0.25px（含末字形）。
-  HarfBuzz 整形返回的是字体原始 advance，需按字形数补偿 _FLET_DEFAULT_LETTER_SPACING，
+  整形返回的是字体原始 advance，需按字形数补偿 _FLET_DEFAULT_LETTER_SPACING，
   否则光标偏移随字符数线性累积（10 位数字累积 2.5px）。渲染层未显式设置 letter_spacing，
   全部使用默认值 0.25，故测量端统一按 0.25/字形补偿。
 - CJK 回退：请求字体不含 CJK 字形时按 CJK 边界切分，CJK 片段按整字宽 1em 累加，
@@ -36,11 +39,10 @@ import re
 import urllib.request
 from collections import OrderedDict
 
-import uharfbuzz as _hb
-
 import ui
 
 from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO
+from cs_markdown_editor.utils.font_shaper import OpenTypeFont, clear_shape_caches, load_font
 
 log = logging.getLogger(__name__)
 
@@ -67,12 +69,8 @@ _FLET_DEFAULT_LETTER_SPACING = 0.25
 
 
 # ---------------------------------------------------------------------------
-# HarfBuzz 文本整形测量（与 Skia 渲染对齐）
+# 原生 OpenType 整形测量（与 Skia 渲染对齐）
 # ---------------------------------------------------------------------------
-# Face 缓存：字体族 -> 已解析 Face（文件只解析一次）
-_hb_faces: dict[str, _hb.Face] = {}
-# Font 缓存：(字体族, 字号) -> (Font, upem)（按字号缩放后的实例）
-_hb_fonts: dict[tuple[str, int], tuple[_hb.Font, int]] = {}
 # 单字符宽度缓存：(字符, 字体族, 字号) -> 像素宽度（行内逐字符累加高频调用）
 # 长会话里读过多份文档后字符集合会持续累积，故同样设上界（FIFO 淘汰）。
 _CHAR_WIDTH_CACHE_MAX = 32768
@@ -82,12 +80,22 @@ _char_width_cache: dict[tuple[str, str, int], float] = {}
 # width_cache 缓存 float；offsets_cache 缓存 tuple[float, ...]
 # 两者分开存储：同一 (text, font, size) 可能被 measure_text_width 和
 # measure_text_offsets 同时查询，但返回类型不同，混用会类型冲突。
-# 激活行重渲染时非激活段文本不变，命中缓存跳过 HarfBuzz 整形（O(1) 查表）。
+# 激活行重渲染时非激活段文本不变，命中缓存跳过整形（O(1) 查表）。
 # 单字符仍走 _char_width_cache（独立小缓存，命中率更高，避免被多字符 LRU 淘汰）。
 _MEASURE_CACHE_MAXLEN = 4096          # 条目数上限（~3MB 内存）
 _MEASURE_CACHE_MAX_TEXT_LEN = 256     # 单条文本长度上限（超长段落不缓存）
 _width_cache: OrderedDict[tuple[str, str, int], float] = OrderedDict()
 _offsets_cache: OrderedDict[tuple[str, str, int], tuple[float, ...]] = OrderedDict()
+
+# 字体族 -> 该字体是否自带常用 CJK 字形（**必须逐个字体探测，不能按字体族硬编码**：
+# `FONT_FILES` 的路径是可被外部替换的，判定要跟着真实文件走）
+_HAS_CJK_CACHE_MAX = 256
+_has_cjk_cache: dict[str, bool] = {}
+
+# CJK 覆盖探测样本：常用汉字 + 全角标点 + 全角字母。
+# 取"最常用"字，因为字体裁掉 CJK 时裁的正是这些；只要有一个查不到字形就认为该
+# 字体不足以直接承担中文排版，需要回退。
+_CJK_PROBE = "中文的了是国汉字"
 
 
 def _width_cache_get(key: tuple[str, str, int]) -> float | None:
@@ -121,121 +129,47 @@ def clear_text_layout_cache() -> None:
     _char_width_cache.clear()
     _width_cache.clear()
     _offsets_cache.clear()
+    _has_cjk_cache.clear()
+    clear_shape_caches()
 
 
-def _get_hb_font(font_family: str, size: int) -> tuple[_hb.Font, int] | None:
-    """按 (字体族, 字号) 缓存加载 HarfBuzz Font；Face 仅解析一次。
-
-    核心算法原理：
-    - scale = size * upem：HarfBuzz 内部用 26.6 定点（int32 << 6）存储 advance，
-      字体原始 advance 单位为「设计单位 / upem」。若 scale = size，x_advance 会
-      经过 /64 二次舍入（如 575 设计单位 × 16 / 64 = 143.75 → 截断 143）；
-      改用 scale = size × upem 后，x_advance = 设计单位 × size（upem 倍整数），
-      消除 26.6 定点舍入误差，与 Skia 的 FreeType+HarfBuzz 计算路径完全一致。
-    - ot_font_set_funcs：默认 Font 未绑定 OpenType 字形数据回调，shape 只能产
-      .notdef（advance=0）。该函数注入 hmtx/glyf/CFF 读取器，使 shape 能查
-      hmtx（横向 advance）、GSUB（连字替换如 fi→ﬁ）、GPOS（kerning 位置调整），
-      与 Skia 在 Flutter TextPainter 中的整形配置一致。
-    - guess_segment_properties 由调用方在 Buffer 上设置（推断 script/direction），
-      否则 GSUB/GPOS 不应用（缺脚本标签无法查表）。
-
-    返回 (Font, upem) 或 None（字体文件缺失时）。
-    """
-    key = (font_family, size)
-    cached = _hb_fonts.get(key)
-    if cached is not None:
-        return cached
-    path = FONT_FILES.get(font_family)
-    if not path or not os.path.exists(path):
-        return None
-    face = _hb_faces.get(font_family)
-    if face is None:
-        blob = _hb.Blob.from_file_path(path)
-        face = _hb.Face(blob)
-        _hb_faces[font_family] = face
-        _has_cjk_cache[font_family] = _face_has_cjk_glyphs(face)
-        if len(_has_cjk_cache) > _HAS_CJK_CACHE_MAX:
-            _has_cjk_cache.pop(next(iter(_has_cjk_cache)))
-    font = _hb.Font(face)
-    upem = face.upem
-    # scale = size × upem：使 x_advance 为「设计单位 × size」整数，消除 26.6 定点舍入
-    font.scale = (size * upem, size * upem)
-    # 注入 OpenType 字形读取器：启用 hmtx/GSUB/GPOS 整形（kern/liga/calt）
-    _hb.ot_font_set_funcs(font)
-    _hb_fonts[key] = (font, upem)
-    return (font, upem)
-
-
-# 字体族 -> 该 Face 是否自带常用 CJK 字形（**必须逐个 Face 探测，不能按字体族硬编码**：
-# `FONT_FILES` 的路径是可被外部替换的，判定要跟着真实文件走）
-_HAS_CJK_CACHE_MAX = 256
-_has_cjk_cache: dict[str, bool] = {}
-
-# CJK 覆盖探测样本：常用汉字 + 全角标点 + 全角字母。
-# 取"最常用"字，因为字体裁掉 CJK 时裁的正是这些；只要有一个查不到字形就认为该
-# 字体不足以直接承担中文排版，需要回退。
-_CJK_PROBE = "中文的了是国汉字"
-
-
-def _face_has_cjk_glyphs(face: _hb.Face) -> bool:
-    """探测 Face 是否自带 _CJK_PROBE 里每个字的字形（缺任意一个即视为不自足）。
-
-    用 `Font.get_nominal_glyph(codepoint)` 查 cmap：返回 None / 0（.notdef）即缺字形。
-    探测结果按字体族缓存，每个字体文件只查一次。
-    """
-    font = _hb.Font(face)
-    try:
-        for ch in set(_CJK_PROBE):
-            gid = font.get_nominal_glyph(ord(ch))
-            if not gid:  # None 或 0（.notdef）
-                return False
-    except Exception:  # 老版本 uharfbuzz 无该 API：保守起见按"需回退"处理
-        return False
-    return True
+def _get_font(font_family: str) -> OpenTypeFont | None:
+    """按字体族取已解析的字体；文件缺失/损坏时返回 None（调用方退化为 0 宽）。"""
+    return load_font(FONT_FILES.get(font_family))
 
 
 def _font_covers_cjk(font_family: str) -> bool:
     """该字体族是否自带 CJK 字形（可独立承担中文排版，无需回退）。
 
-    仅在字体文件可加载且探测为"覆盖"时返回 True；文件缺失时返回 False，
-    让调用方走"CJK 按 1em 累加"的保守分支。
+    逐字查 cmap：探测样本里缺任意一个字形即视为不自足；文件不可用时返回 False，
+    让调用方走"CJK 按 1em 累加"的保守分支。判定结果按字体族缓存。
     """
-    if font_family in _has_cjk_cache:
-        return _has_cjk_cache[font_family]
-    # 触发 Face 解析（`_get_hb_font` 内会顺带填缓存）；用字号 1 只是为了拿到 Face，
-    # 探测与字号无关。
-    _get_hb_font(font_family, 1)
-    return _has_cjk_cache.get(font_family, False)
+    cached = _has_cjk_cache.get(font_family)
+    if cached is not None:
+        return cached
+    font = _get_font(font_family)
+    covers = font is not None and font.has_glyphs(_CJK_PROBE)
+    _has_cjk_cache[font_family] = covers
+    if len(_has_cjk_cache) > _HAS_CJK_CACHE_MAX:
+        _has_cjk_cache.pop(next(iter(_has_cjk_cache)))
+    return covers
 
 
-def _hb_shape_width(text: str, font_family: str, size: int) -> float:
-    """用 HarfBuzz 整形 text，返回像素 advance 总宽（含 Flet letter_spacing 补偿）。
+def _shape_width(text: str, font_family: str, size: int) -> float:
+    """整形 text，返回像素 advance 总宽（含 Flet letter_spacing 补偿）。
 
-    核心算法原理：
-    - 单位还原：scale = size × upem 下 x_advance 单位为「设计单位 × size」（upem 倍
-      整数），除以 upem 还原为「设计单位 × size / upem」= 像素宽度（因为字体设计
-      单位 = 1/upem em，size px = 1 em，故 设计单位 × size / upem = 像素）。
-      与 Skia 在同字号下渲染 advance 一致（同走 FreeType+HarfBuzz）。
-    - letter_spacing 末字形补偿：Flutter TextPainter 对每个字形（含末字形）的
-      advance 都加 letterSpacing（text width = Σ(advance + letterSpacing)）。
-      实验验证：'1' 单字符 Flet 渲染 9.45 = HB advance 9.20 + 0.25（末字形也加）。
-      故补偿项为 len(positions) × 0.25，而非 (len-1) × 0.25。
-    - 连字影响：'fi' 整形为单字形时 positions 长度为 1，比逐字符测量少加 0.25px，
-      这与 Skia 渲染一致（连字整体作为一个 advance 单元）。
+    单位换算：整形给出的是**设计单位**（1 em = upem），像素 = 设计单位 × 字号 / upem。
+    先对整数设计单位求和、最后一次除法——与 Skia 在同字号下的 advance 取值路径一致
+    （HarfBuzz 用 scale = 字号 × upem，本质是同一个整数和）。
+
+    letter_spacing 补偿按**字形数**计：Flutter TextPainter 对每个字形（含末字形）的
+    advance 都加 letterSpacing；连字 'fi' 整形为 1 个字形时就只加一次，与渲染一致。
     """
-    pair = _get_hb_font(font_family, size)
-    if pair is None:
+    font = _get_font(font_family)
+    if font is None:
         return 0.0
-    font, upem = pair
-    buf = _hb.Buffer()
-    buf.add_str(text)
-    buf.guess_segment_properties()  # 推断 script/direction/language，启用 GSUB/GPOS
-    _hb.shape(font, buf)  # 整形：应用 GSUB 替换 + GPOS 位置调整，输出字形序列
-    positions = buf.glyph_positions
-    # x_advance 单位还原：设计单位 × size → 像素（除以 upem）
-    raw_advance = sum(p.x_advance for p in positions) / upem
-    # 末字形也加 0.25px：Flutter TextPainter 对所有字形 advance 加 letterSpacing
-    return raw_advance + len(positions) * _FLET_DEFAULT_LETTER_SPACING
+    glyphs = font.shape(text)
+    return sum(g.advance for g in glyphs) * size / font.upem + len(glyphs) * _FLET_DEFAULT_LETTER_SPACING
 
 
 def _cjk_run_offsets(text: str, size: int) -> list[float]:
@@ -255,53 +189,50 @@ def _cjk_run_offsets(text: str, size: int) -> list[float]:
 def _measure_uncached(text: str, font_family: str, size: int) -> float:
     """无缓存测量：字体自带 CJK（或文本无 CJK）时直接整形；否则按 CJK 边界切分。
 
-    核心算法原理（CJK 回退）：
-    - 缺字现象：请求字体不含 CJK 字形时，HarfBuzz 输出 .notdef（glyph id=0），
-      其 advance 通常为字体 cmap 中 .notdef 的宽度（多为 0 或一固定值），与实际
-      渲染宽度严重不符。
+    CJK 回退原理：
+    - 缺字现象：请求字体不含 CJK 字形时，整形只能给 .notdef（glyph id=0），其
+      advance 与实际渲染宽度严重不符。
     - Skia 渲染回退：Flutter 的 TextPainter 在 FontCollection 中查找字形时，若
       主字体缺失会按 fallback 链回退到系统 CJK 字体（Microsoft YaHei 等），
       CJK 字符实际渲染宽度约 1em（size px）。
     - 切分策略：按 _CJK_RE 边界将文本切为「非 CJK 段 + CJK 段」交替序列，
       非 CJK 段用请求字体整形（捕获拉丁字符间 kerning），CJK 段按整字宽 1em 累加
       （见 `_cjk_run_offsets`），模拟 Skia 把缺字交给平台中文字体的行为。
-    - 段间 kerning 损失：CJK 与拉丁字符之间通常无 GPOS kerning 表，实验验证
-      '中1文2' HB 切分累加 = Flet 渲染（差 4×0.25 letter_spacing 补偿后归零）。
+    - 段间 kerning 损失：CJK 与拉丁字符之间通常无 GPOS kerning 表。
 
-    ⚠️ 触发条件是**逐字体探测 CJK 覆盖率**（`_face_has_cjk_glyphs`），不按字体族硬编码：
+    ⚠️ 触发条件是**逐字体探测 CJK 覆盖率**（`_font_covers_cjk`），不按字体族硬编码：
     正文族（阿里巴巴普惠体）自带 CJK，直接整形；等宽族（JetBrains Mono）没有 CJK
     字形，中文走回退分支（1em/字）。若按字体族硬编码，换字体后中文会被送去错的
     字面，测量与渲染宽度分家，光标随字符数累积偏移。
     保留该分支是为了兜住"字体文件缺失 / 外部替换成不含 CJK 的等宽字体"这类退化情形。
     """
     if not _CJK_RE.search(text) or _font_covers_cjk(font_family):
-        return _hb_shape_width(text, font_family, size)
+        return _shape_width(text, font_family, size)
     total = 0.0
     pos = 0
     for m in _CJK_RE.finditer(text):
         if m.start() > pos:
             # 非 CJK 段：用请求字体整形（保留拉丁字符间 kerning）
-            total += _hb_shape_width(text[pos:m.start()], font_family, size)
+            total += _shape_width(text[pos:m.start()], font_family, size)
         # CJK 段：按整字宽 1em 排（模拟 Skia 交给平台中文屏显字体）
         total += _cjk_run_offsets(m.group(), size)[-1]
         pos = m.end()
     if pos < len(text):
         # 尾部非 CJK 段
-        total += _hb_shape_width(text[pos:], font_family, size)
+        total += _shape_width(text[pos:], font_family, size)
     return total
 
 
 def measure_text_width(text: str, font_family: str, size: int) -> float:
     """测量文本在指定字体/字号下的像素宽度（与 Skia 渲染一致）。
 
-    返回值为 Flet 逻辑像素宽度。使用 HarfBuzz 整形（与 Flutter/Skia 同引擎），
-    保证光标定位与渲染层 TextSpan 像素级对齐——修复 Pillow getlength 截断 advance
-    导致数字行光标偏移（每数字 0.2px 累积）的问题。
+    返回值为 Flet 逻辑像素宽度。测量走原生 OpenType 整形（`utils/font_shaper`），
+    与 Flutter/Skia 同源（同一份字体文件的 cmap/hmtx/GSUB/GPOS），
+    保证光标定位与渲染层 TextSpan 像素级对齐。
 
     缓存策略：
     - 单字符：_char_width_cache（独立小缓存，逐字符累加高频场景命中率高）
-    - 多字符（≤256 字符）：_measure_cache LRU（激活行重渲染时非激活段文本不变，
-      命中缓存跳过 HarfBuzz 整形，O(1) 查表）
+    - 多字符（≤256 字符）：LRU 缓存（激活行重渲染时非激活段文本不变，O(1) 查表）
     - 超长文本（>256 字符）：不缓存（避免单条占用过大内存；代码块走原生渲染
       独立路径，不经过此函数）
     需要逐字符光标偏移时优先用 measure_text_offsets（cluster 级，含 kerning）。
@@ -333,18 +264,14 @@ def measure_text_width(text: str, font_family: str, size: int) -> float:
 def measure_text_offsets(text: str, font_family: str, size: int) -> list[float]:
     """整形 text 返回逐字符光标 X 偏移（len(text)+1 个，与 Skia 渲染像素级一致）。
 
-    核心算法原理：
     - offsets[i] = 光标在字符偏移 i 处的 X（相对文本起点，含 kerning/连字）。
     - 为什么不能用「逐字符 measure_text_width 累加」：后者对每个字符单独整形，
-      丢失字符间 GPOS kerning（如 "AV" 整形宽度 18.30 比 A 单字 9.55 + V 单字
-      8.75 = 18.30 → 实际有 kerning 调整 -0.0；但 "AVAIL" 中 V→A 有 kerning
-      +10.67-8.75=+1.92，逐字符累加会偏 1.92px）。cluster 级一次整形整段文本，
-      完整捕获所有 kerning/连字位置调整。
-    - cluster 概念：HarfBuzz 整形后每个字形记录 info.cluster = 该字形覆盖的
-      起始字符偏移。1 字符 → 1 字形时 cluster 即字符索引；连字（如 "fi"→ﬁ）
-      多字符 → 1 字形时 cluster = 起始字符索引；变音符号组合时多字形共享 cluster。
-    - 二分查找：对字符偏移 i，找「首个 cluster >= i 的字形位置 lo」，光标 X =
-      glyph_cum[lo]（该字形前的累计 advance）。详见 _hb_cluster_offsets。
+      丢失字符间 GPOS kerning（如 "AV" 有 -1.12px 调整，逐字符累加会偏）。
+      这里整段一次整形，完整捕获所有 kerning/连字位置调整。
+    - cluster 概念：整形后每个字形记录 cluster = 该字形覆盖的**起始字符下标**。
+      1 字符 → 1 字形时 cluster 即字符索引；连字（"fi"→ﬁ）多字符 → 1 字形时
+      cluster = 起始字符索引。
+    - 零宽：默认忽略字符（零宽连接符 / 变体选择符）advance 记 0，与渲染层一致。
     - 连字光标吸附：'fi' 整形为 1 字形（cluster=0）时，char_off=0/1 都映射到
       glyph_cum[0]=0，char_off=2 映射到 glyph_cum[1]。光标在 'fi' 中间无法停留
       （标准行为：连字内部不可插入光标，左右键跳过整个连字）。
@@ -368,14 +295,14 @@ def measure_text_offsets(text: str, font_family: str, size: int) -> list[float]:
 
 
 def _compute_offsets(text: str, font_family: str, size: int) -> list[float]:
-    """多字符 offsets 计算内部函数（CJK 回退切分 + _hb_cluster_offsets 拼接）。
+    """多字符 offsets 计算内部函数（CJK 回退切分 + _cluster_offsets 拼接）。
 
     被 measure_text_offsets 调用，独立出来便于 LRU 缓存包裹。
     """
     # CJK 回退：字体自带 CJK 字形（或文本无 CJK）时直接整形；
     # 否则按 CJK 边界切分，CJK 片段按整字宽 1em 累加（与 _measure_uncached 同一判据）。
     if not _CJK_RE.search(text) or _font_covers_cjk(font_family):
-        return _hb_cluster_offsets(text, font_family, size)
+        return _cluster_offsets(text, font_family, size)
     # 混合 CJK：逐段计算后按段拼接偏移（CJK 段 1em/字，非 CJK 段用原字体整形）
     # 各段独立计算，段间累计 acc 拼接，模拟 Skia 分段回退渲染
     offsets: list[float] = [0.0]
@@ -385,7 +312,7 @@ def _compute_offsets(text: str, font_family: str, size: int) -> list[float]:
         if m.start() > pos:
             # 非 CJK 段：原字体整形，偏移叠加到 acc 上
             sub = text[pos:m.start()]
-            sub_off = _hb_cluster_offsets(sub, font_family, size)
+            sub_off = _cluster_offsets(sub, font_family, size)
             for o in sub_off[1:]:  # 跳过 sub_off[0]=0（已含在 acc 中）
                 offsets.append(acc + o)
             acc += sub_off[-1]
@@ -399,69 +326,49 @@ def _compute_offsets(text: str, font_family: str, size: int) -> list[float]:
     if pos < len(text):
         # 尾部非 CJK 段
         sub = text[pos:]
-        sub_off = _hb_cluster_offsets(sub, font_family, size)
+        sub_off = _cluster_offsets(sub, font_family, size)
         for o in sub_off[1:]:
             offsets.append(acc + o)
         acc += sub_off[-1]
     return offsets
 
 
-def _hb_cluster_offsets(text: str, font_family: str, size: int) -> list[float]:
-    """HarfBuzz 整形单段文本，返回 cluster 级光标偏移（不含 CJK 回退切分）。
+def _cluster_offsets(text: str, font_family: str, size: int) -> list[float]:
+    """整形单段文本，返回 cluster 级光标偏移（不含 CJK 回退切分）。
 
-    核心算法原理（cluster 二分查找）：
-    - cluster 是 HarfBuzz 标记的「字符→字形」映射索引。整形后每个字形 info.cluster
-      记录该字形覆盖的起始字符偏移（UTF-8 字节偏移，但 uharfbuzz 的 add_str 已转
-      为码点偏移）。例：
-        * "abc" 1:1 整形：clusters=[0,1,2]，3 字形各覆盖 1 字符
-        * "fi" 连字（GSUB liga）整为 1 字形：clusters=[0]，1 字形覆盖 2 字符
-        * "á" 组合（a + U+0301）整为 2 字形共享 cluster：clusters=[0,0]
-    - glyph_cum[i] = 第 i 个字形前的累计 advance（含 letter_spacing 补偿）。
-      i 范围 0..len(positions)，glyph_cum[0]=0，glyph_cum[-1]=文本总宽。
-    - 二分查找语义：对字符偏移 i，找「首个 cluster >= i 的字形位置 lo」，
-      光标 X = glyph_cum[lo]。原理：cluster[j] >= i 表示字形 j 覆盖的字符范围
-      起点在 i 处或之后，即字形 j 是「光标在 i 处时遇到的第一个字形」，光标应
-      位于该字形之前（其前累计 advance）。
-    - 边界处理：
-        * i=0：lo=0（首字形前），光标在文本起点
-        * i=len(text)：lo=len(clusters)（所有字形之后），光标在文本末尾
-        * 连字内部：'fi' clusters=[0]，i=1 时找 cluster>=1 → lo=1（=len），
-          glyph_cum[1]=连字总宽，光标在 'fi' 末尾（中间不可停留）
-    - letter_spacing 补偿：每个字形 advance 加 0.25px（含末字形），与 _hb_shape_width
-      保持一致，否则 cluster 偏移与总宽不匹配。
+    cluster 二分查找：
+    - clusters[j] = 字形 j 覆盖的起始字符下标（整形保证 LTR 下单调非递减）。
+    - glyph_cum[i] = 第 i 个字形前的累计 advance（含 letter_spacing 补偿）；
+      glyph_cum[0]=0，glyph_cum[-1]=文本总宽（与 `_shape_width` 同一整数和，末位一致）。
+    - 对字符偏移 i，找「首个 cluster >= i 的字形位置 lo」，光标 X = glyph_cum[lo]。
+      原理：cluster[j] >= i 表示字形 j 的覆盖范围起点在 i 处或之后，即它是光标在 i
+      处遇到的第一个字形，光标应位于它之前。
+    - 边界：i=0 → lo=0（文本起点）；i=len(text) → lo=len(clusters)（文本末尾）；
+      连字内部（'fi' clusters=[0]，i=1）→ lo=len → 光标落在连字末尾（中间不可停留）。
     """
-    pair = _get_hb_font(font_family, size)
-    if pair is None:
+    font = _get_font(font_family)
+    if font is None:
         return [0.0] * (len(text) + 1)
-    font, upem = pair
-    buf = _hb.Buffer()
-    buf.add_str(text)
-    buf.guess_segment_properties()  # 推断 script/direction/language
-    _hb.shape(font, buf)  # 整形：输出 glyph_infos（含 cluster）+ glyph_positions（含 x_advance）
-    infos = buf.glyph_infos
-    positions = buf.glyph_positions
-    # 累计 advance：glyph_cum[i] = 第 i 个字形前的累计 X（含 letter_spacing 补偿）
-    # 注意：每个字形 advance 加 0.25px（Flutter TextPainter 行为，含末字形）
-    glyph_cum = [0.0]
-    acc = 0.0
-    for p in positions:
-        acc += p.x_advance / upem + _FLET_DEFAULT_LETTER_SPACING
+    glyphs = font.shape(text)
+    scale = size / font.upem
+    letter_spacing = _FLET_DEFAULT_LETTER_SPACING
+    # 累计 advance（设计单位整数）+ 字距，最后统一换算成像素
+    glyph_cum = [0]
+    acc = 0
+    for g in glyphs:
+        acc += g.advance
         glyph_cum.append(acc)
-    # clusters[j] = 字形 j 覆盖的起始字符偏移（单调非递减，因为 LTR/CJK 整形）
-    clusters = [info.cluster for info in infos]
+    clusters = [g.cluster for g in glyphs]
     n = len(text)
-    # 对每个字符偏移 i，二分找首个 cluster >= i 的字形位置 lo，光标 X = glyph_cum[lo]
     offsets = [0.0] * (n + 1)
+    # clusters 单调非递减 → 「首个 cluster >= char_off」的下标随 char_off 单调右移，
+    # 一次线性扫描即可（等价于对每个 char_off 做 bisect_left，但省掉 O(n log n) 次比较）
+    lo = 0
+    last = len(clusters)
     for char_off in range(n + 1):
-        # 标准库 bisect_left 等价实现：在 clusters 中找首个 >= char_off 的位置
-        lo, hi = 0, len(clusters)
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if clusters[mid] < char_off:
-                lo = mid + 1
-            else:
-                hi = mid
-        offsets[char_off] = glyph_cum[lo]
+        while lo < last and clusters[lo] < char_off:
+            lo += 1
+        offsets[char_off] = glyph_cum[lo] * scale + lo * letter_spacing
     return offsets
 
 

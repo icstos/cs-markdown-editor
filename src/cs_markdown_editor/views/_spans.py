@@ -263,7 +263,7 @@ def decorate_search_hits(
     """把文档内搜索命中的 raw 区间转成 flat 区间，逐 span 切分并注入 bgcolor。
 
     纯装饰层：只改写 TextSpan.style.bgcolor，不改文字内容与排版宽度，因此
-    HarfBuzz 测量 / 换行 / 光标像素对齐完全不受影响。命中区间在 raw→flat 折叠
+    文本测量 / 换行 / 光标像素对齐完全不受影响。命中区间在 raw→flat 折叠
     中退化为零宽（如命中被折叠的 URL 子段）时跳过，不产生脏 span。
     """
     if not hits:

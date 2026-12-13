@@ -9,7 +9,7 @@
 ### 沉浸式编辑体验
 
 - **光标级实时渲染**：点击任意位置即显示光标，输入字符立即融入渲染样式；语法标记（`#`、`**`、`` ` ``、`-`、`>` 等）在非激活段透明，仅光标所在段的最小语法标记变灰可见，对齐 Typora 最小语法噪声
-- **像素级光标对齐**：基于 HarfBuzz（与 Skia/Flutter 同引擎）整形测量文本 advance，光标 X 坐标与渲染层 TextSpan 像素级贴合；Flet 默认 letter_spacing 已补偿
+- **像素级光标对齐**：用原生 OpenType 整形（直接解析字体 cmap / hmtx / GSUB / GPOS，零第三方依赖）测量文本 advance，光标 X 坐标与渲染层 TextSpan 像素级贴合；Flet 默认 letter_spacing 已补偿
 - **IME 友好**：透明 TextField 不设 `value` 属性，由 `use_effect` 异步清空内部值；同行输入 `key` 不变（基于 `li + nav_seq`），保持 IME 组合态不被重渲染打断
 - **多文档标签页**：顶部标签栏支持并行编辑多个文档，未保存修改标星号 `*`；新建 / 关闭 / 切换标签，关闭未保存文档时弹出确认对话框；右键菜单支持「打开 / 选择以进行比较 / 与已选项目进行比较 / 新建文件 / 新建文件夹 / 复制路径 / 打开文件位置 / 重命名 / 创建副本 / 删除 / 关闭 / 关闭其他 / 关闭全部」；普通编辑标签与文件对比标签并存、自由切换；拆分模式下标签行同步分左右，两组标签完全独立（同一文件可在两侧各开一份，内容实时同步）
 - **跨段光标导航**：方向键在段间 / 行间无缝移动，`Home` / `End` 跳转行首 / 行尾，`Ctrl+Home` / `Ctrl+End` 跳文档首末，`PageUp` / `PageDown` 翻页；上下方向键跨短行时记忆列偏移（VSCode 风格），点击命中按中点吸附到最近段边界
@@ -93,7 +93,6 @@
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [cs-ui](https://github.com/icstos/cs-ui) ≥ 1.2.0.dev0，< 1.3 | **唯一 UI 依赖**，基于受版本约束的 flet 1.2.x：`@ui.component` + `use_state` / `use_effect` + `@ui.observable` / `@ui.memo`，启动 `ui.run(main)` + `page.render(App)`。未覆写的 flet 名字由 `ui` 透传；同名但语义不同的控件走 `ui.ft.X` 兼容门面；表格直接使用 `ui.DataTable` 的滚动模式（原独立表格扩展引擎已并入 flet 核心） |
 | [mistune](https://mistune.lepture.com/) ≥ 3.3.4              | 行内 AST 解析；HTML 导出（含 strikethrough / mark / 上下标 / 表格等插件）                                                                                                                                                                                                                                                                                |
-| [uharfbuzz](https://github.com/harfbuzz/uharfbuzz) ≥ 0.40.0  | 文本整形测量（与 Skia/Flutter 同引擎，光标像素级对齐渲染层文字）                                                                                                                                                                                                                                                                                         |
 | [Pillow](https://pillow.readthedocs.io/) ≥ 12.3.0            | 图片尺寸读取与缩放                                                                                                                                                                                                                                                                                                                                       |
 | [Pygments](https://pygments.org/) ≥ 2.19.0                   | 代码块语法分词（`services/code_highlight.py`，惰性导入；未知语言 / 超长代码回退纯文本，仅失去上色）                                                                                                                                                                                                                                                    |
 | watchdog ≥ 4.0.0                                            | 文件树外部修改检测                                                                                                                                                                                                                                                                                                                                       |
@@ -112,7 +111,7 @@ python main.py
 或安装依赖后运行：
 
 ```bash
-pip install "cs-ui>=1.2.0.dev0,<1.3" mistune pillow uharfbuzz pygments watchdog
+pip install "cs-ui>=1.2.0.dev0,<1.3" mistune pillow pygments watchdog
 python main.py
 ```
 
@@ -336,7 +335,7 @@ $$
 ├──────────────────────────────────────────────────────────────┤
 │  utils/             通用工具层（无项目内依赖）                │
 │    segment_helpers  段类型常量 / display_text / 段拆分        │
-│    text_layout      HarfBuzz 文本测量 / 图片尺寸              │
+│    text_layout      原生 OpenType 文本测量 / 图片尺寸         │
 │    table_helpers    表格行解析与拼接                          │
 │    file_helpers     文件名派生                                │
 ├──────────────────────────────────────────────────────────────┤
@@ -412,7 +411,7 @@ LineLayoutCache（每次渲染重建）
   └─ hit_test(x, y) → (li, raw_offset)：先 y 二分定位行，再 x 中点吸附 + 折叠标记扫描
 ```
 
-**光标在段内**：该段标记变灰可见占宽度（逐字符测量 raw）；其余段标记折叠。保证光标 X 与渲染层 TextSpan 像素级对齐（HarfBuzz 与 Skia 同引擎）。
+**光标在段内**：该段标记变灰可见占宽度（逐字符测量 raw）；其余段标记折叠。保证光标 X 与渲染层 TextSpan 像素级对齐（测量与渲染读同一份字体文件的字形数据）。
 
 ### 自适应宽度与软换行（2D 视觉行布局）
 
@@ -665,7 +664,8 @@ cs-markdown-editor/
     │   └── clipboard_html.py / html_to_markdown.py # 富文本剪贴板转换
     ├── utils/
     │   ├── segment_helpers.py   # PREFIX_SEGTYPES / MONO_SEGTYPES / WRAP_SYNTAX / display_text / split_seg_for_display
-    │   ├── text_layout.py       # HarfBuzz measure_text_offsets / measure_text_width / image_fit_size
+    │   ├── text_layout.py       # measure_text_offsets / measure_text_width / image_fit_size
+    │   ├── font_shaper.py       # 原生 OpenType 整形（cmap / hmtx / GSUB / GPOS）
     │   ├── table_helpers.py     # 表格行解析与拼接、对齐正则
     │   └── file_helpers.py      # 文件名派生等文件工具
     └── views/
@@ -742,7 +742,7 @@ tests/                      # 单元测试（python -m pytest tests/ -q，共 97
 - **`nav_seq` 触发重建**：仅撤销/重做等强制重建场景递增，作为 `cursor_text_field` 的 `key` 一部分；同行输入 `nav_seq` 不变 → `key` 不变 → 不重建 → IME 组合态保持
 - **不设 `value` 属性**：透明 TextField 不设 `value`，避免 Flet 重渲染同步 value 打断 IME 组合态；由 `use_effect([clear_value_seq])` 在重渲染后异步清空 Flutter 端内部 value
 - **`StrutStyle` 强制行高**：渲染层 Text 与 cursor TextField 共用同一 `StrutStyle` 实例（`force_strut_height=True`），保证光标 baseline 与渲染层文字 baseline 像素级对齐
-- **HarfBuzz 整形测量**：替代 Pillow `getlength`（截断字形 advance，数字每字偏差 0.2px 累积导致光标重叠）；HarfBuzz 与 Skia 同引擎，光标像素级对齐渲染层 TextSpan
+- **原生 OpenType 整形测量**（`utils/font_shaper.py`）：自己解析字体文件的 cmap / hmtx / GSUB（连字、上下文替换）/ GPOS（字偶间距），不依赖 uharfbuzz；替代 Pillow `getlength`（截断字形 advance，数字每字偏差 0.2px 累积导致光标重叠），光标像素级对齐渲染层 TextSpan
 - **letter_spacing 补偿**：Flet 0.86 `Text` 默认 `letter_spacing=0.25`（非 Flutter 标准 0.0），测量端按 0.25/字形补偿，否则光标偏移随字符数线性累积
 - **CJK 字体回退**：等宽族（JetBrains Mono）不含 CJK 字形时按 CJK 边界切分，CJK 片段按整字宽 1em 排（平台中文屏显字体对汉字恒为 1em），贴合 Skia 渲染回退行为
 - **行级撤销快照**：`LineEditSnapshot` 仅存单行 raw + 光标位置（内存 O(1)/操作），替代全文档序列化；行结构变化仍走 `EditorSnapshot` 全文快照

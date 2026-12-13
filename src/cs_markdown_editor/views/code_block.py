@@ -6,7 +6,7 @@
 本模块不再自己拼工具栏。这里只做两件项目专属的事：
 
 1. **块级装配**：``_block_frame.wrap_block`` 负责缩进 / diff / 当前行 / 高度上报；
-2. **配色与度量注入**：HarfBuzz 精确字宽、主题色通过 ``palette`` / ``layout``
+2. **配色与度量注入**：原生 OpenType 精确字宽、主题色通过 ``palette`` / ``layout``
    注入 cs-ui，保证像素与以前一致；语法分词已完全交由 cs-ui 内置，语言标识
    经 ``language`` 传入；顶部行的文案 / 剪贴板 / 折叠回调走 ``CodeHeader``。
 
@@ -78,7 +78,7 @@ _emphasize_spec = emphasize_spec
 
 
 def _code_layout(size: int) -> CodeTextLayout:
-    """把项目的 HarfBuzz 度量注入 cs-ui 的点击定位与不换行宽度计算。"""
+    """把项目的原生整形度量注入 cs-ui 的点击定位与不换行宽度计算。"""
     return CodeTextLayout(
         offsets=lambda text: measure_text_offsets(text, FONT_MONO, size),
         width=lambda text: measure_text_width(text, FONT_MONO, size),

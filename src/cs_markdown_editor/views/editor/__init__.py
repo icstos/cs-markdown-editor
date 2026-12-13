@@ -716,7 +716,7 @@ def MarkdownEditor(
 
     # ============ use_effect:侧边栏拖拽结束后同步 viewport_w ============
     # 拖拽中 _on_content_resize 跳过了 set_viewport_w(page.sidebar_dragging=True,
-    # 避免开启换行时每帧全量软换行重算 HarfBuzz 测量导致卡顿),viewport_w_ref 已
+    # 避免开启换行时每帧全量软换行重算文本整形测量导致卡顿),viewport_w_ref 已
     # 记录最新宽度。拖拽结束 on_width_change→update_setting 改变 settings→App 重渲染
     # →此处 effect 触发,一次性 set_viewport_w 同步最终宽度。拖拽中即使 settings
     # 变化触发 effect,也因 sidebar_dragging=True 跳过,避免中途换行重算。

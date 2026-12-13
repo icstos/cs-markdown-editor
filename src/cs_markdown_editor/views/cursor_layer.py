@@ -143,10 +143,10 @@ def cursor_text_field(
         "text_style": ui.TextStyle(
             font_family=FONT_MAIN,
             color=ui.Colors.TRANSPARENT,
-            # letter_spacing 必须与 HarfBuzz 测量端（_FLET_DEFAULT_LETTER_SPACING）
+            # letter_spacing 必须与测量端（_FLET_DEFAULT_LETTER_SPACING）
             # 及渲染层 ft.Text 默认值（0.25）对齐。TextField 的 text_style 默认
             # letter_spacing=None（Flutter 标准 0.0），若不显式设置，TextField
-            # 内文字宽度比 HarfBuzz 测量值每字少 0.25px，连续输入时光标与渲染
+            # 内文字宽度比测量端 advance每字少 0.25px，连续输入时光标与渲染
             # 内容距离线性累积（N 字 → N×0.25px 偏移）。
             letter_spacing=_FLET_DEFAULT_LETTER_SPACING,
         ),

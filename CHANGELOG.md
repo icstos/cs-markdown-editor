@@ -4,6 +4,54 @@
 
 ## [未发布]
 
+### 2026-12-13 重构：彻底去除 uharfbuzz，改用原生 OpenType 整形测量
+
+诉求原文：「彻底去除uharfbuzz模块的依赖，使用原生进行文本整形测量。要求采用最佳实践，遵循软件交互直觉，实现简洁、易理解、高性能的声明式程序。面向用户（效果与文案密度）、开发者（可读可测）、AI智能体（可查可复算）三者的体验进行优化，不破坏现有的功能。」
+
+改之前，测量端把 uharfbuzz 当运行时依赖：它是 C 扩展，装不上就整条测量链失效，而且它比渲染层（Skia 走
+FreeType + HarfBuzz）多一层版本差——升级一次，advance 可能差半个像素，光标与文字分家。真正需要的其实
+只有「把字形算出来」这一件事，而字形数据全在字体文件里。
+
+新增 `src/cs_markdown_editor/utils/font_shaper.py`（约 1400 行，**仅标准库**）：按字体文件自己算字形，
+覆盖所有**会改变 advance** 的来源。
+
+| 解析的表 | 作用 |
+| --- | --- |
+| `cmap`（format 4 / 12） | 码点 → 字形号，含 BMP 外 |
+| `hmtx` / `hhea` | 每个字形的 advance（设计单位） |
+| `GDEF` | 字形类别，只取组合符号（IgnoreMarks 过滤用） |
+| `GSUB` | `ccmp` / `locl` / `liga` / `calt` / `clig` / `rlig`（单字替换 / 连字 / 链式上下文 / 扩展表） |
+| `GPOS` | `kern`（单字调整 / PairPos 格式 1、2 / 扩展表） |
+
+`mark` / `mkmk` / `curs` 只挪墨迹不动 advance，本项目字体也没默认启用 `dist` / `palt`，所以不解析；
+未实现的查找表类型逐条记在 `OpenTypeFont.unsupported` 里，`describe()` 一次给出「这份字体量得准不准」，
+开发者与 AI 智能体都能查。
+
+| 位置 | 改动 |
+| --- | --- |
+| `pyproject.toml` / `uv.lock` | 删掉 `uharfbuzz>=0.40.0`（锁文件同步移除），运行时依赖只剩 cs-ui / mistune / pillow / watchdog |
+| `utils/font_shaper.py` | **新增**：解析 + 整形 + 能力自述，按路径缓存（解析一次约 12ms/字体） |
+| `utils/text_layout.py` | `_hb_shape_width` → `_shape_width`；CJK 覆盖探测从 HarfBuzz `get_nominal_glyph` 换成 `cmap` 查表；letter_spacing=0.25/字形补偿、CJK 回退 1em/字、对外接口与缓存策略**全部不变** |
+| `tests/test_font_shaper.py` | **新增** 22 条：表解析、liga / calt / kern、零宽字符、cluster、缓存上界、快速路径一致性 |
+| `README.md` / `AGENT.md` / `docs/cmsite/` | 依赖表、技术栈、架构图、禁令条目同步改成「原生 OpenType 整形」 |
+
+#### 性能与一致性（实测，非估算）
+
+- **与 uharfbuzz 逐位对拍**：480 条语料（拉丁 / 中文 / 混排 / 代码 / 路径，共 19,080 个光标偏移点），
+  宽度差 **0.0**，偏移最大差 5.7e-13 px（纯浮点噪声）。
+- **未命中缓存的整形**（18.2 万字符）：原生 166ms vs uharfbuzz 21ms。纯 Python 跑不过 C 扩展，这 8 倍
+  由三层缓存兜住：整形结果按文本记忆化、宽度/偏移 LRU（4096 条）、单字符宽度表；480 条语料命中缓存后
+  整体 0.1ms。字体解析是一次性的 12ms/字体。
+- **触发集快速路径**：预计算「能触发任何规则的字形」集合，文本里一个都没有时整段跳过 GSUB / GPOS
+  （结果与完整流程逐字相同），纯中文段落实测快 1.67 倍；等宽族 157 个 calt 查找表同理受益。
+
+#### 验收
+
+- `tests/test_font_shaper.py` + `tests/test_text_layout.py` 共 56 条全绿。
+- 全量 1925 条：4 条失败（`test_code_block_native` ×3、`test_plain_text_docs` ×1）在 HEAD 基线上**同样失败**，
+  与本次改动无关；另 2 条 git 用例的失败是测试临时目录落在仓库内导致 git 根探测命中，改用系统临时目录后
+  65 条全绿。
+
 ### 2026-12-13 重构：字体配置彻底交给 cs-ui（不再随项目自带字体文件）
 
 诉求原文：「彻底去除项目内字体文件配置，采用 cs-ui 的字体的配置。要求目标简单、架构简单、设计简单、实现简单，采用最佳实践，遵循软件交互直觉，符合用户体验，界面美观、大气、科学、清晰。」

@@ -88,7 +88,7 @@ def _cursor_overlay(
 
     性能优化：precomputed_vlines / precomputed_wrap_width 由 LineView 共享传入，
     避免与 RenderedLine._get_vlayout 重复调用 _line_visual_layout（内含
-    HarfBuzz 整形测量）。传入时跳过内部 _line_visual_layout 调用。
+    原生 OpenType 整形测量）。传入时跳过内部 _line_visual_layout 调用。
     """
     # 视觉行布局：优先复用 LineView 预计算结果，否则自行计算
     if precomputed_vlines is not None and precomputed_wrap_width is not None:
@@ -692,7 +692,7 @@ def LineView(
 
     # ============ 普通文本行（段落/标题/列表/引用/空行）：RenderedLine + Stack ============
     # 性能优化：激活行在此计算一次视觉行布局，共享给 _cursor_overlay 和 RenderedLine，
-    # 消除原先三处独立调用 _line_visual_layout（内含 HarfBuzz 整形测量）的冗余。
+    # 消除原先三处独立调用 _line_visual_layout（内含文本整形测量）的冗余。
     # 非激活行无 overlay，vlayout 由 RenderedLine 内部惰性计算（无重复）。
     cursor_off_val = effective_cursor_off if is_active else None
     shared_vlayout: tuple[float, list] | None = None

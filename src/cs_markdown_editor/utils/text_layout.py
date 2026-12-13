@@ -1,7 +1,7 @@
 """文本像素测量与图片尺寸读取。
 
-依赖项：标准库 + `utils/font_shaper`（原生 OpenType 整形）、Pillow（图片尺寸）、
-`ui`（随包字体清单）。
+依赖项：标准库 + `utils/font_shaper`（原生 OpenType 整形）、`utils/image_size`
+（原生图片头部解析）、`ui`（随包字体清单）。**零第三方图像库**。
 对外接口：
 - measure_text_width(text, font_family, size) -> float：文本像素宽度
 - measure_text_offsets(text, font_family, size) -> list[float]：逐字符光标 X 偏移
@@ -26,23 +26,23 @@
   正文族自带 CJK，直接整形）。
 - 单字符宽度缓存（_char_width_cache）：行内 X 偏移逐字符累加时高频调用，缓存后
   首次测量外均为 O(1) 查表。
-- 图片尺寸按 src 缓存，避免重复 IO / 网络请求。
+- 图片尺寸按 src 缓存，避免重复 IO / 网络请求；读取本身走原生头部解析
+  （`utils/image_size`，只读开头几十字节，不解码整帧）。
 
 从 styles.py 拆出：原 styles.py 混合了主题颜色、排版样式、文本测量、图片尺寸
 四个职责，此处将后两者（测量相关）独立到 utils/text_layout.py。
 """
 
-import io
 import logging
 import os
 import re
-import urllib.request
 from collections import OrderedDict
 
 import ui
 
 from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO
 from cs_markdown_editor.utils.font_shaper import OpenTypeFont, clear_shape_caches, load_font
+from cs_markdown_editor.utils.image_size import read_image_size
 
 log = logging.getLogger(__name__)
 
@@ -384,7 +384,7 @@ def resolve_image_src(url: str, file_path: str | None) -> str:
     """将相对路径基于文档所在目录解析为绝对路径。
 
     解决粘贴图片 ![](assets/xxx.png) 无法显示的问题：相对路径默认基于 cwd
-    解析，而程序 cwd 不是文档所在目录，PIL/ft.Image 都找不到文件。
+    解析，而程序 cwd 不是文档所在目录，ft.Image 找不到文件。
 
     解析规则：
     - URL（http/https）/ data URI / file:// → 原样返回
@@ -405,22 +405,12 @@ def resolve_image_src(url: str, file_path: str | None) -> str:
 
 
 def _read_image_size(src: str) -> tuple[int, int] | None:
-    """读取图片真实 (width, height)。本地路径直接打开；URL 下载后解析。
+    """读取图片真实 (width, height)；本地路径 / URL 都支持，失败返回 None。
 
-    Pillow 惰性导入：仅文档含图片时才用到，避免启动即加载 Pillow（~17ms）。
+    走 `utils/image_size` 的原生头部解析（零第三方依赖）：只读文件开头几十字节，
+    不解码整帧，远程大图也不必整张下载。
     """
-    from PIL import Image as _PILImage
-
-    try:
-        if src.startswith(("http://", "https://")):
-            with urllib.request.urlopen(src, timeout=5) as resp:
-                data = resp.read()
-            img = _PILImage.open(io.BytesIO(data))
-        else:
-            img = _PILImage.open(src)
-        return img.size
-    except Exception:
-        return None
+    return read_image_size(src)
 
 
 def image_fit_size(src: str, max_size: int = _IMG_MAX) -> tuple[int | None, int | None]:

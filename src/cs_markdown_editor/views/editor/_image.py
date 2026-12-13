@@ -6,7 +6,7 @@
 - 右键图片 → 上下文菜单：拷贝 Markdown / 拷贝图片 / 另存为 / 删除
 - Ctrl+V 粘贴图片（Typora 式无感落盘）：
   * 剪贴板含本地图片文件（资源管理器复制）→ 复制文件到 ./assets/，插入 ![](assets/xxx)
-  * 剪贴板含位图（截图工具 / 浏览器右键复制）→ PIL 标准化为 PNG 落盘 ./assets/，插入 ![](assets/xxx)
+  * 剪贴板含位图（截图工具 / 浏览器右键复制）→ 原生识别格式后原样落盘 ./assets/，插入 ![](assets/xxx)
   * 文本路径不再额外转换（避免误判，与 Typora 默认行为一致）
   * 文档未保存时（file_path 为 None）→ SnackBar 提示先保存文档
 
@@ -25,13 +25,12 @@
 - utils.segment_helpers（is_fence / line_raw）
 - services.ui_feedback（show_snack：编辑器 ctx 无 show_snack 装配槽，直接用 page）
 - flet（ft.context.page.run_task 调度 async 剪贴板/文件操作）
-- PIL.Image（位图字节流标准化为 PNG）
+- utils.image_size（剪贴板位图格式识别，原样落盘）
 """
 
 import asyncio
 import base64
 import contextlib
-import io
 import logging
 import os
 import shutil
@@ -40,6 +39,7 @@ import urllib.request
 import ui
 
 import cs_markdown_editor.parser as parser
+from cs_markdown_editor.utils.image_size import clipboard_image
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_markdown_editor.utils.text_layout import resolve_image_src as _resolve_image_src
@@ -301,7 +301,7 @@ def build_image(ctx: ImageEnv):
 
         优先级（Typora 式）：
         1. 本地图片文件（资源管理器 Ctrl+C 文件）→ get_files() 拿路径，复制到 assets
-        2. 位图（截图工具 / 浏览器右键复制图片）→ get_image() 拿 bytes，PIL 标准化为 PNG
+        2. 位图（截图工具 / 浏览器右键复制图片）→ get_image() 拿 bytes，原生识别格式后原样落盘
 
         平台约束（Flet Clipboard 源码验证）：
         - set_image 仅 Android/iOS/Web，桌面端不支持（不影响本粘贴功能）
@@ -356,20 +356,18 @@ def build_image(ctx: ImageEnv):
         except Exception:
             img_data = None
         if img_data:
-            # PIL 惰性导入：仅粘贴位图时用到，避免启动即加载 Pillow（~17ms）
-            from PIL import Image as _PILImage
-
-            # PIL 加载并标准化为 PNG（保证格式一致，避免 BMP/原始字节流兼容问题）
-            try:
-                img = _PILImage.open(io.BytesIO(img_data))
-                img.load()  # 触发解码，确保数据完整
-            except Exception:
+            # 原生识别格式后原样落盘（utils/image_size）：不解码、不重编码，截图
+            # 保持原始字节与画质；无文件头的 DIB 补 BMP 文件头存成 .bmp
+            normalized = clipboard_image(img_data)
+            if normalized is None:
                 # 数据无效：已尝试，不回退到文本（避免二进制当文本粘贴）
                 return True
-            target = _unique_image_path(assets_abs, ".png")
+            payload, ext = normalized
+            target = _unique_image_path(assets_abs, ext)
             try:
-                img.save(target, "PNG")
-            except (OSError, ValueError):
+                with open(target, "wb") as f:
+                    f.write(payload)
+            except OSError:
                 return True
             _insert_image_md(_rel_url(assets_rel, target), "")
             return True

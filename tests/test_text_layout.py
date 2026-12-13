@@ -5,6 +5,7 @@ image_fit_size 缩放与缓存、clear_text_layout_cache。
 字体由 cs-ui 随包提供；文件缺失时跳过相关断言。
 测量走原生 OpenType 整形（utils/font_shaper），本文件只验证**对外契约**；
 整形器自身（cmap / hmtx / kern / liga / calt）由 tests/test_font_shaper.py 守护。
+图片尺寸走原生头部解析（utils/image_size），解析器自身由 tests/test_image_size.py 守护。
 """
 
 import os
@@ -28,6 +29,7 @@ from cs_markdown_editor.utils.text_layout import (  # noqa: E402
     measure_text_width,
     resolve_image_src,
 )
+from tests._image_bytes import png_bytes  # noqa: E402
 
 # 字体文件是否可用（决定能否做正值断言）：清单来自 cs-ui，本项目不再自带字体
 _FONT_AVAILABLE = bool(FONT_FILES.get(FONT_MAIN)) and os.path.exists(FONT_FILES[FONT_MAIN])
@@ -322,24 +324,16 @@ def test_image_fit_size_invalid_src_returns_none(tmp_path):
 
 def test_image_fit_size_small_image_keeps_original(tmp_path):
     """小图（<=max_size）保持原尺寸。"""
-    try:
-        from PIL import Image as PILImage
-    except ImportError:
-        pytest.skip("Pillow 缺失")
     p = tmp_path / "small.png"
-    PILImage.new("RGB", (100, 80), "red").save(p)
+    p.write_bytes(png_bytes(100, 80))
     w, h = image_fit_size(str(p), max_size=500)
     assert (w, h) == (100, 80)
 
 
 def test_image_fit_size_large_image_scaled(tmp_path):
     """大图等比缩放到 max_size。"""
-    try:
-        from PIL import Image as PILImage
-    except ImportError:
-        pytest.skip("Pillow 缺失")
     p = tmp_path / "large.png"
-    PILImage.new("RGB", (1000, 500), "blue").save(p)
+    p.write_bytes(png_bytes(1000, 500))
     w, h = image_fit_size(str(p), max_size=500)
     assert w == 500  # 宽边缩到 500
     assert h == 250  # 高度等比
@@ -347,12 +341,8 @@ def test_image_fit_size_large_image_scaled(tmp_path):
 
 def test_image_fit_size_tall_image_scaled(tmp_path):
     """高图（高 > 宽）缩放：高度边到 max_size。"""
-    try:
-        from PIL import Image as PILImage
-    except ImportError:
-        pytest.skip("Pillow 缺失")
     p = tmp_path / "tall.png"
-    PILImage.new("RGB", (400, 800), "green").save(p)
+    p.write_bytes(png_bytes(400, 800))
     w, h = image_fit_size(str(p), max_size=400)
     assert h == 400
     assert w == 200
@@ -360,12 +350,8 @@ def test_image_fit_size_tall_image_scaled(tmp_path):
 
 def test_image_fit_size_cached(tmp_path):
     """同 src 二次调用命中缓存（不重复 IO）。"""
-    try:
-        from PIL import Image as PILImage
-    except ImportError:
-        pytest.skip("Pillow 缺失")
     p = tmp_path / "cached.png"
-    PILImage.new("RGB", (50, 50), "yellow").save(p)
+    p.write_bytes(png_bytes(50, 50))
     r1 = image_fit_size(str(p))
     # 删除源文件后仍能返回缓存值
     p.unlink()

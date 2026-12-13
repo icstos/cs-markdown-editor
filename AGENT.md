@@ -7,7 +7,6 @@
   - Python ≥ 3.12（`requires-python`，模型层用 `StrEnum`）
   - **cs-ui ≥ 1.2.0.dev0，< 1.3**（唯一 UI 依赖；它自带受版本约束的 flet 1.2.x。声明式原语 `@ui.component` + `use_state`/`use_effect` + `@ui.observable`/`@ui.memo`，启动 `ui.run(main)` + `page.render(App)`；`ui.DataTable` 的滚动模式已并入原独立表格扩展引擎，表格不再有独立依赖）
   - mistune ≥ 3.3.4（行内 AST 解析 + HTML 导出）
-  - Pillow ≥ 12.3.0（图片尺寸读取）
   - Pygments ≥ 2.19.0（代码块语法分词，`services/code_highlight.py`；惰性导入）
   - watchdog ≥ 4.0.0（外部修改检测，原生文件通知）
 - **UI 门面约定（改 UI 前必读，事实源 `.workbuddy/probe/ui_semantics_audit.py`）**：
@@ -65,7 +64,7 @@
 5. `src/cs_markdown_editor/parser/` — Markdown 解析层（包内单向 DAG：`_engine` ← `inline` ← `block` ← `reparse` ← `selection`；`serialize` ← `_engine`）
 6. `src/cs_markdown_editor/models/` — 数据模型层（`@ft.observable`：Segment/Line/Document 三级状态）
 7. `src/cs_markdown_editor/services/` — 业务逻辑层（shortcuts/file_io/backup/recovery/export/file_ops/clipboard_html 等）
-8. `src/cs_markdown_editor/utils/` — 通用工具层（`segment_helpers`/`text_layout`/`table_helpers`/`file_helpers`，**无任何项目内依赖**）
+8. `src/cs_markdown_editor/utils/` — 通用工具层（`segment_helpers`/`text_layout`/`font_shaper`/`image_size`/`table_helpers`/`file_helpers`，**无任何项目内依赖、零第三方库**）
 9. `config/` — 配置层（DEFAULT_SETTINGS/load/save 深合并）+ `styles.py`（主题配色与排版常量，根目录）
 
 **禁止的调用规则**：
@@ -98,6 +97,7 @@
 - 禁止给透明光标 TextField（`views/cursor_layer.py`）设置 `value` 属性或改用受控值同步，后果：Flet 重渲染同步 value 打断 IME 组合态，中文输入丢字/跳变；清空内部 value 必须维持 `use_effect([clear_value_seq])` 异步清空机制。
 - 禁止拆散 `views/editor/_cursor.py`（光标/IME 输入核心组为紧耦合设计），后果：跨文件状态同步引入光标跳动类回归。
 - 禁止改动 `utils/font_shaper.py` 的整形语义（cmap / hmtx / GSUB liga·calt / GPOS kern）与 `utils/text_layout.py`、`views/pixel_layout.py` 的 letter_spacing=0.25/字形补偿、CJK 字体回退切分逻辑（回退片段按整字宽 1em 累加），后果：光标 X 与渲染层 TextSpan 像素级对齐失效，偏移随字符数线性累积。
+- 禁止重新引入 Pillow / uharfbuzz 等图像与字体第三方库，或改动 `utils/image_size.py` 的尺寸口径（取图像自身像素宽高、不套 EXIF 旋转、认不出的格式返回 None），后果：依赖回到带 C 扩展的库，且「量出尺寸却渲染不出来」的图片会出现错配占位；解析器由 `tests/test_image_size.py` 守护。
 - 禁止在项目内重新引入字体文件、字体文件路径、`page.fonts` 赋值或写死的字体族名（含 "Alibaba" / "NotoSansMonoCJKsc"），后果：渲染侧与测量侧两份清单开始漂移，“界面一半用新字体”且光标宽度失准；字体只从 `ui` 取（`ui.apply_fonts` / `FONT_MAIN` / `FONT_MONO` / `FONT_BOLD`），由 `tests/test_font_source.py` 守护。
 - 禁止在渲染层与光标层使用不同的断行算法：两者必须共用 `_line_visual_layout`（软换行），后果：换行点不一致导致光标 Y 定位与渲染文本错位。
 - 禁止在高频编辑路径用 `reparse_line` 替代 `reparse_line_atomic`，后果：单次编辑触发 2-7 次 observable 通知，大文档输入卡顿。

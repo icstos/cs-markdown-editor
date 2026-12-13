@@ -4,6 +4,58 @@
 
 ## [未发布]
 
+### 2026-12-13 重构：彻底去除 Pillow，改用原生图片头部解析
+
+诉求原文：「彻底去除Pillow模块的依赖，使用原生进行图片尺寸获取等功能。要求采用最佳实践，遵循软件交互直觉，实现简洁、易理解、高性能的声明式程序。面向用户（效果与文案密度）、开发者（可读可测）、AI智能体（可查可复算）三者的体验进行优化，不破坏现有的功能。」
+
+改之前，Pillow 只干两件事，却把一个带 C 扩展的图像库拖进了运行时：① `text_layout._read_image_size`
+读图片宽高（本地 / URL），② 粘贴截图时把剪贴板位图「标准化」成 PNG 落盘。②尤其没道理——
+为了换个文件格式，先解码整帧再重编码，截图因此变大、掉画质，还多一次全帧 IO。
+
+新增 `src/cs_markdown_editor/utils/image_size.py`（**仅标准库**）：尺寸就写在文件开头的定长字段里，
+读几十个字节即可，不需要图像库。
+
+| 能力 | 做法 |
+| --- | --- |
+| 格式识别 | 魔数：PNG / JPEG / GIF / BMP / WebP，外加 Windows 剪贴板的无文件头 DIB（按头部尺寸 + 字段合理性判定，避免把任意二进制误判成图片） |
+| 宽高读取 | PNG 的 IHDR、GIF 逻辑屏幕描述符、JPEG 首个 SOFn、BMP/DIB 头（负高度取绝对值）、WebP 的 VP8X / VP8L / VP8 |
+| 读取入口 | 本地文件与 URL 都**只读前 64KB 头部**；只有头部超大（JPEG 的 SOF 被大 EXIF/ICC 顶出窗口）才整读兜底 |
+| 粘贴落盘 | **不解码、不重编码**：原字节原格式落盘，扩展名随格式（`.png` / `.jpg` / `.gif` / `.webp` / `.bmp`）；DIB 补 14 字节 BITMAPFILEHEADER 存成 `.bmp` |
+| 认不出的格式 | 一律返回 None（与 Pillow「打不开」一致），渲染层照旧走 `ft.Image` 自适应尺寸 |
+
+| 位置 | 改动 |
+| --- | --- |
+| `pyproject.toml` / `uv.lock` | 删掉 `pillow>=12.3.0`（锁文件同步移除），运行时依赖只剩 cs-ui / mistune / watchdog |
+| `utils/image_size.py` | **新增**：格式识别 / 尺寸解析 / 读取入口 / 剪贴板落盘 |
+| `utils/text_layout.py` | `_read_image_size` 改为委托原生解析；`image_fit_size` 的缩放与按 src 缓存逻辑、对外接口**全部不变** |
+| `views/editor/_image.py` | 粘贴位图从「PIL 解码 → 重编码 PNG」改为「原生识别 → 原样落盘」；无效数据仍返回 True 不回退文本粘贴（避免二进制当文本插入） |
+| `tests/test_image_size.py` / `tests/_image_bytes.py` | **新增** 43 条解析器测试 + 纯标准库图片字节构造器（测试不再需要 Pillow） |
+| `tests/test_text_layout.py` / `tests/test_image_paste.py` | 去掉 Pillow 导入与 skip 分支；新增「JPEG 原样落盘」「DIB 补文件头」两条粘贴用例 |
+| `README.md` / `AGENT.md` / `docs/cmsite/` | 依赖表、安装命令、模块树、技术栈、红线条目同步；新增红线：禁止重新引入图像/字体第三方库、禁止改动尺寸口径 |
+
+#### 行为变化（都是往「更少意外」的方向）
+
+- 粘贴截图**不再统一转 PNG**：JPEG 截图存 `.jpg`、GIF 存 `.gif`……字节与画质原样保留，文件名后缀与实际格式一致。
+- TIFF / ICO 不再量出尺寸：Skia 本来就渲染不了它们，以前量出宽高只是给一张渲染不出来的图占位，
+  现在返回 None，与「量不出来」一致。
+- 尺寸口径不变：取图像自身像素宽高，不套 EXIF 旋转方向（与 Pillow 相同）。
+
+#### 性能与一致性（实测）
+
+- **与 Pillow 对拍**：用 Pillow 现场生成真实图片（PNG / JPEG / GIF / BMP / WebP / TIFF × 8 种尺寸 × 多种色彩模式）
+  加仓库内样例图，共 423 张——其中 PNG / JPEG / GIF / BMP / WebP 与 `Image.open().size` **全部一致**；
+  仅 TIFF 与 `.ico` 返回 None，这两种是有意不支持（Skia 渲染不了）。
+- **头部解析快约 700 倍**：同一张 4K PNG，原生 0.0005ms/次，Pillow `Image.open().size` 0.38ms/次；
+  远程大图也不再整张下载（只读 64KB 头部）。
+- **截断安全**：对每种格式从 0 字节起逐字节截断，原生解析均不抛异常（下载到一半的图片不会让界面报错）。
+
+#### 验收
+
+- `tests/test_image_size.py` 43 条全绿；图片相关（`test_image_paste` / `test_image_ops` / `test_text_layout` /
+  `test_runtime_health`）129 条全绿。
+- 全量 1970 条：4 条失败（`test_code_block_native` ×3、`test_plain_text_docs` ×1）在 HEAD 基线上**同样失败**，
+  与本次改动无关；另 2 条 git 用例的失败是测试临时目录落在仓库内导致 git 根探测命中，改用系统临时目录后全绿。
+
 ### 2026-12-13 重构：彻底去除 uharfbuzz，改用原生 OpenType 整形测量
 
 诉求原文：「彻底去除uharfbuzz模块的依赖，使用原生进行文本整形测量。要求采用最佳实践，遵循软件交互直觉，实现简洁、易理解、高性能的声明式程序。面向用户（效果与文案密度）、开发者（可读可测）、AI智能体（可查可复算）三者的体验进行优化，不破坏现有的功能。」

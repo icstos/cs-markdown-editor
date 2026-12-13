@@ -357,7 +357,7 @@ TECH_STACK: tuple[TechItem, ...] = (
     TechItem("mistune", ">= 3.3.4", "行内与块级解析、HTML 导出"),
     TechItem("font_shaper", "内置", "原生 OpenType 整形：自己解析字体 cmap / hmtx / GSUB / GPOS，零第三方依赖"),
     TechItem("Pygments", ">= 2.19", "代码分词，未知语言回退纯文本"),
-    TechItem("Pillow", ">= 12.3", "读图片尺寸、等比缩放"),
+    TechItem("image_size", "内置", "原生读图片格式与尺寸：只读文件头，不解码、不依赖图像库"),
     TechItem("watchdog", ">= 4.0", "监听原文件的外部改动"),
     TechItem("Python", ">= 3.12", "用到 StrEnum 与 PEP 695 语法"),
 )
@@ -370,7 +370,7 @@ pip install -e .
 python main.py
 
 # 方式二：只装运行时依赖
-pip install "cs-ui>=1.2.0.dev0,<1.3" mistune pygments pillow watchdog
+pip install "cs-ui>=1.2.0.dev0,<1.3" mistune pygments watchdog
 python main.py"""
 
 # ---------------------------------------------------------------------------

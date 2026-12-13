@@ -13,7 +13,6 @@
 """
 
 import asyncio
-import io
 import os
 import sys
 import types
@@ -21,10 +20,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PIL import Image as PILImage
 from ui import ft
 
 from cs_markdown_editor.parser import parse_markdown
+from cs_markdown_editor.utils.image_size import image_size
 from cs_markdown_editor.views.editor._image import (
     _is_image_path,
     _rel_url,
@@ -33,6 +32,7 @@ from cs_markdown_editor.views.editor._image import (
     _unique_image_path,
     build_image,
 )
+from tests._image_bytes import dib_bytes, jpeg_bytes, png_bytes
 
 # ---------------- 辅助函数 ----------------
 
@@ -162,10 +162,8 @@ def _make_ctx(lines, *, file_path=None, clipboard=None, cursor_li=None, cursor_l
 
 
 def _make_png_bytes(size=(2, 2), color=(255, 0, 0)):
-    """生成最小合法 PNG 字节流。"""
-    buf = io.BytesIO()
-    PILImage.new("RGB", size, color).save(buf, "PNG")
-    return buf.getvalue()
+    """生成最小合法 PNG 字节流（原生构造，见 tests/_image_bytes）。"""
+    return png_bytes(size[0], size[1], color)
 
 
 def test_paste_returns_false_when_clipboard_none():
@@ -328,7 +326,7 @@ def test_paste_multiple_image_files_all_inserted(tmp_path):
 
 
 def test_paste_bitmap_saves_as_png_and_inserts(tmp_path):
-    """剪贴板含位图字节流 → PIL 标准化为 PNG 落盘，插入 ![](assets/image-N.png)。"""
+    """剪贴板含位图字节流 → 原样落盘为 PNG，插入 ![](assets/image-N.png)。"""
     png_data = _make_png_bytes(size=(10, 8), color=(0, 128, 255))
     doc_path = tmp_path / "note.md"
     doc_path.write_text("x")
@@ -343,13 +341,47 @@ def test_paste_bitmap_saves_as_png_and_inserts(tmp_path):
     assert handled is True
     saved = tmp_path / "assets" / "image-1.png"
     assert saved.exists()
-    # 验证保存的 PNG 可被 PIL 重新打开且尺寸正确
-    reloaded = PILImage.open(saved)
-    assert reloaded.size == (10, 8)
+    # 字节原样落盘（不解码不重编码），尺寸读得回来
+    assert saved.read_bytes() == png_data
+    assert image_size(saved.read_bytes()) == (10, 8)
     # 文档已插入图片语法
     assert "![](assets/image-1.png)" in doc.lines[0].raw
     assert state["pushed"] == 1
     assert state["cursor"] == (0, 2)
+
+
+def test_paste_bitmap_jpeg_keeps_format(tmp_path):
+    """剪贴板是 JPEG 截图 → 按 .jpg 原样落盘（不再统一转 PNG）。"""
+    jpeg_data = jpeg_bytes(20, 12)
+    doc_path = tmp_path / "note.md"
+    doc_path.write_text("x")
+    doc = parse_markdown("x")
+    fake_clip = MagicMock()
+    fake_clip.get_files = AsyncMock(return_value=None)
+    fake_clip.get_image = AsyncMock(return_value=jpeg_data)
+    ctx, _ = _make_ctx(doc.lines, file_path=str(doc_path), clipboard=fake_clip, cursor_li=0)
+    cbs = build_image(ctx)
+    assert asyncio.run(cbs["paste_image_from_clipboard"]()) is True
+    saved = tmp_path / "assets" / "image-1.jpg"
+    assert saved.read_bytes() == jpeg_data
+    assert "![](assets/image-1.jpg)" in doc.lines[0].raw
+
+
+def test_paste_bitmap_dib_gets_bmp_file_header(tmp_path):
+    """剪贴板是无文件头的 DIB（Windows CF_DIB）→ 补文件头存成 .bmp。"""
+    doc_path = tmp_path / "note.md"
+    doc_path.write_text("x")
+    doc = parse_markdown("x")
+    fake_clip = MagicMock()
+    fake_clip.get_files = AsyncMock(return_value=None)
+    fake_clip.get_image = AsyncMock(return_value=dib_bytes(16, 9))
+    ctx, _ = _make_ctx(doc.lines, file_path=str(doc_path), clipboard=fake_clip, cursor_li=0)
+    cbs = build_image(ctx)
+    assert asyncio.run(cbs["paste_image_from_clipboard"]()) is True
+    saved = tmp_path / "assets" / "image-1.bmp"
+    assert saved.read_bytes().startswith(b"BM")
+    assert image_size(saved.read_bytes()) == (16, 9)
+    assert "![](assets/image-1.bmp)" in doc.lines[0].raw
 
 
 def test_paste_bitmap_invalid_data_returns_true_no_insert(tmp_path):

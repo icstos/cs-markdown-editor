@@ -26,7 +26,7 @@ import logging
 import os
 import sys
 
-from cs_markdown_editor.utils import diagnostics
+from cs_markdown_editor.utils import diagnostics, event_guard
 from cs_markdown_editor.utils.log import (
     attach_asyncio,
     attach_flet,
@@ -104,6 +104,10 @@ async def main(page: ui.Page):
         log.warning("拿不到事件循环，asyncio 异常钩子未挂载", exc_info=True)
     diagnostics.install()
     diagnostics.start_watchdog()
+    # 事件护栏必须早于首次渲染：客户端从第一帧起就可能上报已卸载控件的事件，
+    # 而每个失效事件都要 O(整棵控件树) 扫一遍（实测单次 15.7ms、每事件两次）。
+    if event_guard.install(page):
+        diagnostics.mark("事件护栏已就绪")
     page.run_task(_heartbeat)
     diagnostics.mark("启动 · 主入口")
 

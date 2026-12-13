@@ -941,48 +941,54 @@ def MarkdownEditor(
                     body_font_size=body_font_size,
                 )
                 if effective_raw_mode
-                else ui.SelectionArea(
-                    expand=True,
-                    on_change=clipboard_cbs["on_selection_area_change"],
-                    content=ui.Container(
-                        content=ui.ListView(
-                            ref=list_view_ref,
-                            controls=line_controls,
-                            expand=True,
-                            spacing=0,
-                            # 水平内边距移入 ListView 自身：滚动条贴紧列最右缘，
-                            # 不再浮在内容区内（VSCode/Typora 直觉）；
-                            # 垂直留白仍由外层 Container 提供（顶部不随内容滚动）。
-                            #
-                            # _pad_top/_pad_bottom：窗口化时未构建区的高度留白
-                            # （窗口 + 留白 == 文档总高，见 _render.line_padding）。
-                            # 必须走 padding 而不是等高的占位控件：占位是列表项，
-                            # 落在 Flutter 布局窗口之外就不计入 maxScrollExtent，
-                            # 实测会让 1555 行文档的滚动范围只剩 4793px（真值 ≈5 万），
-                            # 文档后段滚不到；padding 是常量，直接计入总高。
-                            padding=ui.Padding.only(
-                                left=content_padding,
-                                right=content_padding,
-                                top=_pad_top,
-                                bottom=_pad_bottom,
-                            ),
-                            # ListView 虚拟化(build_controls_on_demand=True 默认):
-                            # 仅构建视口内可见行,数千行文档不卡顿。maxScrollExtent
-                            # 由首项高度估算,_scroll.py 的两步滚动逻辑已为此设计
-                            # (视口外行无实测高度 → 先估算滚动触发构建再精确贴顶)。
-                            on_scroll=scroll_cbs["on_scroll"], clip_behavior=ui.ClipBehavior.HARD_EDGE,
-                        ),
+                # 正文外层**不能**再包 ui.SelectionArea：Flutter 框架 bug
+                # （flutter/flutter#192844）——多行 TextField 落在 SelectionArea 里时，
+                # ↑/↓ 触发的 ExtendSelectionVerticallyToAdjacentLineIntent 会被
+                # SelectionArea 的 _OverridableContextAction 接管，它的 callingAction
+                # 把调用方强转成具体 intent 的 Action → TypeError（光标不动 + 客户端
+                # 报错）。代码块 / 公式块的编辑框都是多行 TextField，必须留在
+                # SelectionArea 之外。浏览态选区由项目自研的 outward 选区
+                # （GestureDetector → hit_test_xy，raw 级精确偏移）承担，精度更高，
+                # 本来就不依赖原生 SelectionArea。
+                else ui.Container(
+                    content=ui.ListView(
+                        ref=list_view_ref,
+                        controls=line_controls,
                         expand=True,
-                        alignment=ui.Alignment.TOP_LEFT,
-                        # 源码视图的编辑区底色 = 代码块底色：代码只写到文件末尾，
-                        # 下面那段"没有内容"的区域若还是页面白，视觉上就成了
-                        # "代码块被截断"（灰块 + 白块）。整片同色才像 VSCode 里
-                        # 一个铺满视口的编辑器（也顺带解释了"这里可以继续写"）。
-                        bgcolor=c.code_block_bg if _is_plain_doc else c.bg,
-                        # 垂直留白固定不随内容滚动（顶部呼吸空间 + 底部结束留白）
-                        padding=ui.Padding.symmetric(vertical=content_padding_top),
-                        on_size_change=scroll_cbs["on_content_resize"],
+                        spacing=0,
+                        # 水平内边距移入 ListView 自身：滚动条贴紧列最右缘，
+                        # 不再浮在内容区内（VSCode/Typora 直觉）；
+                        # 垂直留白仍由外层 Container 提供（顶部不随内容滚动）。
+                        #
+                        # _pad_top/_pad_bottom：窗口化时未构建区的高度留白
+                        # （窗口 + 留白 == 文档总高，见 _render.line_padding）。
+                        # 必须走 padding 而不是等高的占位控件：占位是列表项，
+                        # 落在 Flutter 布局窗口之外就不计入 maxScrollExtent，
+                        # 实测会让 1555 行文档的滚动范围只剩 4793px（真值 ≈5 万），
+                        # 文档后段滚不到；padding 是常量，直接计入总高。
+                        padding=ui.Padding.only(
+                            left=content_padding,
+                            right=content_padding,
+                            top=_pad_top,
+                            bottom=_pad_bottom,
+                        ),
+                        # ListView 虚拟化(build_controls_on_demand=True 默认):
+                        # 仅构建视口内可见行,数千行文档不卡顿。maxScrollExtent
+                        # 由首项高度估算,_scroll.py 的两步滚动逻辑已为此设计
+                        # (视口外行无实测高度 → 先估算滚动触发构建再精确贴顶)。
+                        on_scroll=scroll_cbs["on_scroll"],
+                        clip_behavior=ui.ClipBehavior.HARD_EDGE,
                     ),
+                    expand=True,
+                    alignment=ui.Alignment.TOP_LEFT,
+                    # 源码视图的编辑区底色 = 代码块底色：代码只写到文件末尾，
+                    # 下面那段"没有内容"的区域若还是页面白，视觉上就成了
+                    # "代码块被截断"（灰块 + 白块）。整片同色才像 VSCode 里
+                    # 一个铺满视口的编辑器（也顺带解释了"这里可以继续写"）。
+                    bgcolor=c.code_block_bg if _is_plain_doc else c.bg,
+                    # 垂直留白固定不随内容滚动（顶部呼吸空间 + 底部结束留白）
+                    padding=ui.Padding.symmetric(vertical=content_padding_top),
+                    on_size_change=scroll_cbs["on_content_resize"],
                 ),
             ],
             # 工具栏与正文之间的间距：**只在工具栏真的存在时**才给（见 root_spacing）

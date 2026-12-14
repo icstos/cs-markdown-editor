@@ -132,6 +132,10 @@ class AppContext:
     # 由各输入框 on_focus/on_blur 经 views.native_scope.native_focus_hooks 写入。
     native_input_ref: ui.Ref = field(default=None)
     status_ref: ui.Ref  # 状态栏命令式更新器（update_cursor / update_counts）
+    # 最新 AppContext 访问器：App 每次渲染同步写入（含本次渲染的 state 快照与
+    # 装配后的全部回调）。给「props 只放数据、回调点击时再取」的 memo 组件用
+    # （views/global_menu.py），使这些组件的控件树能跨 App 重渲染复用。
+    host_ref: ui.Ref = field(default=None)
 
     # ============ 装配槽（跨控制器调用，控制器装配后写入）============
     # tab_management 组

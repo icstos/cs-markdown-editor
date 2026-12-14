@@ -1,4 +1,4 @@
-"""外部文件系统变化轮询监测测试（零依赖 watcher）。
+"""外部文件系统变化监测测试（事件驱动 + 轮询回退）。
 
 覆盖 views.sidebar：
 - tree_signature：树内容 → 签名（文件增删/嵌套目录可区分、无变化签名稳定）
@@ -18,7 +18,12 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.services.file_tree import poll_fs_changes, scan_files, tree_signature
+from cs_markdown_editor.services.file_tree import (
+    poll_fs_changes,
+    scan_files,
+    tree_signature,
+    watch_fs_changes,
+)
 
 # ---- tree_signature：签名与树内容一一对应 ----
 
@@ -177,3 +182,119 @@ def test_poll_reports_after_preset_base_changes(tmp_path):
         await _drive_poll(str(tmp_path), base, changes, stop, [external_change_reported])
 
     asyncio.run(run())
+
+
+# ---- watch_fs_changes：事件驱动监测（watchdog 优先，不可用时回退轮询）----
+
+
+def _drive_watch(root, base, changes, stop, checks, **kwargs):
+    """公共驱动：启动事件监测任务 → 依次执行 checks → 收尾退出。"""
+    async def run():
+        task = asyncio.create_task(
+            watch_fs_changes(
+                root,
+                base,
+                lambda: changes.append(1),
+                should_stop=lambda: stop["flag"],
+                **kwargs,
+            )
+        )
+        try:
+            for check in checks:
+                assert await check(), "条件等待超时"
+        finally:
+            stop["flag"] = True
+            try:
+                await asyncio.wait_for(task, timeout=6.0)
+            except TimeoutError:
+                task.cancel()
+    asyncio.run(run())
+
+
+def test_watch_detects_create_and_delete(tmp_path):
+    """事件驱动：外部新建 / 删除 → 各上报一次；稳定后静默。"""
+    (tmp_path / "a.md").write_text("x", encoding="utf-8")
+    base = types.SimpleNamespace(current=None)
+    changes: list[int] = []
+    stop = {"flag": False}
+
+    async def stable():
+        # 基准初始化（事件监测在观察开始前建基准）后短暂观察，不应上报
+        await asyncio.sleep(0.35)
+        return base.current is not None and changes == []
+
+    async def create_reported():
+        (tmp_path / "new.md").write_text("n", encoding="utf-8")
+        return await _wait_for(lambda: len(changes) == 1)
+
+    async def delete_reported():
+        (tmp_path / "new.md").unlink()
+        return await _wait_for(lambda: len(changes) == 2)
+
+    async def silent_after():
+        await asyncio.sleep(0.4)
+        return changes == [1, 1]
+
+    _drive_watch(
+        str(tmp_path), base, changes, stop,
+        [stable, create_reported, delete_reported, silent_after],
+    )
+
+
+def test_watch_ignores_content_modification(tmp_path):
+    """只改文件内容（树结构不变）→ 不触发重扫（保存自己的文件不该抖树）。"""
+    target = tmp_path / "a.md"
+    target.write_text("x", encoding="utf-8")
+    base = types.SimpleNamespace(current=None)
+    changes: list[int] = []
+    stop = {"flag": False}
+
+    async def modify_unreported():
+        await asyncio.sleep(0.3)
+        target.write_text("new content", encoding="utf-8")
+        await asyncio.sleep(0.5)
+        return changes == []
+
+    _drive_watch(str(tmp_path), base, changes, stop, [modify_unreported])
+
+
+def test_watch_ignores_hidden_and_vendor_dirs(tmp_path):
+    """隐藏目录 / node_modules 内的变化不触发（与 scan_files 同一份忽略规则）。"""
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / ".hidden").mkdir()
+    base = types.SimpleNamespace(current=None)
+    changes: list[int] = []
+    stop = {"flag": False}
+
+    async def noise_unreported():
+        await asyncio.sleep(0.3)
+        (tmp_path / "node_modules" / "x.js").write_text("1", encoding="utf-8")
+        (tmp_path / ".hidden" / "y.md").write_text("1", encoding="utf-8")
+        await asyncio.sleep(0.5)
+        return changes == []
+
+    _drive_watch(str(tmp_path), base, changes, stop, [noise_unreported])
+
+
+def test_watch_falls_back_to_poll_without_watchdog(tmp_path, monkeypatch):
+    """watchdog 不可用 → 自动回退到轮询（行为与旧实现一致）。"""
+    import cs_markdown_editor.services.file_tree as ft
+
+    monkeypatch.setattr(ft, "_watchdog_modules", lambda: None)
+    (tmp_path / "a.md").write_text("x", encoding="utf-8")
+    base = types.SimpleNamespace(current=None)
+    changes: list[int] = []
+    stop = {"flag": False}
+
+    async def baseline_ready():
+        # 轮询回退路径同样先建基准；基准未就绪就创建会被算进基准、看不到变化
+        return await _wait_for(lambda: base.current is not None)
+
+    async def create_reported():
+        (tmp_path / "new.md").write_text("n", encoding="utf-8")
+        return await _wait_for(lambda: len(changes) == 1)
+
+    _drive_watch(
+        str(tmp_path), base, changes, stop,
+        [baseline_ready, create_reported], fallback_interval=0.05,
+    )

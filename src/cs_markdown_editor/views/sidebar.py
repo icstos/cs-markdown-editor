@@ -27,15 +27,14 @@ from cs_markdown_editor.models.document import Document
 from cs_markdown_editor.services import shortcut
 from cs_markdown_editor.services.file_io import read_text_auto, read_text_detailed
 from cs_markdown_editor.services.file_tree import (
-    WATCH_INTERVAL,
     collect_text_paths,
     file_icon,
     file_row_icon_data,
     filter_tree,
     flatten_tree,
-    poll_fs_changes,
     scan_files,
     tree_signature,
+    watch_fs_changes,
 )
 from cs_markdown_editor.services.search import (
     MAX_CROSS_FILES,
@@ -1525,11 +1524,12 @@ def Sidebar(
 
     ui.use_effect(_scan_fs, [root_dir, fs_version])
 
-    # ---- 外部文件系统变化监测（轮询 watcher，零依赖）----
-    # 后台每 WATCH_INTERVAL 秒重扫 root_dir，外部程序创建/删除/重命名文件 →
-    # 树签名变化 → on_bump_fs_version 走既有 fs_version 重扫链路（文件树/
-    # 跨文件搜索同步刷新）。root_dir 变化时 cleanup 取消旧任务并重置基准，
-    # effect 重启监测新目录；组件卸载时同样取消，无任务残留。
+    # ---- 外部文件系统变化监测（事件驱动，watchdog 不可用时回退轮询）----
+    # 外部程序创建/删除/重命名文件 → 树签名变化 → on_bump_fs_version 走既有
+    # fs_version 重扫链路（文件树/跨文件搜索同步刷新）。事件驱动意味着空闲时
+    # 不占 CPU/IO，变化毫秒级上报（原轮询 2s 一次全树扫描 + 最坏 2s 延迟）。
+    # root_dir 变化时 cleanup 取消旧任务并重置基准，effect 重启监测新目录；
+    # 组件卸载时同样取消，无任务（含 watchdog 监听线程）残留。
     def _watch_fs():
         if on_bump_fs_version is None:
             return  # 无变更上报通道（如独立预览场景），不启动监测
@@ -1542,7 +1542,7 @@ def Sidebar(
         bump = on_bump_fs_version
 
         async def _run():
-            await poll_fs_changes(my_root, WATCH_INTERVAL, watch_base, bump)
+            await watch_fs_changes(my_root, watch_base, bump)
 
         watch_task_ref.current = page.run_task(_run)
 

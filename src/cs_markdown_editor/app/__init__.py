@@ -234,6 +234,10 @@ def App():
     # settings_ref：供 use_memo([]) 稳定闭包读取最新设置（避免闭包捕获渲染期快照）
     settings_ref = ui.use_ref(settings)
     settings_ref.current = settings
+    # host_ref：最新 AppContext 访问器。给「跨 App 重渲染存活」的 memo 组件
+    # （全局菜单等）在点击瞬间取最新装配槽用——组件体只拿数据 props，回调不入
+    # props，于是 props 稳定、整棵控件树可复用（见 views/global_menu.py）。
+    host_ref = ui.use_ref(None)
 
     # ============ 自动备份 / 崩溃恢复 / 状态栏消息 状态 ============
     # status_message: (msg, kind) | None —— 状态栏轻量消息（"已自动保存" 等），
@@ -483,6 +487,7 @@ def App():
         active_index_ref=active_index_ref,
         closed_tabs_ref=closed_tabs_ref,
         settings_ref=settings_ref,
+        host_ref=host_ref,
         dispatcher_ref=dispatcher_ref,
         native_input_ref=native_input_ref,
         paste_old_draft=paste_old_draft,
@@ -548,6 +553,9 @@ def App():
         git_dialog_seq_ref=git_dialog_seq_ref,
         git_commit_message_ref=git_commit_message_ref,
     )
+    # 渲染期同步最新 AppContext：memo 组件（全局菜单等）在点击瞬间经此 ref
+    # 取装配槽，不把回调放进 props（props 稳定才能复用控件树）。
+    host_ref.current = ctx
 
     # ============ 文档内搜索（浮层）控制器与装配槽 ============
     # 在控制器装配前把状态/回调挂到 ctx（build_keyboard 的 app_callbacks 与
@@ -892,7 +900,25 @@ def App():
                                  else tab2.get("document")))
                 if doc is not cur_doc:
                     return
-                word, char, para, reading = _compute_counts(doc)
+                # 计数是 O(全文)（serialize + 正则），必须在**后台线程**算：
+                # 20k 行文档实测 52ms、60k 行 158ms，留在事件循环里会直接让
+                # 心跳停摆（看门狗报「界面未响应」）。
+                with diagnostics.timed("字数统计", inflight=False):
+                    word, char, para, reading = await asyncio.to_thread(
+                        _compute_counts, doc
+                    )
+                # 算完再校一次：后台计算的这段时间里用户可能已切标签 / 关标签
+                ts3 = tabs_ref.current
+                ai3 = active_index_ref.current
+                if not (0 <= ai3 < len(ts3)):
+                    return
+                tab3 = ts3[ai3]
+                now_doc = (tab3.get("right_doc") if (tab3.get("type") == "diff"
+                           and diff_active_pane_ref.current == 1)
+                           else (tab3.get("left_doc") if tab3.get("type") == "diff"
+                                 else tab3.get("document")))
+                if doc is not now_doc:
+                    return
                 s = status_ref.current
                 if s is not None:
                     await s.update_counts(word, char, para, reading)

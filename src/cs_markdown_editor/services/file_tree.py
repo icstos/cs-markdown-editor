@@ -4,11 +4,16 @@
 使搜索浮层与测试需要反向依赖视图模块的私有函数。图标映射与文件类型判断
 属于「文件树如何被描述」，一并置于此。
 
-对外接口：scan_files / tree_signature / poll_fs_changes / filter_tree /
-flatten_tree / collect_text_paths / file_icon / file_row_icon_data / FILE_ICON_MAP。
+对外接口：scan_files / tree_signature / watch_fs_changes / poll_fs_changes /
+filter_tree / flatten_tree / collect_text_paths / file_icon / file_row_icon_data /
+FILE_ICON_MAP。
+
+外部变化监测两条路径：`watch_fs_changes`（事件驱动，watchdog 原生通知，
+空闲零开销）优先；watchdog 不可用时自动回退 `poll_fs_changes`（低频轮询）。
 """
 
 import asyncio
+import contextlib
 import os
 from collections.abc import Callable
 
@@ -19,7 +24,16 @@ from cs_markdown_editor.utils import text_formats
 
 MAX_DEPTH = 8  # 扫描最大深度（VSCode 风格全类型扫描，8 层覆盖典型项目结构）
 MAX_FILES = 5000  # 单次扫描文件数上限保护（防止 node_modules 拖慢 UI）
-WATCH_INTERVAL = 2.0  # 外部文件系统变化轮询间隔（秒）
+WATCH_INTERVAL = 2.0  # 回退轮询间隔（秒）：事件监测不可用时的兜底
+FS_EVENT_DEBOUNCE = 0.3  # 文件事件合并窗口（秒）：编辑器自身保存/批处理会产生事件风暴
+
+# 忽略目录名（scan_files 与事件监测共用同一份来源，避免两处漂移）
+IGNORED_DIR_NAMES = frozenset({"__pycache__", "node_modules", ".git"})
+
+
+def is_ignored_name(name: str) -> bool:
+    """隐藏项 / 常见大目录：既不进文件树，也不触发事件驱动重扫。"""
+    return name.startswith(".") or name in IGNORED_DIR_NAMES
 
 
 FILE_ICON_MAP: dict[str, str] = {
@@ -145,11 +159,7 @@ def scan_files(
         for entry in entries:
             if counter[0] >= max_files:
                 break
-            if entry.name.startswith(".") or entry.name in (
-                "__pycache__",
-                "node_modules",
-                ".git",
-            ):
+            if is_ignored_name(entry.name):
                 continue
             if entry.is_dir():
                 children = _walk(entry.path, depth + 1)
@@ -215,6 +225,135 @@ async def poll_fs_changes(
         if sig != base_holder.current:
             base_holder.current = sig
             on_change()
+
+
+def _watchdog_modules():
+    """取 watchdog 的 (Observer, FileSystemEventHandler)；不可用时返回 None。
+
+    提成函数只为可测：测试可 monkeypatch 本函数模拟「未安装 watchdog」的
+    回退路径。现在是惰性导入——首次监视文件夹时才扛 watchdog。
+    """
+    try:
+        from watchdog.events import FileSystemEventHandler
+        from watchdog.observers import Observer
+    except Exception:  # ImportError / 平台不支持
+        return None
+    return Observer, FileSystemEventHandler
+
+
+def _event_touches_tree(event) -> bool:
+    """该事件是否能改变文件树结构（内容修改不算）。
+
+    - 目录事件：created / deleted / moved（moved = 删除+创建）
+    - 文件事件：created / deleted / moved
+    - 内容修改（modified / closed / opened）不改变树，丢弃，避免编辑器保存时
+      自身产生的写盘事件引起无意义重扫。
+    """
+    if getattr(event, "is_directory", False) and event.event_type == "modified":
+        return False
+    return event.event_type in ("created", "deleted", "moved")
+
+
+async def watch_fs_changes(
+    root_dir: str,
+    base_holder,
+    on_change: Callable[[], None],
+    *,
+    debounce: float = FS_EVENT_DEBOUNCE,
+    fallback_interval: float = WATCH_INTERVAL,
+    should_stop: Callable[[], bool] | None = None,
+) -> None:
+    """监测 root_dir 文件树变化：**事件驱动优先**，watchdog 不可用时回退轮询。
+
+    为什么不用轮询：``poll_fs_changes`` 每 2 秒把整棵树重扫一遍（只为算签名），
+    即使没任何变化也持续占 CPU/IO，大目录或网络盘上尤其明显。watchdog 走
+    OS 原生通知（ReadDirectoryChangesW / inotify / FSEvents），空闲时**零开销**，
+    外部新建/删除/重命名**毫秒级**就能响应（原轮询最坏延迟 2s）。
+
+    语义与 ``poll_fs_changes`` 保持一致（多个回归测试共用同一套断言）：
+    - 只在**树结构**变化时上报（内容修改不触发）；
+    - ``base_holder.current`` 为基准签名，应用内自行重扫后写回，不重复上报；
+    - ``should_stop()`` 为 True 时退出（目录切换 / 卸载时旧任务自行收尾）。
+
+    事件风暴合并：编辑器自身保存、批量重命名会产生连续事件，先按 ``debounce``
+    静默窗口合并，再重算一次签名决定是否真的上报（不做「事件越多重扫越多」）。
+
+    额外保底：即使事件丢失，每 ``fallback_interval`` 秒也重算一次签名——
+    行为退化为「低频轮询」，而不是永远不知道变化。
+    """
+    mods = _watchdog_modules()
+    if mods is None:
+        # 未安装 watchdog / 平台不支持 → 回退到既有轮询实现（行为不变）
+        await poll_fs_changes(root_dir, fallback_interval, base_holder, on_change, should_stop)
+        return
+    Observer, FileSystemEventHandler = mods
+    loop = asyncio.get_running_loop()
+    events: asyncio.Queue = asyncio.Queue()
+
+    class _Handler(FileSystemEventHandler):
+        """把原生事件桥接回事件循环（handler 运行在 watchdog 工作线程）。"""
+
+        def on_any_event(self, event):
+            if not _event_touches_tree(event):
+                return
+            src = getattr(event, "src_path", "") or ""
+            # 忽略隐藏项 / 常见大目录（与 scan_files 同一份规则）
+            try:
+                rel = os.path.relpath(src, root_dir)
+            except ValueError:
+                return
+            if rel.startswith(".."):
+                return
+            if any(is_ignored_name(part) for part in rel.replace("\\", "/").split("/") if part):
+                return
+            loop.call_soon_threadsafe(events.put_nowait, event)
+
+    def _baseline() -> None:
+        if base_holder.current is None:
+            base_holder.current = tree_signature(scan_files(root_dir))
+
+    async def _rescan_if_changed() -> None:
+        sig = tree_signature(await asyncio.to_thread(scan_files, root_dir))
+        if sig != base_holder.current:
+            base_holder.current = sig
+            on_change()
+
+    # 基准就绪后才开始观察：否则首次挂载会把「当前已有内容」误判为新增
+    await asyncio.to_thread(_baseline)
+    observer = Observer()
+    try:
+        observer.schedule(_Handler(), root_dir, recursive=True)
+        observer.start()
+    except Exception:
+        # 监视失败（权限 / 路径被删 / 平台限制）→ 优雅退化为轮询
+        with contextlib.suppress(Exception):
+            observer.stop()
+        await poll_fs_changes(root_dir, fallback_interval, base_holder, on_change, should_stop)
+        return
+
+    try:
+        while True:
+            if should_stop is not None and should_stop():
+                return
+            try:
+                await asyncio.wait_for(events.get(), timeout=fallback_interval)
+            except TimeoutError:
+                # 保底重算：漏事件 / 平台事件丢失时不至于永久失同步
+                await _rescan_if_changed()
+                continue
+            # 事件风暴合并：静默 debounce 秒内的后续事件一并吃掉
+            while True:
+                try:
+                    await asyncio.wait_for(events.get(), timeout=debounce)
+                except TimeoutError:
+                    break
+            await _rescan_if_changed()
+    finally:
+        # observer 是独立线程：不 stop 会在目录切换后留下监听线程（句柄泄漏）
+        with contextlib.suppress(Exception):
+            observer.stop()
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(observer.join, 2.0)
 
 
 def filter_tree(tree: list, query: str) -> list:

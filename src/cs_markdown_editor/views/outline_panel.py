@@ -40,6 +40,33 @@ def OutlinePanel(
     )
     toc_entries = ui.use_memo(lambda: compute_toc(document), [_toc_sig])
 
+    # 行控件整批缓存：App 的任何重渲染（开合侧边栏 / 状态消息 / 弹对话框）都会
+    # 以**新的** on_jump_to_line 闭包重新调用本组件，若按旧写法重建全部行，
+    # 334 个标题实测 74ms（纯 Expander+Row+Text 的构造开销）。行本身只依赖
+    # 标题数据和配色，故按 [_toc_sig, theme_mode] 缓存整批控件。
+    #
+    # 跳转回调不能跟着控件一起冻结：缓存行点击时经 ref 取**最新**回调
+    # （同 App 层「稳定包装器 + ref」惯例），否则缓存的闭包会永久指向旧的
+    # AppContext 快照。
+    # 注意：use_ref(x) 把可调用对象当惰性初始化器（会立刻无参调用），
+    # 所以回调必须"先建空 ref 再赋值"，不能写成 use_ref(on_jump_to_line)。
+    jump_ref = ui.use_ref(None)
+    jump_ref.current = on_jump_to_line
+
+    def _make_jump():
+        def _jump(li: int) -> None:
+            fn = jump_ref.current
+            if fn is not None:
+                fn(li)
+
+        return _jump
+
+    _jump = ui.use_memo(_make_jump, [])
+    panel_body_content = ui.use_memo(
+        lambda: render_outline_panel(toc_entries, _jump, c),
+        [_toc_sig, theme_mode],
+    )
+
     panel_body = ui.Column(
         controls=[
             # 头部：大纲标题（开合入口在状态栏最右侧，不再内嵌按钮）
@@ -81,7 +108,7 @@ def OutlinePanel(
             ),
             ui.Container(
                 expand=True,
-                content=render_outline_panel(toc_entries, on_jump_to_line, c),
+                content=panel_body_content,
             ),
         ],
         spacing=0,

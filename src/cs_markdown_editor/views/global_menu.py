@@ -102,26 +102,55 @@ def _submenu(label: str, controls: list, c) -> ui.SubmenuButton:
     )
 
 
-def build_global_menu(ctx, theme_mode: ui.ThemeMode) -> ui.ft.MenuBar:
-    """构造 MarkText 风格全局菜单栏。
+def build_global_menu(ctx, theme_mode: ui.ThemeMode) -> ui.Control:
+    """全局菜单（≡）适配器：把 AppContext 投影成 ``GlobalMenu`` 的 props。
 
-    从 ctx 装配槽读取所有业务回调，EditorActions 通过 ctx.get_active_nav() 路由
-    到当前焦点视口。所有原有功能 100% 复用，无核心逻辑重写。
+    进 prop 的只有**会改变菜单内容**的数据：主题（配色）、最近文件（文件菜单
+    条目）、Git 就绪与当前文件（禁用态）。全部业务回调改由 ``host`` 访问器在
+    **点击瞬间**读取——菜单因此可以跨 App 重渲染复用整棵控件树（``@ui.memo``
+    props 不变即跳过），又不会踩「memo 把过期闭包一起缓存」的失效路径。
 
-    Args:
-        ctx: AppContext 实例（持有所有跨控制器回调）
-        theme_mode: 当前主题模式
-    Returns:
-        ft.MenuBar 控件，嵌入标签栏最左侧
+    性能动因：菜单是一棵约 150 个控件的固定树。原先挂在 App 渲染体里直接构造，
+    App 每次重渲染（切主题 / 开合侧边栏 / 切标签 / 弹对话框 / 状态消息）都要整棵
+    重建——实测 30+ms，占空文档首帧渲染的 15%。改为 memo 组件后该项成本只与
+    「菜单内容是否真的变化」有关。
+    """
+    settings = ctx.settings or {}
+    return GlobalMenu(
+        host=ctx.host_ref,
+        theme_mode=theme_mode,
+        recent_files=tuple(settings.get("recent_files") or ()),
+        git_ready=bool(getattr(ctx, "git_root", None)),
+        current_path=ctx.file_path,
+    )
+
+
+@ui.memo
+@ui.component
+def GlobalMenu(
+    host: ui.Ref,
+    theme_mode: ui.ThemeMode,
+    recent_files: tuple[str, ...] = (),
+    git_ready: bool = False,
+    current_path: str | None = None,
+) -> ui.Control:
+    """MarkText 风格全局菜单栏（≡ 收纳七组菜单）。
+
+    ``host``：App 每次渲染同步写入的最新 ``AppContext``。props 只含数据，
+    所有点击回调在触发瞬间经 ``host.current`` 取装配槽（理由见
+    ``build_global_menu``）。
     """
     c = get_colors(theme_mode)
-    settings = ctx.settings or {}
-    page_ref = ctx.page_ref
+
+    def _host():
+        """最新 AppContext（本组件跨 App 重渲染存活，不能捕获渲染期快照）。"""
+        return host.current
 
     # ---- 辅助：调用当前焦点视口的 EditorActions ----
     def _nav():
         """获取当前焦点视口的 EditorActions。"""
-        nav = ctx.get_active_nav()
+        ctx = _host()
+        nav = ctx.get_active_nav() if ctx is not None else None
         if nav is not None and nav.current is not None:
             return nav.current
         return None
@@ -136,8 +165,10 @@ def build_global_menu(ctx, theme_mode: ui.ThemeMode) -> ui.ft.MenuBar:
 
     def _run_async(coro_fn, *args):
         """异步执行协程（文件 IO 等）。"""
-        if page_ref.current is not None:
-            page_ref.current.run_task(coro_fn, *args)
+        ctx = _host()
+        page = ctx.page_ref.current if ctx is not None else None
+        if page is not None:
+            page.run_task(coro_fn, *args)
 
     def _do_clipboard(method_name: str):
         """通过 KeyDispatcher 执行剪贴板操作（cut/copy/paste/paste_plain）。
@@ -147,16 +178,37 @@ def build_global_menu(ctx, theme_mode: ui.ThemeMode) -> ui.ft.MenuBar:
         的 _do_cut / _do_copy / _do_paste_check / _do_paste_plain_check 封装了
         完整的剪贴板读取 + 选区判断 + 异步插入流程，100% 复用原有逻辑。
         """
+        ctx = _host()
+        if ctx is None:
+            return
         d = ctx.dispatcher_ref.current if ctx.dispatcher_ref is not None else None
-        if d is not None and page_ref.current is not None:
+        page = ctx.page_ref.current
+        if d is not None and page is not None:
             fn = getattr(d, method_name, None)
             if fn is not None:
-                page_ref.current.run_task(fn)
+                page.run_task(fn)
+
+    def _app_call(name: str, *args):
+        """生成「点击时调用 AppContext 装配槽 name(*args)」的处理器。
+
+        参数支持传函数：调用时求值（如 ``lambda: _host().active_index``），
+        避免捕获渲染期快照。
+        """
+        def _handler(_e):
+            ctx = _host()
+            if ctx is None:
+                return
+            fn = getattr(ctx, name, None)
+            if fn is None:
+                return
+            fn(*(a() if callable(a) else a for a in args))
+
+        return _handler
 
     # ============ 文件菜单 ============
-    recent_files = settings.get("recent_files", [])
-    # 过滤已删除文件
-    recent_existing = [p for p in recent_files if os.path.exists(p)] if recent_files else []
+    # 过滤已删除文件：只在菜单重渲染时（最近文件变化 / 切主题）各 stat 一次，
+    # 不再随 App 每次重渲染重复探测磁盘。
+    recent_existing = [p for p in recent_files if os.path.exists(p)]
 
     recent_controls = []
     if not recent_existing:
@@ -169,31 +221,38 @@ def build_global_menu(ctx, theme_mode: ui.ThemeMode) -> ui.ft.MenuBar:
             recent_controls.append(
                 _menu_item(
                     name,
-                    on_click=lambda e, path=p: ctx.open_file_by_path(path),
+                    on_click=lambda e, path=p: _host().open_file_by_path(path),
                     c=c,
                 )
             )
 
     export_controls = [
-        _menu_item("HTML", on_click=lambda e: _run_async(ctx.export_doc, "html"), c=c),
-        _menu_item("Word", on_click=lambda e: _run_async(ctx.export_doc, "docx"), c=c),
-        _menu_item("PDF", on_click=lambda e: _run_async(ctx.export_doc, "pdf"), c=c),
+        _menu_item("HTML", on_click=lambda e: _run_async(_host().export_doc, "html"), c=c),
+        _menu_item("Word", on_click=lambda e: _run_async(_host().export_doc, "docx"), c=c),
+        _menu_item("PDF", on_click=lambda e: _run_async(_host().export_doc, "pdf"), c=c),
     ]
 
     file_controls = [
-        _menu_item("新建标签页", "Ctrl+N", on_click=lambda e: ctx.new_doc(), c=c),
+        _menu_item("新建标签页", "Ctrl+N", on_click=_app_call("new_doc"), c=c),
         _separator(c),
-        _menu_item("打开文件", "Ctrl+O", on_click=lambda e: _run_async(ctx.open_doc), c=c),
-        _menu_item("打开文件夹", "Ctrl+Shift+O", on_click=lambda e: _run_async(ctx.open_folder), c=c),
+        _menu_item("打开文件", "Ctrl+O", on_click=lambda e: _run_async(_host().open_doc), c=c),
+        _menu_item("打开文件夹", "Ctrl+Shift+O",
+                   on_click=lambda e: _run_async(_host().open_folder), c=c),
         _submenu("打开最近", recent_controls, c),
         _separator(c),
-        _menu_item("保存", "Ctrl+S", on_click=lambda e: _run_async(ctx.save_doc), c=c),
-        _menu_item("另存为...", "Ctrl+Shift+S", on_click=lambda e: _run_async(ctx.save_as_doc), c=c),
+        _menu_item("保存", "Ctrl+S", on_click=lambda e: _run_async(_host().save_doc), c=c),
+        _menu_item("另存为...", "Ctrl+Shift+S",
+                   on_click=lambda e: _run_async(_host().save_as_doc), c=c),
         _submenu("导出", export_controls, c),
-        _menu_item("设置", "Ctrl+,", on_click=lambda e: ctx.open_settings(), c=c),
-        _menu_item("关闭", "Ctrl+W", on_click=lambda e: ctx.close_tab(ctx.active_index), c=c),
+        _menu_item("设置", "Ctrl+,", on_click=_app_call("open_settings"), c=c),
+        # 关闭当前标签：索引在点击时取（active_index 随标签切换变化）
+        _menu_item(
+            "关闭", "Ctrl+W",
+            on_click=_app_call("close_tab", lambda: _host().active_index),
+            c=c,
+        ),
         _menu_item("重新打开关闭的标签页", "Ctrl+Shift+T",
-                   on_click=lambda e: ctx.reopen_closed_tab(), c=c),
+                   on_click=_app_call("reopen_closed_tab"), c=c),
     ]
 
     # ============ 编辑菜单 ============
@@ -213,9 +272,9 @@ def build_global_menu(ctx, theme_mode: ui.ThemeMode) -> ui.ft.MenuBar:
         _separator(c),
         _menu_item("全选", "Ctrl+A", on_click=lambda e: _do_editor("select_all"), c=c),
         _menu_item("格式化文档", "Shift+Alt+F", on_click=lambda e: _do_editor("format_document"), c=c),
-        _menu_item("查找", "Ctrl+F", on_click=lambda e: ctx.focus_search(), c=c),
-        _menu_item("替换", "Ctrl+H", on_click=lambda e: ctx.toggle_replace_bar(), c=c),
-        _menu_item("全局查找", "Ctrl+Shift+F", on_click=lambda e: ctx.focus_search(), c=c),
+        _menu_item("查找", "Ctrl+F", on_click=_app_call("focus_search"), c=c),
+        _menu_item("替换", "Ctrl+H", on_click=_app_call("toggle_replace_bar"), c=c),
+        _menu_item("全局查找", "Ctrl+Shift+F", on_click=_app_call("focus_search"), c=c),
     ]
 
     # ============ 段落菜单 ============
@@ -261,83 +320,80 @@ def build_global_menu(ctx, theme_mode: ui.ThemeMode) -> ui.ft.MenuBar:
     # ============ 视图菜单 ============
     view_controls = [
         _menu_item("源码模式", "Ctrl+/", on_click=lambda e: _do_editor("toggle_raw"), c=c),
-        _menu_item("切换主题", "Alt+T", on_click=lambda e: ctx.toggle_theme(), c=c),
-        _menu_item("切换侧边栏", "Ctrl+Shift+B", on_click=lambda e: ctx.toggle_sidebar(), c=c),
-        _menu_item("切换大纲", "", on_click=lambda e: ctx.toggle_outline(), c=c),
-        _menu_item("切换自动换行", "Alt+Z", on_click=lambda e: ctx.toggle_word_wrap(), c=c),
+        _menu_item("切换主题", "Alt+T", on_click=_app_call("toggle_theme"), c=c),
+        _menu_item("切换侧边栏", "Ctrl+Shift+B", on_click=_app_call("toggle_sidebar"), c=c),
+        _menu_item("切换大纲", "", on_click=_app_call("toggle_outline"), c=c),
+        _menu_item("切换自动换行", "Alt+Z", on_click=_app_call("toggle_word_wrap"), c=c),
         _separator(c),
-        _menu_item("放大", "Ctrl+Shift+=", on_click=lambda e: ctx.zoom_in(), c=c),
-        _menu_item("缩小", "Ctrl+Shift+-", on_click=lambda e: ctx.zoom_out(), c=c),
-        _menu_item("实际大小", "Ctrl+Shift+0", on_click=lambda e: ctx.zoom_reset(), c=c),
+        _menu_item("放大", "Ctrl+Shift+=", on_click=_app_call("zoom_in"), c=c),
+        _menu_item("缩小", "Ctrl+Shift+-", on_click=_app_call("zoom_out"), c=c),
+        _menu_item("实际大小", "Ctrl+Shift+0", on_click=_app_call("zoom_reset"), c=c),
     ]
 
     # ============ Git（源代码管理）菜单 ============
     # 与 VS Code「源代码管理」菜单同构：入口/提交/同步/分支/历史/仓库六段。
     # 所有条目都走 ctx 上已装配的 git_* 槽位（控制器内部自行调度异步任务），
     # 因此这里保持同步调用即可，不需要 _run_async。
-    _git_ready = bool(getattr(ctx, "git_root", None))
-    _cur_file = getattr(ctx, "file_path", None)
+    _cur_file = current_path
 
     def _git_history() -> None:
         """切到 Git 面板的历史视图。"""
+        ctx = _host()
+        if ctx is None:
+            return
         ctx.git_open_panel()
         ctx.git_set_view("history")
 
     git_controls = [
         _menu_item("源代码管理", "Ctrl+Shift+G",
-                   on_click=lambda e: (ctx.git_open_panel(), ctx.git_set_view("changes")), c=c),
+                   on_click=_app_call("git_open_panel"), c=c),
         _separator(c),
         _menu_item("提交暂存区", "Ctrl+Enter",
-                   on_click=lambda e: ctx.git_commit(False), disabled=not _git_ready, c=c),
+                   on_click=_app_call("git_commit", False), disabled=not git_ready, c=c),
         _menu_item("提交所有更改", "Ctrl+Shift+Enter",
-                   on_click=lambda e: ctx.git_commit(True), disabled=not _git_ready, c=c),
+                   on_click=_app_call("git_commit", True), disabled=not git_ready, c=c),
         _menu_item("撤销上次提交", "",
-                   on_click=lambda e: ctx.git_undo_commit(), disabled=not _git_ready, c=c),
+                   on_click=_app_call("git_undo_commit"), disabled=not git_ready, c=c),
         _separator(c),
-        _menu_item("获取", "", on_click=lambda e: ctx.git_fetch(), disabled=not _git_ready, c=c),
-        _menu_item("拉取", "", on_click=lambda e: ctx.git_pull(), disabled=not _git_ready, c=c),
-        _menu_item("推送", "", on_click=lambda e: ctx.git_push(), disabled=not _git_ready, c=c),
+        _menu_item("获取", "", on_click=_app_call("git_fetch"), disabled=not git_ready, c=c),
+        _menu_item("拉取", "", on_click=_app_call("git_pull"), disabled=not git_ready, c=c),
+        _menu_item("推送", "", on_click=_app_call("git_push"), disabled=not git_ready, c=c),
         _separator(c),
-        _menu_item("分支管理...", "", on_click=lambda e: ctx.git_open_branch_dialog(), c=c),
+        _menu_item("分支管理...", "", on_click=_app_call("git_open_branch_dialog"), c=c),
         _separator(c),
-        _menu_item("查看历史", "", on_click=lambda e: _git_history(), disabled=not _git_ready, c=c),
+        _menu_item("查看历史", "", on_click=lambda e: _git_history(),
+                   disabled=not git_ready, c=c),
         _menu_item("查看当前文件历史", "",
-                   on_click=lambda e: ctx.git_open_file_history(_cur_file),
-                   disabled=not (_git_ready and _cur_file), c=c),
+                   on_click=_app_call("git_open_file_history", lambda: _host().file_path),
+                   disabled=not (git_ready and _cur_file), c=c),
         _separator(c),
-        _menu_item("初始化仓库", "", on_click=lambda e: ctx.git_init_repo(),
-                   disabled=_git_ready, c=c),
+        _menu_item("初始化仓库", "", on_click=_app_call("git_init_repo"),
+                   disabled=git_ready, c=c),
     ]
 
     # ============ 帮助菜单 ============
     def _open_url(e, url: str):
         """调用系统默认浏览器打开 URL。"""
-        if page_ref.current is not None:
-            page_ref.current.launch_url(url, web_popup_window_name=ui.UrlTarget.BLANK)
+        ctx = _host()
+        page = ctx.page_ref.current if ctx is not None else None
+        if page is not None:
+            page.launch_url(url, web_popup_window_name=ui.UrlTarget.BLANK)
 
-    # TODO: 替换为实际网址
     # 外链统一来自 config/app_meta（设置「关于」页与这里共用同一来源，
     # 避免两处各写一份 URL 后悄悄漂移成不一致）。
-    _URL_OFFICIAL = app_meta.URL_OFFICIAL
-    _URL_CHANGELOG = app_meta.URL_CHANGELOG
-    _URL_PRIVACY = app_meta.URL_PRIVACY
-    _URL_FEEDBACK = app_meta.URL_FEEDBACK
-    _URL_CREDITS = app_meta.URL_CREDITS
-    _URL_ABOUT = app_meta.URL_OFFICIAL
-
     help_controls = [
-        _menu_item("官方网站", on_click=lambda e: _open_url(e, _URL_OFFICIAL), c=c),
-        _menu_item("更新日志", on_click=lambda e: _open_url(e, _URL_CHANGELOG), c=c),
-        _menu_item("隐私条款", on_click=lambda e: _open_url(e, _URL_PRIVACY), c=c),
+        _menu_item("官方网站", on_click=lambda e: _open_url(e, app_meta.URL_OFFICIAL), c=c),
+        _menu_item("更新日志", on_click=lambda e: _open_url(e, app_meta.URL_CHANGELOG), c=c),
+        _menu_item("隐私条款", on_click=lambda e: _open_url(e, app_meta.URL_PRIVACY), c=c),
         _separator(c),
-        _menu_item("反馈", on_click=lambda e: _open_url(e, _URL_FEEDBACK), c=c),
-        _menu_item("鸣谢", on_click=lambda e: _open_url(e, _URL_CREDITS), c=c),
-        _menu_item("关于", on_click=lambda e: _open_url(e, _URL_ABOUT), c=c),
+        _menu_item("反馈", on_click=lambda e: _open_url(e, app_meta.URL_FEEDBACK), c=c),
+        _menu_item("鸣谢", on_click=lambda e: _open_url(e, app_meta.URL_CREDITS), c=c),
+        _menu_item("关于", on_click=lambda e: _open_url(e, app_meta.URL_OFFICIAL), c=c),
     ]
 
-    # ============ 组装 MenuBar：单个菜单图标按钮收纳六组 ============
-    # 标签栏最左侧仅显示一个 ≡ 菜单图标，点击弹出文件/编辑/段落/格式/视图/帮助
-    # 六组分级菜单（悬停展开二级）。视觉等效 PopupMenuButton，且支持完整嵌套。
+    # ============ 组装 MenuBar：单个菜单图标按钮收纳七组 ============
+    # 标签栏最左侧仅显示一个 ≡ 菜单图标，点击弹出文件/编辑/段落/格式/视图/Git/帮助
+    # 七组分级菜单（悬停展开二级）。视觉等效 PopupMenuButton，且支持完整嵌套。
     return ui.ft.MenuBar(
         controls=[
             ui.SubmenuButton(

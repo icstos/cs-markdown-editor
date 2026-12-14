@@ -98,6 +98,33 @@ def _save_dialog_exts(doc, path: str | None) -> list[str]:
     return [ext] if ext else ["txt"]
 
 
+def _persist_document(
+    path: str,
+    text: str,
+    encoding: str,
+    backup: tuple[dict, dict] | None = None,
+) -> None:
+    """同步落盘：覆盖前历史备份 → 原子写入目标文件。**只在后台线程调用**。
+
+    两次写盘都是 O(全文) 的磁盘 IO（大文档数十毫秒），留在事件循环里会让保存
+    期间界面停摆——这与 AGENT「async def 里禁止同步长调用」是同一条理由。
+    备份部分沿用原 ``_backup_before_overwrite`` 语义：仅原文件存在时做、
+    尽力而为、失败只留痕不阻断保存（读原文件同样是一次全文 IO）。
+
+    参数全为快照值（str / dict），不读 observable 对象，线程安全。
+    """
+    if backup is not None:
+        settings, tab_data = backup
+        try:
+            if os.path.isfile(path):
+                original, _eol = read_text_auto(path)
+                if original:
+                    write_backup(settings, tab_data, original)
+        except Exception:
+            log.warning("覆盖前备份失败 path=%s", path, exc_info=True)
+    write_text_atomic(path, text, encoding=encoding)
+
+
 def build_file_io_ops(ctx: FileIoEnv):
     """构造文件 IO 控制器闭包组。
 
@@ -516,14 +543,19 @@ def build_file_io_ops(ctx: FileIoEnv):
                 })
                 return False
         text = _text_for_write(doc)
-        # 覆盖前备份：原文件存在时生成历史副本
-        if not _is_new_file:
-            _backup_before_overwrite(path, text, tab)
+        # 写盘（覆盖前备份 + 原子写入）整个搬进后台线程：两次写都是 O(全文)
+        # 磁盘 IO，留在事件循环里会让「保存大文档」当场停摆。
         try:
-            write_text_atomic(path, text, encoding=_encoding_for_write(doc))
+            await asyncio.to_thread(
+                _persist_document,
+                path,
+                text,
+                _encoding_for_write(doc),
+                None if _is_new_file else (ctx.settings, tab),
+            )
         except Exception as e:
             # 写入失败兜底：将当前内容写入备份目录，确保数据不丢失
-            write_backup(ctx.settings, tab, text)
+            await asyncio.to_thread(write_backup, ctx.settings, tab, text)
             set_status_message(f"保存失败：{e}", "error")
             # 弹「强制保存」对话框：用户可选择跳过原子校验，直接以当前内容写入
             ctx.set_file_dialog({
@@ -665,15 +697,17 @@ def build_file_io_ops(ctx: FileIoEnv):
 
         side="left" / "right"，用于错误提示；tab_index 供失败弹窗定位标签。
         """
-        # 覆盖前备份
-        _backup_before_overwrite(path, _text_for_write(doc), tab_data)
+        text = _text_for_write(doc)
+        # 覆盖前备份 + 原子写入均放后台线程（同 save_doc：全文磁盘 IO 不阻塞 UI）
         try:
-            write_text_atomic(path, _text_for_write(doc), encoding=_encoding_for_write(doc))
+            await asyncio.to_thread(
+                _persist_document, path, text, _encoding_for_write(doc), (ctx.settings, tab_data)
+            )
             doc.dirty = False
             return True
         except Exception as e:
             # 写入失败兜底
-            write_backup(ctx.settings, tab_data, _text_for_write(doc))
+            await asyncio.to_thread(write_backup, ctx.settings, tab_data, text)
             side_label = "左侧" if side == "left" else "右侧"
             set_status_message(f"{side_label}保存失败：{e}", "error")
             # 弹「强制保存」对话框（对比标签：force_save_doc 会分别处理脏侧）
@@ -829,15 +863,19 @@ def build_file_io_ops(ctx: FileIoEnv):
         # 否则源码会被存成 Markdown 文件，下次打开就成了"一堆段落"
         if not _plain and not new_path.lower().endswith(".md"):
             new_path += ".md"
-        # 如果与原路径不同且新路径已存在，先做覆盖前备份
-        if new_path != cur_path and os.path.isfile(new_path):
-            _backup_before_overwrite(new_path, _text_for_write(doc), tab)
+        # 如果与原路径不同且新路径已存在，先做覆盖前备份（与写入一起放后台线程）
         text = _text_for_write(doc)
         try:
-            write_text_atomic(new_path, text, encoding=_encoding_for_write(doc))
+            await asyncio.to_thread(
+                _persist_document,
+                new_path,
+                text,
+                _encoding_for_write(doc),
+                (ctx.settings, tab) if (new_path != cur_path and os.path.isfile(new_path)) else None,
+            )
         except Exception as e:
             # 写入失败兜底备份
-            write_backup(ctx.settings, tab, text)
+            await asyncio.to_thread(write_backup, ctx.settings, tab, text)
             set_status_message(f"另存失败：{e}", "error")
             ctx.show_snack(f"另存失败：{e}")
             return False
@@ -901,13 +939,15 @@ def build_file_io_ops(ctx: FileIoEnv):
             path += f".{ext}"
 
         try:
+            # 导出走后台线程：docx/pdf 要 spawn pandoc（网络? 不，但启动子进程 +
+            # 全文渲染可达秒级），留在事件循环里会把界面锁死。HTML 同样 O(全文)。
             with diagnostics.timed("导出文档", inflight=False, 格式=fmt):
                 if fmt == "html":
-                    export_to_html(md_text, path, title=title)
+                    await asyncio.to_thread(export_to_html, md_text, path, title)
                 elif fmt == "docx":
-                    export_to_docx(md_text, path)
+                    await asyncio.to_thread(export_to_docx, md_text, path)
                 elif fmt == "pdf":
-                    export_to_pdf(md_text, path, title=title)
+                    await asyncio.to_thread(export_to_pdf, md_text, path, title)
         except RuntimeError as e:
             # pandoc 不可用 / 转换失败：错误消息含安装指引
             log.warning("导出失败（可预期的环境问题）fmt=%s path=%s: %s", fmt, path, e)

@@ -321,15 +321,19 @@ def _render_math_block(
             selectable=True,
             extension_set=ui.MarkdownExtensionSet.GITHUB_WEB,
         )
-        content = ui.Container(
-            content=md,
-            bgcolor=c.math_bg,
-            border_radius=Radius.MD,
-            width=float("inf"),
-            padding=ui.Padding.symmetric(horizontal=Spacing.XL, vertical=Spacing.LG),
-            alignment=ui.Alignment.CENTER,
-            ink=True,
-            on_click=lambda e: on_math_focus(line_idx) if on_math_focus else None,
+        content = ui.GestureDetector(
+            content=ui.Container(
+                content=md,
+                bgcolor=c.math_bg,
+                border_radius=Radius.MD,
+                width=float("inf"),
+                padding=ui.Padding.symmetric(horizontal=Spacing.XL, vertical=Spacing.LG),
+                alignment=ui.Alignment.CENTER,
+            ),
+            on_tap=lambda e: on_math_focus(line_idx) if on_math_focus else None,
+            # 点击入口必须钉文本光标：Container.on_click 在 flet 侧会强制
+            # click 光标（链接小手），编辑区内一律应为文本选择样式。
+            mouse_cursor=ui.MouseCursor.TEXT,
         )
 
     return _block_frame.wrap_block(
@@ -554,19 +558,21 @@ def LineView(
 
     # ============ 分隔线 HR（Typora 式 WYSIWYG：浏览态横线，激活态 fall through 显示源码）============
     if line.block_type == BlockType.HR and not is_active:
-        content = ui.Container(
+        content = ui.GestureDetector(
             content=ui.Container(
-                height=1,
-                bgcolor=ui.Colors.with_opacity(0.25, c.muted),
-                border_radius=0.5,
-                width=float("inf"),
+                content=ui.Container(
+                    height=1,
+                    bgcolor=ui.Colors.with_opacity(0.25, c.muted),
+                    border_radius=0.5,
+                    width=float("inf"),
+                ),
+                padding=ui.Padding.symmetric(vertical=Spacing.LG),
+                alignment=ui.Alignment.CENTER,
             ),
-            padding=ui.Padding.symmetric(vertical=Spacing.LG),
-            alignment=ui.Alignment.CENTER,
-            ink=True,
-            on_click=lambda e, raw=line.raw: (
+            on_tap=lambda e, raw=line.raw: (
                 on_tap(line_idx, len(raw) if raw else 0) if on_tap else None
             ),
+            mouse_cursor=ui.MouseCursor.TEXT,
         )
         return _block_frame.wrap_block(
             content,

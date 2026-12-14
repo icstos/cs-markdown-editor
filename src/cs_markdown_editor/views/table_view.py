@@ -792,7 +792,9 @@ def TableView(
                 content=ui.GestureDetector(
                     content=inner,
                     on_tap=lambda e, ci=ci: _start_edit(header_idx, ci),
-                    mouse_cursor=ui.MouseCursor.CLICK,
+                    # 编辑区内的点击入口一律文本选择光标（表头同样是"点进去改字"，
+                    # 不是跳链接）；DataColumn 默认的 clickable 光标在外层，最内层优先。
+                    mouse_cursor=ui.MouseCursor.TEXT,
                 ),
                 secondary_items=_cell_context_items(header_idx, ci, is_header=True),
             )
@@ -845,9 +847,22 @@ def TableView(
                 # 由 Flutter InkWell 拦截，命中区域覆盖整个单元格（不受 content
                 # 尺寸影响）；GestureDetector 只命中 inner Container（Text+padding），
                 # 空单元格 Text 为 " " 极窄，几乎无法点击进入编辑。
-                content = ui.ContextMenu(
-                    content=inner,
-                    secondary_items=_cell_context_items(source_li, ci, is_header=False),
+                #
+                # 光标则另起一层：DataCell 的 InkWell 在 flet/material 侧写死
+                # clickable（`_buildDataCell` 不给 InkWell 传 mouseCursor，主题
+                # `data_row_cursor` 只作用于 TableRowInkWell/复选框分支），整格
+                # 会变成"链接小手"。这里在内容层再包一个**只设光标、不绑任何事件**
+                # 的 GestureDetector —— flet 侧它只多包一层 MouseRegion，不注册
+                # 手势识别器，既不抢 DataCell.on_tap 的整格命中，又因"最内层优先"
+                # 把内容区光标钉成文本选择样式。
+                content = ui.GestureDetector(
+                    content=ui.ContextMenu(
+                        content=inner,
+                        secondary_items=_cell_context_items(
+                            source_li, ci, is_header=False
+                        ),
+                    ),
+                    mouse_cursor=ui.MouseCursor.TEXT,
                 )
             cells.append(
                 ui.DataCell(

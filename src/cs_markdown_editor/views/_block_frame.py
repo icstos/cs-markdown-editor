@@ -27,7 +27,12 @@ def wrap_block(
 ) -> ui.Control:
     """包一层块级容器：缩进、引用边框、当前行高亮、跳转脉冲高亮、diff 背景着色。
 
-    on_click：挂到最外层 Container 的点击回调（padding 死区兜底）。
+    on_click：挂到最外层的点击回调（padding 死区兜底）。
+        **不再直接挂到 Container 上**：flet 的 `Container` 只要绑了 `on_click` /
+        `on_tap_down`，`ink=False` 时就会包一层 `MouseRegion(cursor: click)`
+        （`ink=True` 走 `InkWell`，同样是 click），而 `Container` 没有
+        `mouse_cursor` 参数可覆盖 —— 编辑区会整片变成"链接小手"。故改由外层
+        `GestureDetector` 承载点击并显式钉成文本选择光标。
     on_size_change：行实际渲染高度上报回调，用于精确计算滚动偏移。
         回调签名为 (line_idx, height)；仅最外层 Container 绑定，避免
         内层引用/激活态包裹容器重复触发。
@@ -111,8 +116,16 @@ def wrap_block(
         "margin": ui.Margin.all(0),
         "ink": False,
     }
-    if on_click is not None:
-        kwargs["on_click"] = on_click
     if on_size_change is not None and line_idx is not None:
         kwargs["on_size_change"] = lambda e, li=line_idx: on_size_change(li, e.height)
-    return ui.Container(**kwargs)
+    block = ui.Container(**kwargs)
+    if on_click is None:
+        return block
+    # 点击入口走 GestureDetector 而非 Container.on_click：后者在 flet 侧会强制
+    # MouseRegion(cursor: click)（Container 无 mouse_cursor 可覆盖），编辑区整片
+    # 变"链接小手"。GestureDetector 支持 mouse_cursor，显式钉成文本选择光标。
+    return ui.GestureDetector(
+        content=block,
+        on_tap=on_click,
+        mouse_cursor=ui.MouseCursor.TEXT,
+    )

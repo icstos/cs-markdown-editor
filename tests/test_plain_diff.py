@@ -389,12 +389,14 @@ def test_plain_diff_drops_gap_rows_while_editing():
         )
         assert _bgcount(h.tree, c.diff_gap_add_bg) == 1
 
+        # 点击入口已从 Container.on_click 迁到外层 GestureDetector.on_tap
+        # （Container 绑 on_click 会被 flet 强制成链接小手光标），key 留在 Container 上。
         entry = h.find(
-            lambda n: getattr(n, "on_click", None) is not None
-            and getattr(n, "key", None) == "line-0"
+            lambda n: getattr(n, "on_tap", None) is not None
+            and getattr(getattr(n, "content", None), "key", None) == "line-0"
         )
         assert entry, "未找到块级容器的点击入口"
-        h.interact(entry[0].on_click, None)
+        h.interact(entry[0].on_tap, None)
         assert h.find(lambda n: isinstance(n, ft.TextField)), "未进入编辑态"
         assert _bgcount(h.tree, c.diff_gap_add_bg) == 0, "编辑态仍然插入了占位行"
 

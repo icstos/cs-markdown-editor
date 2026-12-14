@@ -162,7 +162,8 @@ def RenderedLine(
         return _vlayout_cache[0]
 
     # 闭包共享标志：GestureDetector.on_tap 处理 Shift+Click 后置 True，
-    # 供外层 Container.on_click 检测并跳过（避免覆盖选区）。每次渲染重建。
+    # 供外层块级点击入口（wrap_block 的 GestureDetector.on_tap）检测并跳过
+    # （避免覆盖选区）。每次渲染重建。
     _shift_tap_handled = [False]
 
     def _hit_raw_off(x: float) -> int:
@@ -346,6 +347,7 @@ def RenderedLine(
             content=content, on_tap=_on_tap,
             on_pan_start=_on_pan_start, on_pan_update=_on_pan_update,
             on_double_tap_down=_on_double_tap_down,
+            mouse_cursor=ui.MouseCursor.TEXT,
         )
 
     # ============ 任务列表项 ============
@@ -430,6 +432,7 @@ def RenderedLine(
                     on_pan_start=_on_pan_start, on_pan_update=_on_pan_update,
                     on_double_tap_down=_on_double_tap_down,
                     expand=True,
+                    mouse_cursor=ui.MouseCursor.TEXT,
                 ),
             ],
             wrap=False, spacing=Spacing.SM, run_spacing=0,
@@ -506,6 +509,7 @@ def RenderedLine(
                     content=ui.GestureDetector(
                         content=ui.Container(content=img, ink=True),
                         on_tap=_on_img_tap,
+                        mouse_cursor=ui.MouseCursor.TEXT,
                     ),
                     secondary_items=menu_items,
                 )
@@ -513,6 +517,7 @@ def RenderedLine(
                 wrapped = ui.GestureDetector(
                     content=ui.Container(content=img, ink=True),
                     on_tap=_on_img_tap,
+                    mouse_cursor=ui.MouseCursor.TEXT,
                 )
             img_controls.append(wrapped)
         return ui.Column(
@@ -632,6 +637,7 @@ def RenderedLine(
             content=content, on_tap=_on_tap,
             on_pan_start=_on_pan_start, on_pan_update=_on_pan_update,
             on_double_tap_down=_on_double_tap_down,
+            mouse_cursor=ui.MouseCursor.TEXT,
         )
 
     # ============ 普通块（段落 / 标题 / 列表 / 引用）============
@@ -649,6 +655,7 @@ def RenderedLine(
         content=content, on_tap=_on_tap,
         on_pan_start=_on_pan_start, on_pan_update=_on_pan_update,
         on_double_tap_down=_on_double_tap_down,
+        mouse_cursor=ui.MouseCursor.TEXT,
     )
 
 

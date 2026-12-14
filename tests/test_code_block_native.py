@@ -246,22 +246,32 @@ def _edit_fields(h: RenderHarness) -> list[ft.TextField]:
     return h.find(lambda n: isinstance(n, ft.TextField))
 
 
+def _block_click_entry(h: RenderHarness):
+    """块级点击入口：wrap_block 外层的 GestureDetector（on_tap）。
+
+    点击入口已从 `Container.on_click` 迁到 `GestureDetector.on_tap`（Container 绑
+    on_click 会被 flet 强制成链接小手光标，且没有 mouse_cursor 可覆盖）；`key` 仍
+    留在被包裹的 Container 上，故按 content.key 定位。
+    """
+    return list(
+        h.find(
+            lambda n: getattr(n, "on_tap", None) is not None
+            and getattr(getattr(n, "content", None), "key", None) == "line-0"
+        )
+    )
+
+
 def _enter_edit(h: RenderHarness) -> ft.TextField:
-    """点击块级容器（wrap_block 的 on_click）进入编辑态，返回原生编辑框。
+    """点击块级容器（wrap_block 的点击入口）进入编辑态，返回原生编辑框。
 
     真机上"进入编辑态"必然紧跟一次编辑框取得焦点（`_focus_edit_field` effect），
     这里一并复现：`_on_edit_focus` 会触发第二次渲染，**待下发的光标在那一次才补上**
     （挂载当次会被 Flutter 的聚焦动作覆盖，见 `_settle_edit_focus`）。因此返回的是
     重渲染后的编辑框对象。
     """
-    entry = list(
-        h.find(
-            lambda n: getattr(n, "on_click", None) is not None
-            and getattr(n, "key", None) == "line-0"
-        )
-    )
-    assert entry, "未找到块级容器点击入口（block frame on_click）"
-    h.interact(entry[0].on_click, None)
+    entry = _block_click_entry(h)
+    assert entry, "未找到块级容器点击入口（block frame GestureDetector.on_tap）"
+    h.interact(entry[0].on_tap, None)
     fields = _edit_fields(h)
     assert fields, "进入编辑态后未生成原生 TextField"
     _settle_edit_focus(h)
@@ -511,13 +521,9 @@ def test_edit_field_ref_is_assigned():
     harness = RenderHarness()
     try:
         harness.render(_Probe)
-        entry = list(
-            harness.find(
-                lambda n: getattr(n, "on_click", None) is not None
-                and getattr(n, "key", None) == "line-0"
-            )
-        )
-        harness.interact(entry[0].on_click, None)
+        entry = _block_click_entry(harness)
+        assert entry, "未找到块级容器点击入口（block frame GestureDetector.on_tap）"
+        harness.interact(entry[0].on_tap, None)
         assert shared.current is not None, "code_field_ref 未被赋值为编辑框"
         assert isinstance(shared.current, ft.TextField)
     finally:

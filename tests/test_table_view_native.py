@@ -441,6 +441,21 @@ def test_delete_table_button_emits_op():
         assert ("delete_table", {"table_start": 0}) in ops, ops
 
 
+def _descend_to_context_menu(node):
+    """沿 content 向下找到第一个 ContextMenu。
+
+    数据单元格的 content 外面还套着一层**只设光标、不绑事件**的 GestureDetector
+    （把 DataCell 写死的 clickable 光标钉成文本选择样式），右键菜单在它里面。
+    """
+    for _ in range(4):
+        if isinstance(node, ft.ContextMenu):
+            return node
+        node = getattr(node, "content", None)
+        if node is None:
+            break
+    raise AssertionError("未找到单元格的右键菜单")
+
+
 def test_context_menu_has_delete_table():
     """右键菜单最后一项是「删除表格」（用分隔线与删行/删列隔开）。"""
     with _rendered() as (h, _ops):
@@ -448,11 +463,10 @@ def test_context_menu_has_delete_table():
         # `DataRow.cells` / `DataColumn.label`，所以右键菜单必须从 DataTable 对象上
         # 直接取（不能靠 h.find）。
         menus = [
-            _cell(h, 0, 0).content,  # 数据单元格的右键菜单
-            _data_table(h).columns[2].label,  # 表头单元格的右键菜单
+            _descend_to_context_menu(_cell(h, 0, 0).content),  # 数据单元格的右键菜单
+            _descend_to_context_menu(_data_table(h).columns[2].label),  # 表头
         ]
         for menu in menus:
-            assert isinstance(menu, ft.ContextMenu), type(menu).__name__
             items = menu.secondary_items
             labels = [i.content for i in items if isinstance(i.content, str)]
             assert labels[-1] == "删除表格", labels

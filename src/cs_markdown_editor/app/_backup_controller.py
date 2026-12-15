@@ -180,10 +180,13 @@ def build_backup_controller(ctx: BackupEnv):
         while True:
             try:
                 await asyncio.sleep(_effective_backup_interval())
-                # 全量备份是主线程同步写盘：既是潜在的界面卡顿源，也是崩溃恢复的
-                # 唯一依赖，所以既计时又留痕。
-                with diagnostics.timed("定时全量备份", slow_ms=1000):
-                    _backup_all_tabs()
+                # 全量备份 = 对所有打开标签 serialize + 写盘（O(全部正文)）。它既是
+                # 崩溃恢复的唯一依赖，也是潜在的界面卡顿源——因此**放到后台线程**
+                # 执行并计时留痕：默认每 10 分钟一次，但大文档下单轮可达数百毫秒，
+                # 留在事件循环里就是一次周期性卡顿。等待期间主线程空闲，故
+                # inflight=False（看门狗不会把它误判成「界面卡死」）。
+                with diagnostics.timed("定时全量备份", inflight=False, slow_ms=1000):
+                    await asyncio.to_thread(_backup_all_tabs)
                 # 过期清理要遍历备份目录里的每一个文件（用户目录实测 4400 份 /
                 # 133MB）。即便改成只读元数据头，也不该占用事件循环线程：
                 # 2026-12-10 两次 17 秒界面假死就是它同步 open 造成的。

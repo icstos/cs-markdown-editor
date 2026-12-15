@@ -26,6 +26,10 @@ MAX_DEPTH = 8  # 扫描最大深度（VSCode 风格全类型扫描，8 层覆盖
 MAX_FILES = 5000  # 单次扫描文件数上限保护（防止 node_modules 拖慢 UI）
 WATCH_INTERVAL = 2.0  # 回退轮询间隔（秒）：事件监测不可用时的兜底
 FS_EVENT_DEBOUNCE = 0.3  # 文件事件合并窗口（秒）：编辑器自身保存/批处理会产生事件风暴
+# 自愈重算间隔（秒）：事件驱动下的一次「全树签名重算」只用于兜住平台漏事件，
+# 必须远大于事件延迟（否则等于把 2s 轮询原样装回来）。60s 一次 ≈ 空闲零开销，
+# 又能在事件真的丢失时于 1 分钟内自愈。
+FS_RECONCILE_INTERVAL = 60.0
 
 # 忽略目录名（scan_files 与事件监测共用同一份来源，避免两处漂移）
 IGNORED_DIR_NAMES = frozenset({"__pycache__", "node_modules", ".git"})
@@ -260,6 +264,7 @@ async def watch_fs_changes(
     on_change: Callable[[], None],
     *,
     debounce: float = FS_EVENT_DEBOUNCE,
+    reconcile_interval: float = FS_RECONCILE_INTERVAL,
     fallback_interval: float = WATCH_INTERVAL,
     should_stop: Callable[[], bool] | None = None,
 ) -> None:
@@ -278,8 +283,9 @@ async def watch_fs_changes(
     事件风暴合并：编辑器自身保存、批量重命名会产生连续事件，先按 ``debounce``
     静默窗口合并，再重算一次签名决定是否真的上报（不做「事件越多重扫越多」）。
 
-    额外保底：即使事件丢失，每 ``fallback_interval`` 秒也重算一次签名——
-    行为退化为「低频轮询」，而不是永远不知道变化。
+    额外保底：即使事件丢失，每 ``reconcile_interval``（默认 60s）也重算一次签名——
+    这是「自愈」而不是「轮询」：60s 一次全树扫描 ≈ 空闲零开销，又能兜住平台漏事件。
+    ``fallback_interval`` 只用于 watchdog 不可用时的降级轮询（保持旧语义）。
     """
     mods = _watchdog_modules()
     if mods is None:
@@ -306,7 +312,10 @@ async def watch_fs_changes(
                 return
             if any(is_ignored_name(part) for part in rel.replace("\\", "/").split("/") if part):
                 return
-            loop.call_soon_threadsafe(events.put_nowait, event)
+            # 事件循环已关闭（应用退出 / 目录切换竞态）时丢弃这一笔即可：
+            # watchdog 线程不能因为投递失败而抛栈。
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(events.put_nowait, event)
 
     def _baseline() -> None:
         if base_holder.current is None:
@@ -336,9 +345,10 @@ async def watch_fs_changes(
             if should_stop is not None and should_stop():
                 return
             try:
-                await asyncio.wait_for(events.get(), timeout=fallback_interval)
+                await asyncio.wait_for(events.get(), timeout=reconcile_interval)
             except TimeoutError:
-                # 保底重算：漏事件 / 平台事件丢失时不至于永久失同步
+                # 自愈重算（60s 一次）：漏事件 / 平台事件丢失时不至于永久失同步，
+                # 同时兼作 should_stop 的心跳检查点。
                 await _rescan_if_changed()
                 continue
             # 事件风暴合并：静默 debounce 秒内的后续事件一并吃掉

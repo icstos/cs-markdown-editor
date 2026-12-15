@@ -298,3 +298,30 @@ def test_watch_falls_back_to_poll_without_watchdog(tmp_path, monkeypatch):
         str(tmp_path), base, changes, stop,
         [baseline_ready, create_reported], fallback_interval=0.05,
     )
+
+
+def test_sidebar_uses_event_driven_watcher():
+    """装配层护栏：侧边栏必须走事件驱动监测，不得退回固定间隔全树重扫。
+
+    结构断言（装配是组件内部闭包，行为测试覆盖不到"用了哪个实现"）：
+    `views/sidebar.py` 只允许调用 `watch_fs_changes`；直接调 `poll_fs_changes`
+    等于把「空闲时每 2s 重扫整棵树」重新装回去。
+    """
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parent.parent / "src" / "cs_markdown_editor" / "views" / "sidebar.py"
+    text = src.read_text(encoding="utf-8")
+    assert "await watch_fs_changes(" in text, "侧边栏未接入事件驱动监测"
+    assert "poll_fs_changes(" not in text, "侧边栏仍在直接轮询（事件驱动被绕过）"
+
+
+def test_watch_reconcile_interval_is_not_fast_polling():
+    """自愈重算必须远慢于事件延迟，否则等于把「2s 全树轮询」原样装回来。
+
+    事件驱动的价值在「空闲零开销」，若保底重算仍按秒级跑，就只是换了个名字的轮询。
+    """
+    from cs_markdown_editor.services.file_tree import FS_RECONCILE_INTERVAL
+
+    assert FS_RECONCILE_INTERVAL >= 30.0, (
+        f"自愈间隔 {FS_RECONCILE_INTERVAL}s 太短（应 ≥30s，默认 60s）"
+    )

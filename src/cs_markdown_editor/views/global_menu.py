@@ -336,17 +336,17 @@ def GlobalMenu(
     # 因此这里保持同步调用即可，不需要 _run_async。
     _cur_file = current_path
 
-    def _git_history() -> None:
-        """切到 Git 面板的历史视图。"""
+    def _git_panel(view: str) -> None:
+        """打开 Git 面板并切到指定视图（入口与「查看历史」共用）。"""
         ctx = _host()
         if ctx is None:
             return
         ctx.git_open_panel()
-        ctx.git_set_view("history")
+        ctx.git_set_view(view)
 
     git_controls = [
         _menu_item("源代码管理", "Ctrl+Shift+G",
-                   on_click=_app_call("git_open_panel"), c=c),
+                   on_click=lambda e: _git_panel("changes"), c=c),
         _separator(c),
         _menu_item("提交暂存区", "Ctrl+Enter",
                    on_click=_app_call("git_commit", False), disabled=not git_ready, c=c),
@@ -361,7 +361,7 @@ def GlobalMenu(
         _separator(c),
         _menu_item("分支管理...", "", on_click=_app_call("git_open_branch_dialog"), c=c),
         _separator(c),
-        _menu_item("查看历史", "", on_click=lambda e: _git_history(),
+        _menu_item("查看历史", "", on_click=lambda e: _git_panel("history"),
                    disabled=not git_ready, c=c),
         _menu_item("查看当前文件历史", "",
                    on_click=_app_call("git_open_file_history", lambda: _host().file_path),

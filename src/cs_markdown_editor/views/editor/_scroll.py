@@ -42,11 +42,13 @@ from cs_markdown_editor.models.document import BlockType
 from cs_markdown_editor.styles import FONT_MAIN, block_text_size
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
+from cs_markdown_editor.utils.text_layout import measure_text_width
 from cs_markdown_editor.views._editor_helpers import (
     _build_highlight_map as _build_highlight_map_impl,
 )
 from cs_markdown_editor.views._editor_helpers import _build_offset_prefix
 from cs_markdown_editor.views.editor._contracts import ScrollEnv
+from cs_markdown_editor.views.pixel_layout import _block_padding, _compute_wrap_width
 
 
 def _run_task_safe(page, coro_fn, *args, **kwargs) -> None:
@@ -226,8 +228,8 @@ def build_scroll(ctx: ScrollEnv):
             if layout is not None:
                 return layout.num_vlines * base * ctx.line_height + 4
         # 回退：用 measure_text_width 估算视觉行数
-        from cs_markdown_editor.utils.text_layout import measure_text_width
-        from cs_markdown_editor.views.pixel_layout import _block_padding, _compute_wrap_width
+        # （文本测量 / 布局常量走模块级导入：这是 O(行数) 的热路径，
+        #   函数内 import 的模块查找在这里是纯浪费）
         _, _, left_pad = _block_padding(line)
         cw = ctx.content_width if ctx.content_width is not None else float("inf")
         wrap_width = _compute_wrap_width(cw, left_pad)

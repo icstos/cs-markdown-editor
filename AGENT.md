@@ -44,7 +44,7 @@
 | 设置面板/配置项增删 | `views/settings_dialog.py`、`config/settings.py`、`app/_settings_controller.py`、`config/app_meta.py`（关于页的版本与外链唯一来源） | `README.md`、`config/settings.py` 模块文档字符串、`tests/test_settings_dialog.py` |
 | 主题配色/字号阶梯/间距常量 | `styles.py` | `README.md`「样式系统」 |
 | 搜索替换 | `views/editor/_replace.py` | `.trae/documents/搜索替换功能实现计划.md` |
-| 性能优化（大文档/重渲染） | `views/editor/_render.py`、`views/line_view.py`（`@ft.memo`）、`parser/reparse.py` | `.trae/documents/性能优化-响应卡顿与大文档假死.md`、`.trae/documents/incremental-rendering-optimization.md` |
+| 性能优化（大文档/重渲染/响应速度） | `views/editor/_render.py`、`views/line_view.py`（`@ft.memo`）、`views/global_menu.py`（`GlobalMenu` memo）、`views/outline_panel.py`（大纲行缓存）、`parser/reparse.py`、`app/_file_io_ops.py`（`_persist_document`）、`services/file_tree.py`（`watch_fs_changes`） | 本文件「8. 性能预算与复算」、`README.md`「响应速度与资源占用」、`tests/test_render_memo.py`、`tests/test_nonblocking_io.py` |
 | 原文模式（源码编辑） | `views/editor/_raw_mode.py`、`views/raw_editor.py` | `README.md` |
 | 可编辑文本类型（扩展名/语言映射/编码与换行还原） | `utils/text_formats.py`、`services/document_loader.py`、`parser/plain.py`、`services/file_io.py`（`read_text_detailed`） | `tests/test_plain_text_docs.py`、`.workbuddy/probe/plain_doc_shot.py`、`README.md`「文件与导出」 |
 | 图片交互（粘贴/右键菜单/另存为） | `views/editor/_image.py`、`views/rendered_line.py`、`utils/text_layout.py`（image_fit_size） | `README.md`「关键设计决策」 |
@@ -588,3 +588,91 @@ py -3.12 .workbuddy/probe/runtime_health_mutation_check.py  # 15 条护栏变异
 `ft.memo` 行级缓存 prop 稳定性、`active_index == 焦点侧组激活索引` 不变式、
 同文件多副本共享 `document` 身份、`utils.log.setup()` 早于 `import ui`/`import app`、
 `page.run_task` 的异常现场包装不得移除。详见第 4 节红线规则。
+
+## 8. 性能预算与复算
+
+响应速度不是「感觉」，而是一组**可断言的不变量**。任何改动只要踩到下面三条之一，
+就会在「感觉不出来」的前提下把某处变成几十毫秒的固定开销（或一次秒级假死），
+因此每条都配了护栏测试 / 探针。
+
+### 8.1 三条预算
+
+1. **事件循环只推进界面状态，不做长任务**（`tests/test_nonblocking_io.py` 守护）
+   - 打开 / 解析、保存（含覆盖前备份）、另存、导出（含 pandoc 子进程）、定时全量备份、
+     字数统计、文件树扫描、跨文件搜索、git 命令，一律 `await asyncio.to_thread(...)`。
+   - 保存的两次写盘集中在 `app/_file_io_ops.py::_persist_document`（**只在后台线程调用**）；
+     字数统计走 `asyncio.to_thread(_compute_counts, doc)` 并在 await 之后重做身份校验。
+   - 静态复算：`python .workbuddy/probe/runtime_audit.py` 的 `async_sync_io` 列表必须为空
+     （曾列 4 条：保存的 3 次 `write_backup` + 图片粘贴的 `open`）。
+2. **App 重渲染的固定成本与文档规模解耦**（`tests/test_render_memo.py` 守护）
+   - 全局菜单 `views/global_menu.py::GlobalMenu`：`@ui.memo`，props 只放
+     「主题 / 最近文件 / git 就绪 / 当前文件」四个数据项；**全部回调经 `host`（`ctx.host_ref`）
+     在点击瞬间读取**。菜单约 150 个控件，原先每次 App 重渲染重建 30+ms。
+   - 大纲行 `views/outline_panel.py`：整批 `use_memo([_toc_sig, theme_mode])` 缓存，
+     行点击经 `jump_ref` 取最新 `on_jump_to_line`（缓存控件不能冻结旧闭包）。
+     334 个标题从 74ms → 缓存命中时的签名扫描（3k 行 ≈ 0.4ms）。
+   - 行视图：`LineView` 的 `@ft.memo` + 窗口化 `ListView.padding`（既有设计，见
+     `views/editor/_render.py` 模块文档）。
+   - 新组件的判断口径：**props 里出现每次渲染新建的闭包 = memo 必然失效**。要么把回调
+     挪进 ref（本项目惯例），要么明确接受重建成本并在评审里写下来。
+3. **空闲零轮询**（`tests/test_fs_watch.py` 守护）
+   - 侧边栏文件树监测走 `services/file_tree.py::watch_fs_changes`：watchdog 原生通知
+     （ReadDirectoryChangesW / inotify / FSEvents），事件按 `FS_EVENT_DEBOUNCE=0.3s`
+     合并后重算一次树签名；watchdog 缺失 / 监视失败时**自动回退**到 `poll_fs_changes`。
+   - 内容修改（`modified`）不改变树结构，直接丢弃——否则编辑器自己保存会触发重扫抖动。
+   - 自愈重算 `FS_RECONCILE_INTERVAL=60s` 一次（防平台漏事件）——**不是**把 2s 轮询
+     换个名字装回来；`fallback_interval` 只服务 watchdog 缺失时的降级轮询。
+
+### 8.2 实测基线（进程内无头，同机同探针）
+
+`python tools/perf_probe.py 0 300 3000`（单位 ms，取 3 次最小值）：
+
+| 场景 | 改前 0 行 | 改后 0 行 | 改前 300 行 | 改后 300 行 | 改前 3000 行 | 改后 3000 行 |
+|---|---|---|---|---|---|---|
+| 首帧（渲染 + effect + 重渲染） | 91.8 | **85.9** | 226.9 | **216.9** | 461.4 | **389.8** |
+| 切主题（Alt+T，全部行换色） | 17.6 | 17.7 | 85.7 | 84.8 | 136.0 | 139.1 |
+| 开合侧边栏（Ctrl+Shift+B） | 17.0 | **8.0** | 27.7 | **14.2** | 68.8 | **20.0** |
+
+测量口径：`tools/perf_probe.py`，同机交替跑旧/新代码各 3 轮取最小值
+（旧代码用 `git worktree` 检出基线提交，同探针同机）。
+
+3000 行首帧的降幅来自「挂载后第二次渲染」：菜单 / 大纲行此前会被整棵重建。
+切主题本身必须重建所有行与大色阶，两项都在测量噪声内（本轮未动这条路径）。
+
+单次编辑（`reparse_line_atomic` + 重渲染，3k 行文档中间行追加一个字符）：**0.5ms**
+（`LineView` memo 生效，App 不重渲染）；字数统计 20k 行 52ms / 60k 行 158ms——
+这也是它必须进后台线程的原因。
+
+### 8.3 复算与回归
+
+```bash
+# 1. 固定成本护栏（memo 身份 / 失效边界 / 回调新鲜度）
+python -m pytest tests/test_render_memo.py -q -p no:cacheprovider
+# 2. 非阻塞护栏（保存 / 导出 / 字数统计的执行线程）
+python -m pytest tests/test_nonblocking_io.py -q -p no:cacheprovider
+# 3. 文件树事件监测（含 watchdog 缺失回退）
+python -m pytest tests/test_fs_watch.py -q -p no:cacheprovider
+# 4. 静态审计：async 内同步 IO / 无界缓存（本地探针，不进版本库）
+python .workbuddy/probe/runtime_audit.py
+# 5. 交互延迟基线（已纳入版本库；数字随机器变化，用于同机前后对比）
+python tools/perf_probe.py 0 300 3000
+```
+
+**口径**：`tools/perf_probe.py` 是稳定探针（版本库内，`AGENT`/`README` 引用它）；
+`runtime_audit.py` 与其它一次性排查脚本仍在 `.workbuddy/probe/`（本地、不入库）。
+「可复算」以**可跟踪的测试 + 稳定探针**为准，避免引用了不存在的文件。
+
+**护栏的变异验证**（新增护栏时的必做项）：把 memo 去掉 / 把 `to_thread` 改回同步调用，
+对应测试必须变红。本轮已用旧提交（`git worktree` 于 `958e5c3`）实测：
+`test_render_memo.py` 4 条红、`test_nonblocking_io.py` 6 条红。
+
+### 8.4 相关红线（并入第 4 节口径）
+
+- 禁止把「固定成本控件树」直接挂在 `App` 渲染体里构造（菜单 / 大纲 / 表格工具条这类
+  与文档规模无关的树）。必须做成 `@ui.memo` 组件，props 只放数据，回调走 `ui.Ref`。
+- 禁止让 memo 组件的 props 里混入「每次渲染新建的 lambda / 绑定方法」——那等于没 memo。
+- 禁止在 `async def` 里直接 `open` / `write_*` / `subprocess.run` / `os.scandir` 大目录；
+  保存路径统一走 `_persist_document` 的后台线程封装，字数统计走 `to_thread`。
+- 禁止把文件树监测改回「固定间隔全树重扫」；新增目录级监测一律走 `watch_fs_changes`，
+  并保留其轮询回退分支。
+- 禁止把 `_compute_counts` 移回事件循环内联（大文档 50–160ms 会直接触发看门狗告警）。

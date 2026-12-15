@@ -340,7 +340,8 @@ def build_image(ctx: ImageEnv):
         for src_path in image_files:
             target = _unique_copy_path(assets_abs, src_path)
             try:
-                shutil.copy2(src_path, target)
+                # 图片可能几 MB：文件拷贝放后台线程，别让粘贴大图时界面停一拍
+                await asyncio.to_thread(shutil.copy2, src_path, target)
             except OSError:
                 continue
             _insert_image_md(_rel_url(assets_rel, target), "")
@@ -362,9 +363,13 @@ def build_image(ctx: ImageEnv):
                 return True
             payload, ext = normalized
             target = _unique_image_path(assets_abs, ext)
-            try:
+
+            def _write_bytes() -> None:
                 with open(target, "wb") as f:
                     f.write(payload)
+
+            try:
+                await asyncio.to_thread(_write_bytes)
             except OSError:
                 return True
             _insert_image_md(_rel_url(assets_rel, target), "")

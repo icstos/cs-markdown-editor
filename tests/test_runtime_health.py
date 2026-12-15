@@ -113,6 +113,18 @@ def test_backup_loop_offloads_cleanup_from_event_loop():
     )
 
 
+def test_backup_loop_offloads_full_backup_from_event_loop():
+    """定时全量备份（所有标签 serialize + 写盘）也不得停在事件循环里。
+
+    默认每 10 分钟一次，但大文档单轮可达数百毫秒——留在主线程就是周期性卡顿，
+    且会与「用户此刻正在输入」撞车。与清理同理必须 `to_thread` + `inflight=False`。
+    """
+    source = (ROOT / "src/cs_markdown_editor/app/_backup_controller.py").read_text(encoding="utf-8")
+    assert "await asyncio.to_thread(_backup_all_tabs)" in source, (
+        "定时全量备份必须卸载到后台线程"
+    )
+
+
 def test_image_io_offloaded_from_event_loop():
     """远程图片的 urlopen 最长 10s，不得在事件循环线程直接执行。"""
     source = (ROOT / "src/cs_markdown_editor/views/editor/_image.py").read_text(encoding="utf-8")

@@ -4,6 +4,68 @@
 
 ## [未发布]
 
+### 2026-12-14 性能：响应速度与资源占用（固定成本 memo / 长任务出事件循环 / 事件驱动文件监测）
+
+诉求原文：「极致优化程序响应速度与低资源占用，保证操作零延迟、毫秒级响应、稳定流畅运行。
+合理配置后台线程，避免阻塞UI主线程。要求采用最佳实践，遵循软件交互直觉，实现简洁、易理解、
+高性能的声明式程序。面向用户（效果与文案密度）、开发者（可读可测）、AI智能体（可查可复算）
+三者的体验进行优化，不破坏现有的功能。」
+
+先用进程内无头探针量，再改——四处真实成本，量级都足以被用户感知：
+
+| 位置 | 实测 | 根因 |
+| --- | --- | --- |
+| 全局菜单 `build_global_menu` | 12–34ms / 次 App 重渲染 | ~150 个菜单控件挂在 App 渲染体里直接构造，props 全是每次新建的闭包，无法 memo |
+| 大纲行 `render_outline_panel` | 74ms（334 个标题） | 无关的 App 重渲染（开侧边栏 / 状态消息）也整批重建行控件 |
+| 保存 / 导出 / 字数统计 | 20k 行字数 52ms、60k 行 158ms；导出 spawn pandoc | 写在 `async def` 里但仍是同步调用，事件循环（= 主线程）被占住 |
+| 文件树监测 | 每 2s 全树重扫（2000 文件 2–4ms） | 固定间隔轮询，空闲也持续占 CPU/IO，变化最坏 2s 才被发现 |
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/global_menu.py` | 新增 `@ui.memo` 组件 `GlobalMenu`：props 只有「主题 / 最近文件 / git 就绪 / 当前文件」；全部回调经 `ctx.host_ref` **点击瞬间**读取最新装配槽。`build_global_menu` 退化为 4 行适配器 |
+| `app/_context.py` / `app/__init__.py` | 新增 `host_ref`（最新 AppContext 访问器），App 每次渲染同步写入 |
+| `views/outline_panel.py` | 大纲行整批 `use_memo([_toc_sig, theme_mode])`；行点击经 `jump_ref` 取最新 `on_jump_to_line`（缓存控件不冻结闭包） |
+| `app/__init__.py` | 字数统计 `_compute_counts` 改 `await asyncio.to_thread(...)`，await 后重做「文档身份仍是焦点侧」校验 |
+| `app/_file_io_ops.py` | 新增 `_persist_document`（覆盖前备份 + 原子写入，**只在后台线程调用**）；`save_doc` / `save_as_doc` / 对比标签保存 / 导出（含 pandoc）全部改 `to_thread` |
+| `app/_backup_controller.py` | 定时全量备份（所有标签 serialize + 写盘）改 `await asyncio.to_thread(...)`，`timed(inflight=False)` |
+| `views/editor/_image.py` | 粘贴图片的文件复制 / 位图落盘改 `to_thread`（大图不再让粘贴停一拍） |
+| `services/file_tree.py` | 新增 `watch_fs_changes`：watchdog 原生通知 + 0.3s 事件合并 + 只认树结构变化；60s 自愈重算；缺失 / 监视失败自动回退 `poll_fs_changes`；忽略目录规则收敛为 `is_ignored_name` 一份来源 |
+| `views/sidebar.py` | 文件树监测改用 `watch_fs_changes`（空载零扫描，外部变化毫秒级上报） |
+| `views/editor/_scroll.py` | 行高估算热路径的函数内 import 提到模块级（O(行数) 路径上的模块查找） |
+| `tests/test_render_memo.py` | **新增** 7 条：菜单/大纲行跨无关重渲染复用、切主题必须失效、缓存控件点击取最新回调、菜单端到端写设置 |
+| `tests/test_nonblocking_io.py` | **新增** 6 条：保存/另存/导出/字数统计必须在非主线程执行（记录执行线程断言） |
+| `tests/test_fs_watch.py` | **新增** 6 条：事件驱动建删上报、内容修改不触发、隐藏/node_modules 不触发、watchdog 缺失回退轮询、侧边栏装配必须走事件驱动、自愈间隔不得退化成秒级轮询 |
+| `README.md` / `AGENT.md` | 新增「响应速度与资源占用（性能预算）」章节 + 第 8 节「性能预算与复算」：三条不变量、实测表、复算命令、新增红线 |
+
+#### 实测（进程内无头，同机交替跑旧/新代码各 3 轮取最小，ms）
+
+| 场景 | 改前 0 行 | 改后 0 行 | 改前 300 行 | 改后 300 行 | 改前 3000 行 | 改后 3000 行 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 首帧（渲染 + effect + 重渲染） | 91.8 | **85.9** | 226.9 | **216.9** | 461.4 | **389.8** |
+| 开合侧边栏 | 17.0 | **8.0** | 27.7 | **14.2** | 68.8 | **20.0** |
+| 切主题（全部行换色） | 17.6 | 17.7 | 85.7 | 84.8 | 136.0 | 139.1 |
+
+- 3000 行首帧的降幅来自挂载后的第二次渲染：菜单 / 大纲行此前会被整棵重建。
+- 切主题必须重建全部行与色阶，差值在测量噪声内——本轮**没有**声称优化它。
+- 单次编辑（3k 行文档中间行追加字符 → 重解析 + 重渲染）**0.5ms**：`LineView` memo 生效，App 不重渲染。
+- 切主题本身必须重建所有行与色阶，故只随文档规模线性变化（不在本轮范围）。
+- 静态审计 `runtime_audit.py` 的 `async_sync_io` 列表 **4 → 0**；无界缓存 0。
+
+#### 验收
+
+复算入口：`python tools/perf_probe.py 0 300 3000`（同机前后对比）+ 三个护栏测试文件。
+
+- 新增护栏 20 条全绿（`test_render_memo` 7 / `test_nonblocking_io` 6 / `test_fs_watch` +6 / `test_runtime_health` +1）；用旧提交（`git worktree` 于 `958e5c3`）实测变异：`test_render_memo` 4 条红、
+  `test_nonblocking_io` 6 条红，证明护栏不是恒真断言。
+- 全量 `python -m pytest tests/ -q`：**基线即失败**的用例仍在基线 worktree 复核过、与本轮无关：
+  `test_code_block_native` ×3、`test_plain_text_docs` ×1、`test_git_*` 临时目录 ×2；
+  `tests/test_backup.py::TestWriteTextAtomic` ×7 只在受限环境（`%TEMP%` 不可写）出现 `PermissionError`；
+  `tests/test_shortcut.py::test_cache_invalidates_on_content_change` 是 Windows 目录元数据缓存导致的
+  **偶发**（基线 1/5 复现），单跑该文件通常全绿。
+
+
 ### 2026-12-13 重构：彻底去除 Pillow，改用原生图片头部解析
 
 诉求原文：「彻底去除Pillow模块的依赖，使用原生进行图片尺寸获取等功能。要求采用最佳实践，遵循软件交互直觉，实现简洁、易理解、高性能的声明式程序。面向用户（效果与文案密度）、开发者（可读可测）、AI智能体（可查可复算）三者的体验进行优化，不破坏现有的功能。」

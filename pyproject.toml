@@ -79,6 +79,7 @@ exclude = [
     "*.pyc",
     "*.egg-info",
     "tests",
+    "tools",
     "docs",
     "*.md",
     "*.log",

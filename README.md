@@ -780,6 +780,43 @@ tests/                      # 单元测试（python -m pytest tests/ -q，共 97
 - **图片交互复用激活行机制**：左键点击图片触发 `on_tap(line_idx, seg_raw_off)` 定位光标到图片段，该行变激活态后 `cursor_overlay` 非 None 自动跳过图片渲染分支，回退到普通文本渲染显示 `![alt](url)` 源码 + 光标——无需新增编辑路径；右键菜单通过 `ft.ContextMenu(secondary_items)` 挂载于每个 `ft.Image`，操作经 `on_image_action(action, li, seg_idx, url, alt)` 统一分发到 `build_image` 工厂，async 剪贴板 / 文件 IO 用 `page.run_task(coro_fn, *args)` 调度（run_task 期望协程函数 + 参数，非协程对象）；多图片行场景下菜单回调的 `url` / `alt` / `seg_idx` 全部通过默认参数绑定，避免闭包捕获循环变量末值
 - **图片源统一获取**：`_fetch_image_bytes` 统一处理本地路径 / http(s) URL / data URI 三类源，拷贝图片（`Clipboard.set_image`）与另存为（`FilePicker.save_file`）共用；删除图片段从行 raw 移除对应段 raw 后走 `reparse_line_atomic` 原子重解析，与 `cut_current_line` 一致走 `push_history` + `mark_dirty` + 光标复位路径
 
+### 响应速度与资源占用（性能预算）
+
+响应速度被拆成三条可断言的不变量，每条都有护栏测试与可复算探针（详见
+`AGENT.md`「8. 性能预算与复算」）：
+
+1. **事件循环只推进界面状态**：打开/解析、保存（含覆盖前备份）、另存、导出（含
+   pandoc 子进程）、定时全量备份、字数统计、文件树扫描、跨文件搜索、git 命令全部
+   在 `asyncio` 的线程池里执行。保存路径的两次写盘收敛到 `_persist_document`，
+   字数统计走 `to_thread` 并在 await 后重做身份校验——大文档保存/输入不再让界面停顿。
+2. **App 重渲染的固定成本与文档规模解耦**：全局菜单是 `@ui.memo` 组件，props 只含
+   「主题 / 最近文件 / git 就绪 / 当前文件」四个数据项，全部回调经 `ctx.host_ref`
+   在点击瞬间取最新装配槽；大纲行按「标题签名 + 主题」整批缓存，行点击经 ref 取最新
+   跳转回调。于是开合侧边栏 / 切标签 / 弹对话框都不再重建这两棵树。
+3. **空闲零轮询**：外部文件变化改为 watchdog 原生通知（0.3s 合并窗口，只认树结构变化），
+   仅保留 60s 一次的自愈重算兜住平台漏事件；watchdog 缺失或监视失败时自动回退到低频轮询。
+
+进程内无头实测（同机交替测量 3 轮取最小，ms）：
+
+| 场景 | 改前 0 行 | 改后 0 行 | 改前 300 行 | 改后 300 行 | 改前 3000 行 | 改后 3000 行 |
+|---|---|---|---|---|---|---|
+| 首帧（渲染 + effect + 重渲染） | 91.8 | **85.9** | 226.9 | **216.9** | 461.4 | **389.8** |
+| 开合侧边栏 | 17.0 | **8.0** | 27.7 | **14.2** | 68.8 | **20.0** |
+| 切主题（全部行换色） | 17.6 | 17.7 | 85.7 | 84.8 | 136.0 | 139.1 |
+
+改前改后都随文档规模线性变化的只有「切主题」：它必须把每一行的颜色重新算出来，
+本轮不涉及；它变慢/变快都在测量噪声内。
+
+参考量级：3k 行文档单次编辑（重解析 + 重渲染）0.5ms；字数统计 20k 行 52ms / 60k 行
+158ms——因此它在后台线程执行；侧边栏原先每 2s 全树重扫一次（2000 文件 2–4ms/次），
+现在空闲时只有 60s 一次的自愈重算。
+
+```
+python -m pytest tests/test_render_memo.py tests/test_nonblocking_io.py tests/test_fs_watch.py -q
+python .workbuddy/probe/runtime_audit.py            # async 内同步 IO 清单（必须为空）
+python tools/perf_probe.py 0 300 3000 # 交互延迟基线（同机前后对比）
+```
+
 ## 许可证
 
 MIT

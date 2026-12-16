@@ -526,11 +526,16 @@ def _list_item(
     indent: int = Spacing.XL,
     active: bool = False,
     key: str | None = None,
+    height: int | None = None,
 ) -> ui.Control:
     """通用列表项：左侧缩进、hover ink 反馈。
 
-    active=True 时以主题色半透明背景高亮（用于标记当前打开的文件）。
+    active=True 时以主题色半透明背景高亮（用于标记当前打开的文件 / 大纲当前章节）
+    ——全站「列表当前项」只有这一套皮肤，面板之间不必各调一版。
     key 透传至 Container，供 ListView 按唯一标识复用项实例。
+    height 非空时行高锁定（含内边距），内容垂直居中（否则单行文字会贴顶、
+    在行底留下一道无形的填空）；定长行还能让 ListView 用 item_extent 精确算
+    滚动范围（大纲的滚动跟随依赖它，见 views/toc.py）。
     """
     return ui.Container(
         content=content,
@@ -539,5 +544,8 @@ def _list_item(
         ink=True,
         bgcolor=ui.Colors.with_opacity(0.12, c.link) if active else None,
         border_radius=Radius.LG,
+        height=height,
+        # 不定高时容器贴孩子尺寸，对齐没意义；定高时才把内容居中
+        alignment=ui.Alignment.CENTER_LEFT,
         key=key,
     )

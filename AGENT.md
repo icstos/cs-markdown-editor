@@ -37,7 +37,8 @@
 | 拆分编辑器（左右独立标签组/共享document同步） | `app/_split_editor.py`、`app/_tab_management.py`、`app/_focus_router.py`、`app/_tab_helpers.py` | `README.md`「向右拆分编辑器（左右独立标签组）」 |
 | 快捷方式（.lnk）解析/操作语义 | `services/shortcut.py`、`views/sidebar.py`、`app/_file_dialogs.py` | `tests/test_shortcut.py`、`README.md`「文件与导出」 |
 | 文件夹实时监测（文件树刷新） | `views/sidebar.py`（`poll_fs_changes`）、`tests/test_fs_watch.py` | `README.md`「文件与导出」 |
-| 侧边栏文件树/拖拽/右键菜单/大纲/搜索 | `views/sidebar.py`、`app/_file_dialogs.py` | `.trae/documents/vscode-style-file-tree.md`、`.trae/documents/sidebar-search-enhancement.md`、`.trae/documents/sidebar-drag-resize-fix.md` |
+| 侧边栏文件树/拖拽/右键菜单/搜索 | `views/sidebar.py`、`app/_file_dialogs.py` | `.trae/documents/vscode-style-file-tree.md`、`.trae/documents/sidebar-search-enhancement.md`、`.trae/documents/sidebar-drag-resize-fix.md` |
+| 右侧大纲列（标题树 / 光标跟随高亮 / 跟随滚动） | `views/outline_panel.py`（列 + `OutlineFocus` 信号 + 滚动跟随）、`views/toc.py`（行渲染 + `reveal_offset`）、`utils/toc.py`（`compute_toc` / `active_entry_index`） | `CHANGELOG.md`「大纲跟随光标」、`tests/test_outline_active.py`、`tests/test_outline_color.py` |
 | Git 版本管理（面板/差异/历史/分支/同步） | `services/git/`（`runner`/`porcelain`/`repository`/`difftext`/`models`/`errors`）、`app/_git_controller.py`、`views/git_panel.py`、`views/git_diff.py`、`views/git_branch_menu.py`、`views/git_widgets.py` | `CHANGELOG.md`「Git 版本管理」、`README.md`「Git 版本管理」、`tests/test_git_*.py` |
 | 文件 IO/打开/保存/导出/最近文件 | `app/_file_io_ops.py`、`services/file_io.py`、`services/document_loader.py`、`services/export.py`、`services/clipboard_html.py`、`services/html_to_markdown.py` | `README.md`「文件与导出」 |
 | 自动保存/备份/崩溃恢复 | `app/autosave.py`、`services/backup.py`、`services/recovery.py`、`app/_backup_controller.py`、`views/recovery_dialog.py` | `config/settings.py` 注释、`README.md` |
@@ -76,6 +77,12 @@
 - 禁止 UI 更新走命令式路径：不得手动增删控件、不得在组件渲染后手动 `control.update()`/`page.update()` 改 UI；一切界面变化由 `@ui.observable` 字段变更或 `use_state` 触发。后果：flet 1.2 组件在 render 中构建后被**冻结**，命令式 `row.update()` / `field.value = ...` / `field.selection = ...` 直接抛 `RuntimeError: Frozen controls cannot be updated.`；控件状态只能从渲染流入（写成渲染参数）。唯一例外是**方法调用**（如 `await field.focus()`）。
 - 禁止用 `control.ref = my_ref` 事后绑定 `ref`：`ref` 是 `InitVar`，只在 `__init__` 里由 `BaseControl.__post_init__` 绑定，事后赋值永不生效（`my_ref.current` 恒为 `None`，聚焦/读值静默失效）。必须在构造函数里传 `ref=`。
 - 禁止在事件回调里用 `e.control.value` 当"当前文本"：它是**渲染时**的取值，flet 不会把客户端输入回写到控件属性。拿它配 `e.selection` 的新偏移量做文本变换会用"旧文本 + 新偏移"越界裁剪，实测会吃掉用户刚输入的字符。文本一律以文档模型为唯一真相，回调里只记偏移量。
+- 禁止让大纲（或任何侧栏导航面板）自己追踪「当前项」：当前章节只由**光标上报**这一条通路回答
+  （`app/__init__.py` 的 `push_cursor_to_status` 顺带写 `OutlineFocus.line` → `utils.toc.active_entry_index`）。
+  自己解析点击 / 自己数行 / 另挂第二条回调，都会让侧栏与状态栏行列漂移（同一事实两份答案）。
+- 禁止把光标位置放进 App `state`：它是最频繁的信号（每个字符都会上报），进 state 会让整棵树重建。
+  高频局部 UI 一律走「稳定回调 + `@ui.observable` 小对象 / ref」（大纲 `OutlineFocus`、状态栏
+  `status_ref` 是范例）。
 - 禁止把 `KeyboardListener` 当作"需要撑满可用宽度的子项的父级"：它只把自己撑开，**不向 `content` 传递紧宽度**（内容拿到松约束）。后果：多行 `TextField` 缩到内在宽度（实测 728px 可用宽度下只有 300px），折行提前、块高变化。需要紧宽度时用 `Row([Container(expand=True, content=X)])`，监听器放最外层。
 - 禁止在滚动 `Column` 内用 `Stack(fit=ft.StackFit.EXPAND)`：交叉轴约束无界 → 高度算成 `inf`，整块渲染不出来。叠层一律用默认的 `LOOSE`（按子项尺寸定型）。
 - 禁止把"要不要显示"做成 `Container(height=0)` 还留着父级 `Column/Row` 的 `spacing`：**零高度子项照样占一个间距槽**，`Column` 会在空子项与下一个子项之间照画那段间距。实测代价：工具栏隐藏后源码视图顶部凭空多出 10 逻辑 px 的页面底色（真机 17 物理 px @DPR1.75），而控件树检查不出来（零高度容器确实在）。间距必须跟着子项一起开关——`views/editor/__init__.py` 的 `root_spacing(show_toolbar)` 是范例；像素护栏见 `.workbuddy/probe/plain_doc_shot.py::top_gap_px`。

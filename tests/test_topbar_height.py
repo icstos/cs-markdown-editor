@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_markdown_editor.parser import parse_markdown
 from cs_markdown_editor.styles import TOPBAR_H, get_colors
-from cs_markdown_editor.views.outline_panel import OutlinePanel
+from cs_markdown_editor.views.outline_panel import OutlineFocus, OutlinePanel
 from cs_markdown_editor.views.tab_bar import TabBar
 from tests.harness import RenderHarness
 
@@ -85,6 +85,7 @@ def _outline() -> Iterator[RenderHarness]:
             theme_mode=ft.ThemeMode.LIGHT,
             open=True,
             on_jump_to_line=_noop,
+            focus=OutlineFocus(),
         )
 
     harness = RenderHarness()

@@ -448,11 +448,14 @@ def build_render(ctx) -> ui.Control:
     )
 
     # 大纲列：始终渲染（保留滚动位置），open 时内容宽 240，收起时仅剩竖条
+    # focus：光标跟随信号（@ui.observable）。作为 prop 传入 → OutlinePanel 成为
+    # 它的唯一订阅者，光标移动只重渲染这一列（详见 views/outline_panel.py）。
     outline_panel = OutlinePanel(
         document=_sidebar_doc,
         theme_mode=ctx.theme_mode,
         open=outline_open,
         on_jump_to_line=ctx.jump_to_line,
+        focus=ctx.outline_focus,
     )
 
     # 第三列：标签行 + 编辑区（标签行宽度与编辑区一致）；

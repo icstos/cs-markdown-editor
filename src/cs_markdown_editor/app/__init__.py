@@ -60,6 +60,7 @@ from cs_markdown_editor.utils import diagnostics
 from cs_markdown_editor.utils.log import apply_settings_level
 from cs_markdown_editor.views.diff_view import compute_changed_ranges, compute_diff_for_editors
 from cs_markdown_editor.views.doc_search import compute_doc_matches
+from cs_markdown_editor.views.outline_panel import OutlineFocus
 from cs_markdown_editor.views.status_bar import _compute_counts
 
 log = logging.getLogger(__name__)
@@ -220,6 +221,11 @@ def App():
     close_tab_ref = ui.use_ref(None)
     # 状态栏命令式更新器注册点：StatusBar 在渲染期写入 update_cursor/update_counts
     status_ref = ui.use_ref(None)
+    # 大纲跟随信号：包着「光标所在段落行号」的 @ui.observable 小对象。
+    # 光标是最高频信号（逐字输入 / 方向键都会上报），不能进 App state——写这个
+    # 对象只会重渲染它唯一的订阅者（OutlinePanel 一列）；且同一段落内移动时
+    # 值不变 → 连那一列也不重渲染（见 views/outline_panel.py 开头）。
+    outline_focus = ui.use_memo(lambda: OutlineFocus(), [])
     # 字数防抖：mark_dirty 触发 on_content_change → 300ms 防抖后重算计数并命令式推送。
     # count_token_ref 递增 token 做防抖 + 跨标签竞态防护：过期任务醒来校验失败即丢弃。
     count_token_ref = ui.use_ref(0)
@@ -852,9 +858,14 @@ def App():
         set_fs_version(fs_version_ref.current)
 
     ctx.bump_fs_version = _bump_fs_version
+    # 大纲跟随信号交给渲染层（build_render 传给 OutlinePanel，后者订阅它）
+    ctx.outline_focus = outline_focus
 
     def _make_push_cursor():
         async def _push(row: int, col: int):
+            # 大纲跟随：row 为 1 基行号 → 0 基段落行。在本回调里顺带上报，
+            # 编辑器侧无需新增第二条通路（同源同频率，永不漂移）。
+            outline_focus.line = row - 1
             s = status_ref.current
             if s is not None:
                 await s.update_cursor(row, col)

@@ -729,12 +729,15 @@ def MarkdownEditor(
 
     ui.use_effect(_sync_viewport_after_sidebar_drag, [settings])
 
-    # ============ use_effect:状态栏光标位置命令式上报 ============
+    # ============ use_effect:状态栏/大纲的光标位置上报 ============
     # 依赖 cursor_li/cursor_off/cursor_line/nav_seq:覆盖所有光标状态变化路径
     #(含围栏块 set_cursor_line、undo/redo nav_seq 递增、IME 会话结束 set_cursor_off),
     # 无需 instrument _set_cursor 的 15+ 散点。use_effect 在 commit 后触发,状态栏
     # 更新比光标渲染晚一帧(~16ms,人眼不可察)。on_cursor_move 由 App 路由到
     # 焦点视口的状态栏(拆分/对比模式下非焦点视口上报被丢弃)。
+    # on_cursor_move 本身也在依赖里:它的身份只在「焦点切到这个视口 / 切走」时
+    # 变化(None ↔ 稳定回调),此刻必须重发一次当前光标——否则焦点切过去、光标还没
+    # 动之前,状态栏与大纲会停在另一个视口(另一份文档)的位置上,显示成错的章节。
     async def _report_cursor():
         if on_cursor_move is None:
             return
@@ -746,7 +749,9 @@ def MarkdownEditor(
         if res is not None:
             await res
 
-    ui.use_effect(_report_cursor, [cursor_li, cursor_off, cursor_line, nav_seq])
+    ui.use_effect(
+        _report_cursor, [cursor_li, cursor_off, cursor_line, nav_seq, on_cursor_move]
+    )
 
     # ============ use_effect:聚焦公式 TextField ============
     ui.use_effect(focus_cbs["focus_math_field"], [math_focus_li])

@@ -251,6 +251,10 @@ class AppContext:
     # 状态栏命令式更新装配槽（__init__.py 装配后写入）
     push_cursor_to_status: Callable = field(default=lambda *a: None)
     schedule_status_count_update: Callable = field(default=lambda: None)
+    # 大纲跟随信号（__init__.py 装配后写入）：包着「光标所在段落行号」的
+    # @ui.observable 小对象（views.outline_panel.OutlineFocus）。写入它只重渲染
+    # 订阅者（大纲列），App 整棵树不动——光标是最高频信号，不能进 state。
+    outline_focus: Any = field(default=None)
 
     # 文件系统变更信号（文件增删改后递增，驱动侧边栏文件树异步重扫）
     bump_fs_version: Callable = field(default=lambda: None)

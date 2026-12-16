@@ -730,6 +730,7 @@ tests/                      # 单元测试（python -m pytest tests/ -q，共 97
 | `heading_colors`                                         | H1–H6 六级标题色（红橙绿青蓝紫）                                                                                            |
 | `block_text_size`                                        | 标题字号阶梯 30 → 24 → 20 → 18 → 16 → 16                                                                                |
 | `block_weight`                                           | 标题字重阶梯 W_800 → W_500                                                                                                  |
+| `outline_heading_size` / `outline_heading_weight`        | 大纲条目字号 13.5 → 11（等差 -0.5，下限 11px）/ 字重 W_700 → W_400                                                         |
 | `list_color_level`                                       | 列表缩进 → 1..6 色阶（`indent // 2 + 1`）                                                                                 |
 | `segment_style`                                          | 行内段类型 → `TextStyle`，支持 `marks` 组合格式                                                                         |
 | `only_border`                                            | 单边 Border 工具（避免 `ft.border.all` 兼容性问题）                                                                        |
@@ -763,7 +764,7 @@ tests/                      # 单元测试（python -m pytest tests/ -q，共 97
 - **主题同步渲染**：`App` 在渲染期间同步写入 `page.theme_mode`，保证子组件 `_current_colors()` 取色与切换一致
 - **侧边栏开合动画**：`Container` 包裹 `Sidebar`，宽度 200ms `EASE_OUT` 动画 + `HARD_EDGE` 裁剪防溢出
 - **跳转高亮脉冲**：`flash_li` state + `is_flash` prop 传入 `LineView._wrap_block`，淡蓝底 18% 不透明度 + 300ms `animate` 淡入淡出，1.2s 后自动清回 -1
-- **大纲跟随光标（滚动位置即章节）**：光标所在段落 → 它**所属章节**的标题（= 光标行之前最近的一条标题，`utils.toc.active_entry_index` 二分，O(log n)）在侧栏高亮；首条标题之前的导语不属于任何章节，故不高亮任何条目。层级不再用颜色表达（缩进 `(level-1)×14px` + 字重 `outline_heading_weight`），主题色只留给「你在这里」这一个信号——高亮皮肤与文件树「当前文件」共用 `_widgets._list_item` 的 active（12% 主题色底），全站「列表当前项」只有一副长相
+- **大纲跟随光标（滚动位置即章节）**：光标所在段落 → 它**所属章节**的标题（= 光标行之前最近的一条标题，`utils.toc.active_entry_index` 二分，O(log n)）在侧栏高亮；首条标题之前的导语不属于任何章节，故不高亮任何条目。层级不再用颜色表达，而是**三条同向信号**：缩进 `(level-1)×14px`、字号 `outline_heading_size`（13.5→11，等差 -0.5）、字重 `outline_heading_weight`（编辑区字重降一档）——越高越靠左、越大、越粗，扫读不必记映射表；主题色只留给「你在这里」这一个信号——高亮皮肤与文件树「当前文件」共用 `_widgets._list_item` 的 active（12% 主题色底），全站「列表当前项」只有一副长相
 - **大纲跟随的信号不进 App state**：光标是最高频事件（逐字输入都会上报），进 state 会让整棵树重建。改用 `@ui.observable` 的 `OutlineFocus.line`：编辑器已有的光标上报顺带写它，**唯一订阅者**是 `OutlinePanel`，于是重渲染精确收缩到那一列；值相等不通知，同章节内移动连那一列都不重渲染。行是 `@ui.memo` 组件且行高定长（`ListView.item_extent=28`），跨章节时只有旧/新两行真正重画（≈8ms / 334 标题）
 - **大纲跟随滚动只救场**：完全滚出视口才动（上方贴顶、下方贴底），还露着一截就不碰——否则连续滚动编辑器时侧栏会贴边反复微跳。行高定长 ⇒ 偏移是纯算术（`views/toc.py::reveal_offset`，无实测高度、无前缀和）
 - **两步精准滚动**：大纲点击跳转先估算偏移触发目标行构建，再用 `on_size_change` 实测高度修正，首次点击即滚动到视口顶部

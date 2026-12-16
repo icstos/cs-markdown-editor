@@ -38,7 +38,7 @@
 | 快捷方式（.lnk）解析/操作语义 | `services/shortcut.py`、`views/sidebar.py`、`app/_file_dialogs.py` | `tests/test_shortcut.py`、`README.md`「文件与导出」 |
 | 文件夹实时监测（文件树刷新） | `views/sidebar.py`（`poll_fs_changes`）、`tests/test_fs_watch.py` | `README.md`「文件与导出」 |
 | 侧边栏文件树/拖拽/右键菜单/搜索 | `views/sidebar.py`、`app/_file_dialogs.py` | `.trae/documents/vscode-style-file-tree.md`、`.trae/documents/sidebar-search-enhancement.md`、`.trae/documents/sidebar-drag-resize-fix.md` |
-| 右侧大纲列（标题树 / 光标跟随高亮 / 跟随滚动） | `views/outline_panel.py`（列 + `OutlineFocus` 信号 + 滚动跟随）、`views/toc.py`（行渲染 + `reveal_offset`）、`utils/toc.py`（`compute_toc` / `active_entry_index`） | `CHANGELOG.md`「大纲跟随光标」、`tests/test_outline_active.py`、`tests/test_outline_color.py` |
+| 右侧大纲列（标题树 / 光标跟随高亮 / 跟随滚动） | `views/outline_panel.py`（列 + `OutlineFocus` 信号 + 滚动跟随）、`views/toc.py`（行渲染 + `reveal_offset`）、`utils/toc.py`（`compute_toc` / `active_entry_index`）、`styles.py`（`outline_heading_size` 13.5→11 / `outline_heading_weight` W_700→W_400） | `CHANGELOG.md`「大纲跟随光标」、`tests/test_outline_active.py`、`tests/test_outline_color.py` |
 | Git 版本管理（面板/差异/历史/分支/同步） | `services/git/`（`runner`/`porcelain`/`repository`/`difftext`/`models`/`errors`）、`app/_git_controller.py`、`views/git_panel.py`、`views/git_diff.py`、`views/git_branch_menu.py`、`views/git_widgets.py` | `CHANGELOG.md`「Git 版本管理」、`README.md`「Git 版本管理」、`tests/test_git_*.py` |
 | 文件 IO/打开/保存/导出/最近文件 | `app/_file_io_ops.py`、`services/file_io.py`、`services/document_loader.py`、`services/export.py`、`services/clipboard_html.py`、`services/html_to_markdown.py` | `README.md`「文件与导出」 |
 | 自动保存/备份/崩溃恢复 | `app/autosave.py`、`services/backup.py`、`services/recovery.py`、`app/_backup_controller.py`、`views/recovery_dialog.py` | `config/settings.py` 注释、`README.md` |

@@ -5,11 +5,13 @@
 
 本模块只用两个信号表达两件事，二者不重叠——
 
-1. **层级 = 缩进 + 字重**，不用颜色。所有条目文字同色（正文色 `c.text`），
-   级别只体现在左侧缩进（每级 14px）与字重（`styles.outline_heading_weight`，
-   编辑区字重整体降一档）。侧栏是导航栏：扫读靠位置与粗细，层级不该占一种颜色。
-2. **「现在在这一节」= 主题色高亮那一行**。光标落在哪个段落，就高亮它所属性
-   章节的条目（= 光标行之前最近的一条标题）；字体色转 `c.link` + 12% 主题色底。
+1. **层级 = 缩进 + 字号 + 字重**，不用颜色。所有条目文字同色（正文色 `c.text`），
+   级别只体现在左侧缩进（每级 14px）、字号（`styles.outline_heading_size`，
+   13.5→11 等差 -0.5）与字重（`styles.outline_heading_weight`，编辑区字重降一档）。
+   三者**同向递减**：越高越靠左、越大、越粗，扫一眼不必记映射表。侧栏是导航栏，
+   扫读靠位置与大小/粗细，层级不该占一种颜色。
+2. **「现在在这一节」= 主题色高亮那一行**。光标落在哪个段落，就高亮它**所属
+   章节**的条目（= 光标行之前最近的一条标题）；字体色转 `c.link` + 12% 主题色底。
    底色与文件树「当前文件」是同一套皮肤（`views/_widgets._list_item` 的 active），
    于是「列表里的当前项」全站只有一个长相。
 
@@ -30,12 +32,12 @@ from cs_markdown_editor.styles import (
     FONT_MAIN,
     Spacing,
     get_colors,
+    outline_heading_size,
     outline_heading_weight,
 )
 from cs_markdown_editor.views._widgets import _empty_hint, _list_item
 
 _INDENT_STEP = 14  # 每级缩进（逻辑 px）
-_TEXT_SIZE = 12  # 条目标题字号
 _ROW_H = 28  # 行高（含内边距）：定长行 → ListView item_extent 精确 + 跟随滚动可算
 _LIST_PAD = Spacing.XS  # ListView 上下内边距（间隙，也是跟随滚动的呼吸位）
 _REVEAL_DURATION = 160  # 跟随滚动动画时长（ms）：短到不拖沓，长到看得见去向
@@ -67,7 +69,8 @@ def OutlineRow(
             controls=[
                 ui.Text(
                     value=text,
-                    size=_TEXT_SIZE,
+                    # 字号随级别递减（13.5→11），与字重、缩进同向
+                    size=outline_heading_size(level),
                     # 当前章节：文字转主题色（"文字同步高亮"）；其余统一正文色
                     color=c.link if active else c.text,
                     font_family=FONT_MAIN,

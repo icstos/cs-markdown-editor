@@ -9,8 +9,9 @@
 
 1. **侧栏条目不按级别换色**：所有条目的文字都是正文色 `c.text`（唯一的例外是
    当前章节那一条，用主题色 `c.link`——那是「当前位置」信号，不是级别信号）；
-2. **层级仍逐级可辨**：缩进 (lvl-1)*14px + 字重 `outline_heading_weight(lvl)`
-   （= 编辑区字重整体降一档，防止 12px 小字糊成一团）；
+2. **层级仍逐级可辨**：缩进 (lvl-1)*14px + 字号 `outline_heading_size(lvl)`
+   （13.5→11 等差 -0.5）+ 字重 `outline_heading_weight(lvl)`（= 编辑区字重整体降一档）。
+   三者同向递减：级别越高越靠左、越大、越粗；
 3. **文档内 `[toc]` 卡片保持不变**：它嵌在正文里、与标题同处一个阅读上下文，
    仍按级别着色，且与编辑区标题**同源**（同一取色口 `heading_text_color`）。
 
@@ -31,10 +32,12 @@ from cs_markdown_editor.models.document import BlockType
 from cs_markdown_editor.parser import parse_markdown
 from cs_markdown_editor.styles import (
     _HEADING_WEIGHTS,
+    _OUTLINE_HEADING_SIZES,
     _OUTLINE_HEADING_WEIGHTS,
     block_text_size,
     get_colors,
     heading_text_color,
+    outline_heading_size,
     outline_heading_weight,
 )
 from cs_markdown_editor.utils.toc import compute_toc
@@ -81,7 +84,7 @@ def _editor_heading_styles(doc) -> dict[int, tuple[str, ft.FontWeight]]:
 
 
 def _outline_rows(mode, active: int | None = None):
-    """渲染侧栏大纲，按行返回 (文字, 文字色, 字重, 左缩进, 底色)。"""
+    """渲染侧栏大纲，按行返回 (文字, 文字色, 字重, 左缩进, 底色, 字号)。"""
     doc = _heading_doc()
     entries = compute_toc(doc)
 
@@ -103,6 +106,7 @@ def _outline_rows(mode, active: int | None = None):
                     text.weight,
                     node.padding.left,
                     node.bgcolor,
+                    text.size,
                 )
         return [rows[k] for k in sorted(rows, key=lambda k: int(k.split("-")[1]))]
     finally:
@@ -247,8 +251,46 @@ def test_outline_weight_helper_falls_back_for_unknown_level():
 def test_outline_weight_matches_the_helper(mode):
     """渲染出来的字重确实走 outline_heading_weight（而不是另写一套）。"""
     rows = _outline_rows(mode)
-    for (_text, _color, weight, _left, _bg), lv in zip(rows, LEVELS, strict=True):
+    for (_text, _color, weight, _left, _bg, _size), lv in zip(rows, LEVELS, strict=True):
         assert weight == outline_heading_weight(lv)
+
+
+# ---------------------------------------------------------------------------
+# 2b. 字号：与字重同向递减，六级各差 0.5px，下限 11px
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_outline_size_steps_down_half_a_point_per_level(mode):
+    """六级各差 0.5px（等差）：H1 13.5 → H6 11，读起来是均匀的梯度而非跳变。"""
+    sizes = [row[5] for row in _outline_rows(mode)]
+    assert sizes == [13.5, 13.0, 12.5, 12.0, 11.5, 11.0], f"字号阶梯不符：{sizes}"
+    steps = {round(a - b, 2) for a, b in itertools.pairwise(sizes)}
+    assert steps == {0.5}, f"相邻级别应恒差 0.5px：{steps}"
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_outline_size_and_weight_never_disagree(mode):
+    """字号与字重**同向**：不会出现「更高级却更小/更细」的矛盾层级。"""
+    rows = _outline_rows(mode)
+    sizes = [row[5] for row in rows]
+    weights = [_weight_num(row[2]) for row in rows]
+    assert sizes == sorted(sizes, reverse=True), f"字号未随级别递减：{sizes}"
+    assert weights == sorted(weights, reverse=True), f"字重未随级别递减：{weights}"
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_outline_size_stays_legible(mode):
+    """最小档不低于 11px：侧栏正文色中文在该下限以上才不糊（1.5 倍缩放 ≈16.5 物理像素）。"""
+    assert min(row[5] for row in _outline_rows(mode)) >= 11.0
+
+
+def test_outline_size_matches_the_helper():
+    """渲染出来的字号确实走 outline_heading_size，越界回退最小档（不变成 0 号字）。"""
+    for lv in LEVELS:
+        assert outline_heading_size(lv) == _OUTLINE_HEADING_SIZES[lv]
+    assert outline_heading_size(0) == 11.0
+    assert outline_heading_size(9) == 11.0
 
 
 # ---------------------------------------------------------------------------

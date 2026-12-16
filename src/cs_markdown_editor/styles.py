@@ -262,10 +262,10 @@ def block_weight(block_type: BlockType, level: int = 0) -> ui.FontWeight:
     return ui.FontWeight.NORMAL
 
 
-# 大纲条目的字重递进：把上面的编辑区字重**整体降一档**（800→700…500→400）。
-# 不是另起一套配色/粗细，而是同一套层级在另一档字号下的换算——编辑区标题是
-# 30→15px，大纲条目只有 12px，照搬 W_800 会糊成一团。降档后「大纲里的粗细顺序」
-# 与「正文里的粗细顺序」逐级一致，且相邻级别仍差 ≥100（不产生同重级别）。
+# 大纲条目的**字重**递进：把上面的编辑区字重整体降一档（800→700…500→400）。
+# 不是另起一套粗细，而是同一套层级在另一档字号下的换算——编辑区标题是 30→15px，
+# 大纲条目只有 11~13.5px，照搬 W_800 会糊成一团。降档后「大纲里的粗细顺序」与
+# 「正文里的粗细顺序」逐级一致，相邻级别仍差 ≥100（不产生同重级别）。
 # tests/test_outline_color.py 守护这条对应关系。
 _OUTLINE_HEADING_WEIGHTS: dict[int, ui.FontWeight] = {
     1: ui.FontWeight.W_700,
@@ -276,10 +276,34 @@ _OUTLINE_HEADING_WEIGHTS: dict[int, ui.FontWeight] = {
     6: ui.FontWeight.W_400,
 }
 
+# 大纲条目的**字号**阶梯：13.5 → 11，等差 -0.5（六级共 2.5px 跨度）。
+# 为什么不照搬编辑区那套 30→15：那是按「正文 16px」设计的，等比缩到 12px 一档后
+# H5/H6 只剩 7px，读不动。侧栏是 240px 宽的导航栏，字号能在 3px 内做出六级可辨的
+# 落差就足够——其余层级差由字重（上表，逐级 -100）与缩进（每级 14px）承担，三者
+# 同向递减，所以「粗 + 大 + 淡」永远指向更高的级别，不需要记映射表。
+# 下限 11px：正文色的中文在 1.5 倍缩放下约 16.5 物理像素，再小就开始糊。
+_OUTLINE_HEADING_SIZES: dict[int, float] = {
+    1: 13.5,
+    2: 13.0,
+    3: 12.5,
+    4: 12.0,
+    5: 11.5,
+    6: 11.0,
+}
+
 
 def outline_heading_weight(level: int) -> ui.FontWeight:
     """大纲条目字重（侧栏大纲 / 文档内 [toc] 卡片共用）。"""
     return _OUTLINE_HEADING_WEIGHTS.get(level, ui.FontWeight.NORMAL)
+
+
+def outline_heading_size(level: int) -> float:
+    """大纲条目字号（侧栏大纲专用；文档内 [toc] 卡片按卡片自身字号体系缩放）。
+
+    与 `outline_heading_weight` 同向递减：级别越高越大越粗。越界回退 11px（最小档），
+    保证「算错级别」只会得到最弱的一条，而不是突然变成 0 号字。
+    """
+    return _OUTLINE_HEADING_SIZES.get(level, 11.0)
 
 
 def heading_text_color(level: int, c: Colors | None = None) -> str:

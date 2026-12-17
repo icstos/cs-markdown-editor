@@ -56,7 +56,11 @@ from cs_markdown_editor.views.editor._multi_cursor import build_multi_cursor
 from cs_markdown_editor.views.editor._navigation import build_navigation
 from cs_markdown_editor.views.editor._outward import build_outward
 from cs_markdown_editor.views.editor._raw_mode import build_raw_mode
-from cs_markdown_editor.views.editor._render import build_line_controls, line_padding
+from cs_markdown_editor.views.editor._render import (
+    build_line_controls,
+    line_padding,
+    window_extent,
+)
 from cs_markdown_editor.views.editor._replace import build_replace
 from cs_markdown_editor.views.editor._scroll import build_scroll
 from cs_markdown_editor.views.raw_editor import RawEditor
@@ -921,8 +925,25 @@ def MarkdownEditor(
         # 窗口 + 留白 == 文档总高（同一份行偏移前缀和）。padding 是常量，
         # Flutter 无需布局即计入 maxScrollExtent → 滚动条长度与末页可达性正确。
         _pad_top, _pad_bottom = line_padding(ctx, _win)
+        # **滚动条长度必须只由内容决定**（这是"滚动条抖动、不跟手"的根因修复）。
+        #
+        # 窗口化下 Flutter 的 `maxScrollExtent` 不是内容总高，而是外推值：
+        #     leading + (已布局项总高 / 已布局项数) × 剩余项数
+        # 「已布局项」只是视口 + cache 那几行，平均高度随视口移动而变；窗口外扩时
+        # 项数又变。于是滚动条长度被反复重算，文档被钳制到新的最大值 —— 实测一次
+        # 翻页里 max 从 84483 掉到 49578（-25%），拖动时"抖动、不跟手"。
+        #
+        # 把 `cache_extent` 覆盖整个已构建窗口，Flutter 就把窗口里**每一项**都布局
+        # 出来，外推项数归零：max = 已布局项总高 + 上下留白 = 文档真实总高（与
+        # `estimate_line_offset` 同一把尺子，已构建行用实测高度）。它是**内容的函数**，
+        # 与窗口大小、视口位置无关 → 滚动条长度恒定，与文档位移 1:1。
+        #
+        # 代价：窗口里新增的行在**扩窗那一刻**被布局（原来分散在滚动过程中）。
+        # 外扩步长 _WINDOW_CHUNK 已把每次突发压到一屏量级，总布局量与原来相同。
+        _cache_extent = max(0.0, window_extent(ctx, _win) / 2.0)
     else:
         line_controls = []
+        _cache_extent = 0.0
 
     # ============ 渲染树 ============
     return ui.KeyboardListener(
@@ -994,8 +1015,10 @@ def MarkdownEditor(
                         ),
                         # ListView 虚拟化(build_controls_on_demand=True 默认):
                         # 仅构建视口内可见行,数千行文档不卡顿。maxScrollExtent
-                        # 由首项高度估算,_scroll.py 的两步滚动逻辑已为此设计
-                        # (视口外行无实测高度 → 先估算滚动触发构建再精确贴顶)。
+                        # 由已布局项 + cache_extent 决定（见上方 _cache_extent 说明），
+                        # _scroll.py 的两步滚动逻辑仍然负责"视口外行无实测高度 →
+                        # 先估算滚动触发构建再精确贴顶"。
+                        cache_extent=_cache_extent,
                         on_scroll=scroll_cbs["on_scroll"],
                         clip_behavior=ui.ClipBehavior.HARD_EDGE,
                     ),

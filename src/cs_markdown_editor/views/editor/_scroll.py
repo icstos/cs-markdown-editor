@@ -17,8 +17,10 @@ _get_cursor_row_col / _build_highlight_map
 - asyncio（scroll_to 协程 await / sleep）
 - flet（ft.context.page.run_task 调度协程）
 - models（BlockType：块类型判定）
-- styles（FONT_MAIN / block_text_size：字号与行高估算）
-- utils.segment_helpers（is_fence / line_raw：行级判定与源码）
+- styles（block_text_size：字号与行高估算）
+- utils.segment_helpers（is_fence：行级判定）
+- views.pixel_layout（_block_padding / _compute_wrap_width / _line_visual_layout：
+  块内边距、可用宽度与渲染层同一换行算法）
 - views._editor_helpers（_build_offset_prefix / _build_highlight_map 纯函数实现）
 
 设计要点：
@@ -37,18 +39,27 @@ import bisect
 import contextlib
 
 import ui
+from ui.input.code import _HEADER_H as _CODE_HEADER_H
+from ui.input.code import LINE_HEIGHT as _CODE_LINE_HEIGHT
 
 from cs_markdown_editor.models.document import BlockType
-from cs_markdown_editor.styles import FONT_MAIN, block_text_size
+from cs_markdown_editor.styles import block_text_size
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
-from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
-from cs_markdown_editor.utils.text_layout import measure_text_width
 from cs_markdown_editor.views._editor_helpers import (
     _build_highlight_map as _build_highlight_map_impl,
 )
 from cs_markdown_editor.views._editor_helpers import _build_offset_prefix
 from cs_markdown_editor.views.editor._contracts import ScrollEnv
-from cs_markdown_editor.views.pixel_layout import _block_padding, _compute_wrap_width
+from cs_markdown_editor.views.pixel_layout import (
+    _block_padding,
+    _compute_wrap_width,
+    _line_visual_layout,
+)
+from cs_markdown_editor.views.table_view import _DATA_ROW_H, _HEAD_ROW_H, _TB_H
+
+# 代码块的高度常量直接取 cs-ui 渲染端的值：行高是 1.5（不是正文的 line_height 1.6）、
+# 头部工具栏 22px。用错常量会让代码块被高估 ~10px/块，滚动条长度随代码块被实测
+# 而逐块回落（1600 行文档里 18 个代码块累计 ≈180px 的跳动）。
 
 
 def _run_task_safe(page, coro_fn, *args, **kwargs) -> None:
@@ -210,8 +221,8 @@ def build_scroll(ctx: ScrollEnv):
         - CODE：头部工具栏 + 每代码行 + padding（多行内容必须计入）
         - 围栏块（MATH/HR/TOC/TABLE）：占位单行高
         - 普通行：num_vlines × text_h + padding（软换行变量高度）
-          · 优先用 LineLayoutCache 的精确视觉行数
-          · 回退：measure_text_width(raw) / wrap_width 估算
+          · 视觉行数用渲染层同一算法 `_line_visual_layout`（与渲染 / 光标共用，
+            估算值 == 实测值；早期写法拿 raw 源码宽度估，会把不渲染的标记算进去）
         """
         cache = ctx.line_heights_ref.current
         cached = cache.get(li)
@@ -244,34 +255,42 @@ def build_scroll(ctx: ScrollEnv):
         if line.block_type == BlockType.CODE:
             code = line.segments[0].text if line.segments else ""
             code_lines = max(1, code.count("\n") + 1)
-            # 头部工具栏(~28) + 代码行(14×line_height) + 容器 padding(~12)
-            return 28 + code_lines * 14 * ctx.line_height + 12
+            # 头部工具栏 + 代码行（cs-ui 的行高常量）+ 容器 padding
+            return _CODE_HEADER_H + code_lines * base * _CODE_LINE_HEIGHT + 12
         # 围栏块（MATH/TOC/TABLE）：占位单行高（实际高度由原生控件决定）
-        if line.block_type in (BlockType.MATH, BlockType.TOC, BlockType.TABLE):
+        if line.block_type == BlockType.TABLE:
+            # 表格是「连续 TABLE 行合并为**一个** TableView」渲染的，而 TableView
+            # 不上报尺寸（没有 on_line_size_change），所以模型必须自己把整组高度算准，
+            # 否则每张表偏小 ~24px，滚动条长度随表格被布局而变长（1600 行文档里
+            # 10 张表累计 ≈260px 的跳动）。整组高度 = 工具栏 + 表头行 + 数据行 × 行高
+            # + 容器纵向内边距，全部取渲染端同一组常量；**组内每一行都取同一值**
+            # （组高 / 组行数），前缀和在组内与组外才都对得上——只从本行向后数会
+            # 让组内最后一行拿到整组高度，组高被重复计入。
+            lines = ctx.document.lines
+            start = li
+            while start > 0 and lines[start - 1].block_type == BlockType.TABLE:
+                start -= 1
+            k = 1
+            while start + k < len(lines) and lines[start + k].block_type == BlockType.TABLE:
+                k += 1
+            data_rows = max(0, k - 2)  # 表头 + 分隔行 + 数据行
+            group_h = _TB_H + _HEAD_ROW_H + data_rows * _DATA_ROW_H + 4
+            return group_h / k
+        if line.block_type in (BlockType.MATH, BlockType.TOC):
             return base * ctx.line_height + 4
         # HR 行：padding 8+8（与 _block_padding 一致），单视觉行文本 + 上下间距
         if line.block_type == BlockType.HR:
             return base * ctx.line_height + 16
-        # 普通行：估算视觉行数（软换行）
-        # 优先用 LineLayoutCache 的精确视觉行数
-        layout_cache = ctx.layout_cache_ref.current
-        if layout_cache is not None:
-            layout = layout_cache.get(li)
-            if layout is not None:
-                return layout.num_vlines * base * ctx.line_height + 4
-        # 回退：用 measure_text_width 估算视觉行数
-        # （文本测量 / 布局常量走模块级导入：这是 O(行数) 的热路径，
-        #   函数内 import 的模块查找在这里是纯浪费）
+        # 普通行：视觉行数用**渲染层同一算法**（_line_visual_layout）算，而不是拿
+        # line.raw 的宽度估。旧写法的坑：raw 含 `**` `~~` 反引号等**不渲染**的标记，
+        # 宽度被系统性高估，行被算成多一个视觉行（实测 1600 行文档总高高估 73%），
+        # 于是滚动条长度随行被实测而逐级回落、拇指跟着跳。布局算法与渲染共用一份，
+        # 估算值与实测值一致，总高从一开始就对。
         _, _, left_pad = _block_padding(line)
         cw = ctx.content_width if ctx.content_width is not None else float("inf")
         wrap_width = _compute_wrap_width(cw, left_pad)
-        raw = _line_raw(line)
-        if wrap_width != float("inf") and raw:
-            est_w = measure_text_width(raw, FONT_MAIN, base)
-            num_vlines = max(1, int(est_w / wrap_width) + 1)
-        else:
-            num_vlines = 1
-        return num_vlines * base * ctx.line_height + 4
+        vlines = _line_visual_layout(line, base, wrap_width)
+        return len(vlines) * base * ctx.line_height + 4
 
     def _offset_prefix() -> list[float]:
         """行偏移前缀和（O(n) 一次性构建，后续 O(1)/O(log n) 复用）。

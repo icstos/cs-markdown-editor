@@ -553,6 +553,30 @@ def block_edging(c: Colors, accent: str | None = None) -> ui.Border:
     )
 
 
+def scrollbar_theme(mode: ui.ThemeMode) -> ui.ScrollbarTheme:
+    """滚动条主题（文档区 / 大纲列 / 表格内共用，单一来源）。
+
+    可见性口径：**静止时不可见，滚动或移到滚动条上时可见**。
+    - `thumb_visibility=False`：拇指只在滚动（含程序化滚动 / 拖拽）时出现，静止后
+      淡出——不是常显（常显会让长文档的侧边一直挂着一条竖条，喧宾夺主）；
+    - `track_visibility=True`：轨道**跟着拇指走**，拇指不可见时轨道也不可见，
+      于是「静止时整条滚动条都不可见」，出现时是「轨道 + 拇指」一体出现；
+    - 几何：8px 细柄、圆角 4（`Radius.MD`），中性色（拇指用 `Colors.text` 降不透明度，
+      轨道用 `Colors.border`），不占用「主题色只留给高亮」的配额。
+    """
+    c = get_colors(mode)
+    return ui.ScrollbarTheme(
+        thickness=8,
+        radius=Radius.MD,
+        thumb_visibility=False,
+        track_visibility=True,
+        thumb_color=ui.Colors.with_opacity(
+            0.30 if mode == ui.ThemeMode.LIGHT else 0.45, c.text
+        ),
+        track_color=c.border,
+    )
+
+
 def focus_ring(color: str, is_dark: bool = False) -> list[ui.BoxShadow]:
     """输入框聚焦时的外扩描边（focus ring）。
 

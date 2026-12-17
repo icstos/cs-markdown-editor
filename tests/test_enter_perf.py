@@ -105,20 +105,24 @@ def _host_ctx(h):
 def test_line_insert_does_not_remeasure_the_whole_document(app_harness, monkeypatch):
     """插入一行 → 行高估算只量「新行」附近，不重测全文（O(1) 而非 O(n)）。
 
-    改前：行数变化使前缀和失效，重建时 1600 行逐行 `measure_text_width`
-    （一次 Enter 3~10ms，且随文档变长线性增长）。改后按行对象身份记忆。
+    改前：行数变化使前缀和失效，重建时 1600 行逐行做文本测量
+    （一次 Enter 3~10ms，且随文档变长线性增长）。改后按行对象身份记忆，
+    只有**指纹变了**的行（新插入的行）才重新走一遍布局测量。
     这里用**调用计数**断言：与机器快慢无关，插入一次只允许个位数测量。
+
+    测量点在 `views/pixel_layout`（行高估算与渲染共用 `_line_visual_layout`，
+    内部逐段测量文本宽度），所以计数挂在那里，而不是 `_scroll` 模块。
     """
-    from cs_markdown_editor.views.editor import _scroll as scroll_mod
+    from cs_markdown_editor.views import pixel_layout as pl
 
     calls = {"n": 0}
-    real = scroll_mod.measure_text_width
+    real = pl.measure_text_width
 
     def _counting(*args, **kwargs):
         calls["n"] += 1
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(scroll_mod, "measure_text_width", _counting)
+    monkeypatch.setattr(pl, "measure_text_width", _counting)
     app_harness.press_enter()
     assert calls["n"] <= 5, f"一次 Enter 重新测量了 {calls['n']} 行行高（应只量新行附近）"
 

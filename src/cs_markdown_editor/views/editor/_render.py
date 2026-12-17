@@ -145,6 +145,17 @@ def line_padding(ctx, window: tuple[int, int] | None) -> tuple[float, float]:
     return max(0.0, top), max(0.0, bottom)
 
 
+def window_extent(ctx, window: tuple[int, int] | None) -> float:
+    """**已构建窗口**的总高（与 `line_padding` 同一把尺子）。
+
+    用来给 ListView 设 `cache_extent`：让 Flutter 把窗口里每一项都布局出来。
+    见 `editor/__init__.py` 的 `cache_extent` 说明——不这么做的话滚动条长度
+    由外推决定，会随窗口外扩与视口移动而变。
+    """
+    lo, hi = resolve_window(ctx.document, window)
+    return max(0.0, ctx.estimate_line_offset(hi) - ctx.estimate_line_offset(lo))
+
+
 def build_line_controls(
     ctx,
     stable_cbs: dict[str, Callable],

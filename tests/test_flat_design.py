@@ -313,6 +313,55 @@ def test_block_edging_is_the_single_line_source():
         assert accented.top.width == 1 and accented.right.width == 1
 
 
+# ---------------------------------------------------------------------------
+# 滚动条：静止不可见，悬停 / 滚动时可见
+# ---------------------------------------------------------------------------
+
+
+def test_scrollbar_hidden_when_idle_visible_on_hover_or_scroll():
+    """滚动条可见性口径：静止不可见，移到滚动条上或滚动时可见。
+
+    `thumb_visibility=False` 是这条口径的开关：True 会让它常显（长文档侧边一直
+    挂着一条竖条），False 才让拇指只在滚动（含程序化滚动 / 拖拽）时出现、静止后
+    淡出。轨道 `track_visibility=True` 表示**跟着拇指走**——拇指不可见时轨道也不
+    可见，于是静止时整条滚动条都不可见，出现时是「轨道 + 拇指」一体出现。
+    """
+    from cs_markdown_editor.styles import scrollbar_theme
+
+    for mode in (ft.ThemeMode.LIGHT, ft.ThemeMode.DARK):
+        t = scrollbar_theme(mode)
+        assert t.thumb_visibility is False, "滚动条又被设成常显了"
+        assert t.track_visibility is True, "轨道必须跟着拇指，否则静止时会留一条空轨道"
+        # 几何：细柄 + 圆角取 token（不写死数字）
+        assert t.thickness == 8
+        assert t.radius == Radius.MD
+        # 中性色：拇指用正文色降不透明度，轨道用边框色，不占用"主题色只留给高亮"的配额
+        c = get_colors(mode)
+        assert t.thumb_color.startswith("#") or isinstance(t.thumb_color, str)
+        assert t.track_color == c.border
+        # 两套主题的拇指不透明度不同（暗底需要更亮才看得见）
+    assert scrollbar_theme(ft.ThemeMode.LIGHT).thumb_color != scrollbar_theme(
+        ft.ThemeMode.DARK
+    ).thumb_color
+
+
+def test_scrollbar_theme_is_shared_by_all_scrollables():
+    """滚动条主题只由 `styles.scrollbar_theme` 一处产出（文档区 / 大纲列 / 表格共用）。
+
+    `bootstrap` 里不得再就地手写一份 ScrollbarTheme：两处各写各的，迟早会漂出
+    不同的粗细或可见性。这里扫源码确认只有这一处构造。
+    """
+    root = Path(__file__).resolve().parent.parent
+    hits = []
+    for path in (root / "src").rglob("*.py"):
+        if "styles.py" in path.name:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "ScrollbarTheme(" in text:
+            hits.append(path.name)
+    assert not hits, f"ScrollbarTheme 在别处被就地构造：{hits}"
+
+
 def test_math_markdown_style_is_unaffected():
     """回归护栏：本文件依赖 FONT_MONO 常量存在（导入即验证样式模块可加载）。"""
     assert FONT_MONO

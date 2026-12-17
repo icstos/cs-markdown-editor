@@ -39,6 +39,7 @@
 | 文件夹实时监测（文件树刷新） | `views/sidebar.py`（`poll_fs_changes`）、`tests/test_fs_watch.py` | `README.md`「文件与导出」 |
 | 侧边栏文件树/拖拽/右键菜单/搜索 | `views/sidebar.py`、`app/_file_dialogs.py` | `.trae/documents/vscode-style-file-tree.md`、`.trae/documents/sidebar-search-enhancement.md`、`.trae/documents/sidebar-drag-resize-fix.md` |
 | 右侧大纲列（标题树 / 光标跟随高亮 / 跟随滚动） | `views/outline_panel.py`（列 + `OutlineFocus` 信号 + 滚动跟随）、`views/toc.py`（行渲染 + `reveal_offset`）、`utils/toc.py`（**行对象**口径 `compute_toc_nodes` / `toc_heading_signature` / `line_indices` / `active_node_index`；行号口径 `compute_toc` / `active_entry_index` 供 `[toc]` 卡片）、`styles.py`（`outline_heading_size` 13.5→11 / `outline_heading_weight` W_700→W_400） | `CHANGELOG.md`「大纲跟随光标」、`tests/test_outline_active.py`、`tests/test_outline_color.py` |
+| 滚动范围 / 行高估算 / 窗口化 | `views/editor/_scroll.py`（`_estimate_line_height` / `_offset_prefix` / `cache_extent` 口径）、`views/editor/_render.py`（`line_padding` / `window_extent`）、`views/editor/__init__.py`（ListView 装配）、`bootstrap.py`（`ScrollbarTheme`） | `CHANGELOG.md`「滚动条抖动」、`README.md`「滚动范围只由内容决定」、`tests/test_scroll_extent.py` |
 | 视觉口径：块边界 / 圆角 / 阴影 | `styles.py`（`block_edging` / `Elevation` / `card_shadow` / `Radius`）、`views/code_block.py`、`views/table_view.py`、`views/line_view.py`、`views/_frontmatter.py` | `CHANGELOG.md`「扁平化」、`README.md`「扁平化：文档流块没有阴影」、`tests/test_flat_design.py` |
 | 编辑器行渲染 / 行身份 / 行控件复用 | `views/editor/_render.py`（行装配 + `RowCache` 装配）、`views/line_view.py`（分支 + `_size_cb`）、`views/rendered_line.py`（渲染层）、`views/_block_frame.py`（`line_key`）、`utils/line_index.py`（行 → 当前行号）、`views/_row_cache.py`（props 复用）、`models/document.py`（`Line.uid`） | `CHANGELOG.md`「行控件按身份重建为零」、`tests/test_line_identity.py`、`tests/test_line_size_report.py`、`tests/test_enter_perf.py` |
 | Git 版本管理（面板/差异/历史/分支/同步） | `services/git/`（`runner`/`porcelain`/`repository`/`difftext`/`models`/`errors`）、`app/_git_controller.py`、`views/git_panel.py`、`views/git_diff.py`、`views/git_branch_menu.py`、`views/git_widgets.py` | `CHANGELOG.md`「Git 版本管理」、`README.md`「Git 版本管理」、`tests/test_git_*.py` |
@@ -88,6 +89,20 @@
 - 禁止给行视图（`LineView` / `RenderedLine` / `code_block` / `_frontmatter` / `_render_math_block`）
   传行号参数或在渲染期把行号塞进闭包：它们按行身份复用，上方插入一行时**不会重建**，闭包里
   的旧行号会让"点击跳错行"（只在插入过一行之后复现）。行号一律在事件回调里现查（`_li()`）。
+- 禁止让**滚动范围**依赖窗口大小、视口位置或估算口径：滚动条长度来自 Flutter 的
+  `maxScrollExtent`，窗口化下它是「已布局项平均高 × 剩余项数」的**外推值**，会随视口
+  移动与窗口外扩而变（实测一次翻页里从 84537 掉到 49578，-25%，滚动条抖动、不跟手）。
+  两条铁律：(1) **行高估算必须等于渲染口径**——文本行用渲染层同一算法
+  `_line_visual_layout` 数视觉行，**不许**拿 `line.raw` 的宽度估（raw 含 `**`、反引号等
+  不渲染的标记，会系统性高估、每行多算一行）；代码块用 cs-ui 的 `LINE_HEIGHT`(1.5) 与
+  `_HEADER_H`，不是正文的 `line_height`(1.6)；表格按渲染端常量算**整组**高度且组内每行同值。
+  (2) ListView 必须设 `cache_extent` 覆盖整个已构建窗口（= 窗口总高一半），让 Flutter
+  把窗口里每一项都布局出来、外推项数归零。护栏：`tests/test_scroll_extent.py`。
+- 禁止把滚动条设成**常显**：滚动条可见性口径是「静止不可见、移到滚动条上或滚动时可见」，
+  由 `styles.scrollbar_theme(mode)` 一处产出（`thumb_visibility=False` + `track_visibility=True`，
+  轨道必须跟着拇指走，否则静止时会残留空轨道）。`ScrollbarTheme(` 只允许出现在 `styles.py`，
+  不得在 `bootstrap` 或各视图里就地构造（两处各写各的迟早漂出不同的粗细或可见性）。
+  护栏：`tests/test_flat_design.py`。
 - 禁止给 `_block_frame.wrap_block(on_size_change=…)` 传**两参数**的回调：它的契约是「只回传高度」，
   行号由 `LineView._size_cb` 在事件时刻现查。传错不会在夹具里报错（无头环境从不触发布局事件），
   只会在真机上每次布局抛 `TypeError: missing 1 required positional argument: 'height'`
@@ -170,7 +185,7 @@
 - 禁止给全局窗口级动作的键位匹配只读单层配置：`_GLOBAL_ACTIONS` 的执行早于 layer 判定（保证两层行为一致），键位必须经 `KeyDispatcher._global_targets()` 取**浏览层 ∪ 编辑层 ∪ 表内默认**（并剔除空串，否则纯修饰键事件 `combo == ""` 会误触发）。只读浏览层会让「设置 → 快捷键」里编辑态那行改的键位被静默忽略。
 - 禁止让 `toggle_word_wrap` 脱离 `alt+z`：README 核心特性、状态栏 tooltip、上下文菜单三处都向用户承诺 `Alt+Z`（VSCode 约定），默认键位必须与之一致；改键位时三处文档 + `DEFAULT_SHORTCUTS` + `_GLOBAL_ACTIONS` 必须同步（`tests/test_shortcut_reachability.py` 守护）。
 - 禁止在解析路径放弃 `models/document.py` 的 `new_segment` / `new_line` / `new_document` 快速构造器（回退到常规 dataclass 构造），后果：构造器逐个字段触发 observable 通知，3 千行文档解析/构造耗时回到 2.4s 级。注意 `segments` / `lines` 仍须包装为 `ObservableList` 且归属正确对象，否则编辑期的原地变更（`insert` / `__setitem__` / `__del__`）不触发重渲染。
-- 禁止把行视图窗口化的未构建区改回「占位控件」，**必须**用 `ListView.padding`（`views/editor/_render.py` 的 `line_padding()`，常量、零列表项）。后果：占位控件是列表项，而 `build_controls_on_demand` 下 Flutter 的 `maxScrollExtent` 由「已布局项平均高 × 项数」外推、**只认真正布局过的项**——占位落在布局窗口外就永远不被计入，实测 1555 行文档滚动范围只剩 4793px（真值 ≈50000），文档后 90% 滚不到；同时项数 = 总行数，编辑期控件树 diff 成本退化为 O(文档总行数)（实测单次重渲染 4.46ms → 39.58ms）。
+- 禁止把行视图窗口化的未构建区改回「占位控件」，**必须**用 `ListView.padding`（`views/editor/_render.py` 的 `line_padding()`，常量、零列表项）。后果：占位控件是列表项，而 `build_controls_on_demand` 下 Flutter 的 `maxScrollExtent` 由「已布局项平均高 × 项数」外推、**只认真正布局过的项**——占位落在布局窗口外就永远不被计入，实测 1555 行文档滚动范围只剩 4793px（真值 ≈50000），文档后 90% 滚不到；同时项数 = 总行数，编辑期控件树 diff 成本退化为 O(文档总行数)（实测单次重渲染 4.46ms → 39.58ms）。注意 padding 只解决「未构建区」，**已构建区**的范围还要靠 `cache_extent` 覆盖整个窗口（见上一条「滚动范围」铁律），两者缺一不可：只有 padding 时，已构建项仍走外推，范围随视口移动而变。
 - 必须成对使用 `_render.resolve_window()` 的归一化结果：`build_line_controls()` 构建的行区间与 `line_padding()` 计算出的留白必须来自**同一次**窗口归一化（含表格边界对齐 `_snap_window`），否则表格行高度会被重复或漏算，总高不再守恒（`tests/test_large_doc_open.py::test_padding_accounts_for_table_snapped_window` 守护）。
 - 禁止为「绕过慢」而抬高 `_LARGE_DOC_LINES`（3000）或 `_WINDOW_ACTIVATE`（200）：前者是超大批量文档切源码模式的兜底防线，后者决定窗口化介入点，抬高阈值只会让「每击键重建 N 个 LineView 对象」的开销线性增长，并不解决控件个数问题。
 - 禁止让对比标签（`diff_marks` / `diff_gaps`）进入窗口化：diff 间隙容器的高度不在行偏移前缀和里，窗口外留白会算错总高导致左右两侧错位（`views/editor/__init__.py` 渲染入口已显式排除，`test_diff_mode_is_not_windowed` 守护）。

@@ -125,6 +125,11 @@ async def main(page: ui.Page):
         # 背景色由 App.apply_theme 通过 page.bgcolor 单独设置，不放在 ColorScheme
         # ColorScheme.surface 与 styles._LIGHT/_DARK.bg 对齐，保证 Flet 原生控件
         # （按钮 / 对话框 / 弹窗）与文档画布同色，无色块错位
+        # 滚动条统一走主题里的 ScrollbarTheme（单一来源，文档区 / 大纲列 / 表格
+        # 内的滚动条同一副长相）：静止时不可见，滚动或移到滚动条上时可见。
+        # 具体口径见 styles.scrollbar_theme。
+        from cs_markdown_editor.styles import scrollbar_theme
+
         page.theme = ui.Theme(
             font_family=font_family,
             color_scheme=ui.ColorScheme(
@@ -132,6 +137,7 @@ async def main(page: ui.Page):
                 on_surface="#1F2329",
                 primary="#1677FF",
             ),
+            scrollbar_theme=scrollbar_theme(ui.ThemeMode.LIGHT),
         )
         page.dark_theme = ui.Theme(
             font_family=font_family,
@@ -140,6 +146,7 @@ async def main(page: ui.Page):
                 on_surface="#E6EDF3",
                 primary="#6BA0F5",
             ),
+            scrollbar_theme=scrollbar_theme(ui.ThemeMode.DARK),
         )
         page.theme_mode = ui.ThemeMode.LIGHT
         # 去四周边缘留白：Flet 根视图默认 padding/spacing 各 10px，会在窗口四周留下

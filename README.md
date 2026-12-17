@@ -48,6 +48,13 @@
 
 加粗、斜体、行内代码、删除线、==高亮==、上标 `^x^`、下标 `~x~`、链接、图片、行内公式 `$...$`，支持组合语法（如 `***加粗斜体***`）。
 
+### 文档头文件（YAML frontmatter）
+
+- **格式化自动维护**（设置 → 编辑 →「文档头文件」可开关）：`Shift+Alt+F` 格式化时，文件无头文件则在最前添加标准头文件；格式化时按统一规则刷新「更新时间」：本次格式化改动了内容 → 当前时间；未改动内容 → 文件最后修改时间（与现有值一致则零写回）。
+- **标准 9 字段**：`类型 / 标签 / 系列 / 创建时间 / 更新时间 / 是否可评论 / 是否附带版权 / 短链接 / 摘要`；创建时间默认取文件创建时间、更新时间默认取文件最后修改时间（未保存文档回退当前时间），均可在属性卡直接修改；短链接 / 摘要为文本。
+- **语义化属性卡**：`类型 / 标签 / 系列` 从设置的预置值中用 `MultiSelect` 多选（YAML 序列化为 `[a, b]`，面板保持展开、选择累积；文档里已有但预置中已删除的值仍显示、可移除）；`是否可评论 / 是否附带版权`为 Switch 开关（开=是 / 关=否）；未知字段仍为通用键值编辑。
+- **预置值可配置**：设置面板对 `类型 / 标签 / 系列` 三组预置值提供新增（回车） / 行内修改 / 删除；配置持久化于 `settings.json`（`format_frontmatter`、`frontmatter_presets`），旧设置缺键自动补齐默认值。
+
 ### 视觉与主题
 
 - **标题色阶**：红 → 橙 → 绿 → 青 → 蓝 → 紫（H1–H6），亮 / 暗主题各自适配对比度
@@ -655,6 +662,8 @@ cs-markdown-editor/
     ├── models/
     │   └── document.py          # Segment / Line / Document（@ft.observable）
     ├── services/
+    │   ├── markdown_format.py   # 整篇 Markdown 格式化纯函数（Shift+Alt+F）
+    │   ├── frontmatter.py       # 文档头文件（YAML frontmatter）构建/更新/预置值纯函数
     │   ├── shortcuts.py         # ShortcutManager：读取/更新/重置/冲突检测 + ACTION_REGISTRY
     │   ├── shortcut.py          # .lnk 快捷方式解析（MS-SHLLINK 纯解析 + PowerShell 回退 + 缓存 + 链式展开）
     │   ├── file_io.py           # read_text / write_text（原子写入）

@@ -1,0 +1,391 @@
+"""文档头文件 UI 测试：属性卡的类型/标签/系列多选与布尔开关，以及设置面板配置。
+
+覆盖：
+1. 属性卡（views/_frontmatter）：已知字段渲染语义控件——类型/标签/系列走
+   cs-ui MultiSelect（空值显示「未选择」、已选值显示为 Chip 文本），
+   布尔字段显示 Switch 开关且切换可写回 YAML；未知字段仍为通用文本编辑。
+2. 设置面板（编辑 tab）：「文档头文件」卡片包含开关与三组预置值编辑器；
+   新增 / 修改 / 删除分别把完整映射写回 `frontmatter_presets`；
+   开关写回 `format_frontmatter`。
+3. 配置开关默认开启，且预置值在设置与属性卡之间共用同一归一化口径。
+"""
+
+import os
+import sys
+import types
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from ui import ft
+
+from cs_markdown_editor.config.settings import DEFAULT_SETTINGS
+from cs_markdown_editor.parser import parse_markdown
+from cs_markdown_editor.services.frontmatter import DEFAULT_PRESETS
+from cs_markdown_editor.services.shortcuts import ShortcutManager
+from cs_markdown_editor.utils.line_index import LineIndex
+from cs_markdown_editor.views.line_view import LineView
+from cs_markdown_editor.views.settings_dialog import SettingsDialog
+from tests.harness import RenderHarness, invoke, walk
+
+_HEADER_MD = (
+    "---\n"
+    "类型:\n"
+    "标签: [技术]\n"
+    "系列: [通用]\n"
+    "创建时间: 2026-01-01 00:00:00\n"
+    "更新时间: 2026-02-02 00:00:00\n"
+    "是否可评论: 是\n"
+    "是否附带版权: 否\n"
+    "短链接:\n"
+    "摘要:\n"
+    "---\n"
+    "正文"
+)
+
+_PRESETS = {
+    "类型": ["笔记", "文章"],
+    "标签": ["技术", "生活"],
+    "系列": ["通用", "专题"],
+}
+
+
+def _frontmatter_line():
+    doc = parse_markdown(_HEADER_MD)
+    index = LineIndex()
+    index.reset(doc.lines)
+    return doc.lines[0], index
+
+
+def _render_frontmatter(presets=_PRESETS, calls=None):
+    line, index = _frontmatter_line()
+    calls = calls if calls is not None else []
+    harness = RenderHarness()
+    try:
+        tree = harness.render(
+            lambda: LineView(
+                line,
+                index,
+                content_width=800.0,
+                theme_mode=ft.ThemeMode.LIGHT,
+                on_change_code=lambda li, text: calls.append((li, text)),
+                frontmatter_presets=presets,
+            )
+        )
+        return harness, tree, calls
+    except Exception:
+        harness.dispose()
+        raise
+
+
+def _texts(root) -> list[str]:
+    return [n.value for n in walk(root) if isinstance(n, ft.Text) and isinstance(n.value, str)]
+
+
+# ---------------------------------------------------------------------------
+# 1. 属性卡语义控件
+# ---------------------------------------------------------------------------
+
+def test_preset_fields_render_multiselect_with_presets():
+    harness, tree, _ = _render_frontmatter()
+    try:
+        texts = _texts(tree)
+        # 类型为空 → MultiSelect 占位文本；标签/系列已选值以 Chip 文本显示
+        assert "未选择" in texts
+        assert "技术" in texts
+        assert "通用" in texts
+        # 预置但未选中的选项不在折叠态里展开（不占正文文字）
+        assert "生活" not in texts
+    finally:
+        harness.dispose()
+
+
+def test_preset_fields_keep_selected_values_not_in_presets():
+    """文档里已有、但设置里已删除的值仍需显示（可移除，不被吞掉）。"""
+    harness, tree, _ = _render_frontmatter(presets={"类型": [], "标签": [], "系列": []})
+    try:
+        texts = _texts(tree)
+        assert "技术" in texts
+        assert "通用" in texts
+    finally:
+        harness.dispose()
+
+
+def test_without_presets_falls_back_to_text_field_for_preset_fields():
+    """无预置且值为空时回退文本编辑（否则用户没有任何输入入口）。"""
+    harness, tree, _ = _render_frontmatter(presets=None)
+    try:
+        texts = _texts(tree)
+        assert "未选择" not in texts
+        fields = [n for n in walk(tree) if isinstance(n, ft.TextField)]
+        assert any(f.hint_text == "值" for f in fields)
+    finally:
+        harness.dispose()
+
+
+def test_bool_fields_render_switches_and_toggle_writes_back():
+    calls: list = []
+    harness, tree, _ = _render_frontmatter(calls=calls)
+    try:
+        switches = [n for n in walk(tree) if isinstance(n, ft.Switch)]
+        assert len(switches) == 2, f"布尔字段应各有一个 Switch，实际 {len(switches)}"
+        assert [n.value for n in switches] == [True, False]
+        assert "是" not in _texts(tree) and "否" not in _texts(tree)
+
+        # 是否可评论：开 → 关
+        harness.interact(
+            invoke, switches[0].on_change,
+            types.SimpleNamespace(control=types.SimpleNamespace(value=False)),
+        )
+        assert calls, "切换布尔 Switch 未写回文档"
+        yaml_text = calls[-1][1]
+        assert "是否可评论: 否" in yaml_text
+        assert "是否附带版权: 否" in yaml_text
+
+        # 是否附带版权：关 → 开
+        switches2 = [n for n in walk(harness.render_tree()) if isinstance(n, ft.Switch)]
+        harness.interact(
+            invoke, switches2[1].on_change,
+            types.SimpleNamespace(control=types.SimpleNamespace(value=True)),
+        )
+        yaml_text2 = calls[-1][1]
+        assert "是否附带版权: 是" in yaml_text2
+    finally:
+        harness.dispose()
+
+
+def _multiselects(harness) -> list:
+    """渲染树里属性卡「多选下拉框」实例（顺序：类型 / 标签 / 系列）。"""
+    out = []
+    for node in harness.find(
+        lambda n: type(n).__name__ == "Component"
+        and getattr(getattr(n, "fn", None), "__name__", "") == "_PresetMultiSelect"
+    ):
+        for hook in node._state.hooks:
+            value = getattr(hook, "value", None)
+            if type(value).__name__ == "MultiSelect":
+                out.append(value)
+    return out
+
+
+def test_multiselect_selection_writes_back_and_stays_open():
+    """类型多选选中两项 → YAML 行内数组写回；面板保持展开、选择累积。"""
+    calls: list = []
+    line, index = _frontmatter_line()
+    harness = RenderHarness()
+    try:
+        harness.render(
+            lambda: LineView(
+                line,
+                index,
+                content_width=800.0,
+                theme_mode=ft.ThemeMode.LIGHT,
+                on_change_code=lambda li, text: calls.append((li, text)),
+                frontmatter_presets=_PRESETS,
+            )
+        )
+        selects = _multiselects(harness)
+        assert len(selects) == 3
+        ms = selects[0]
+        assert ms.value == [] and ms.options == _PRESETS["类型"]
+
+        harness.interact(lambda: ms.open())
+        assert _multiselects(harness)[0].is_open is True
+
+        harness.interact(lambda: ms.select("笔记", True))
+        assert calls[-1][1].split("\n")[0] == "类型: [笔记]"
+        assert _multiselects(harness)[0].is_open is True, "选中一项后面板不应收起"
+
+        harness.interact(lambda: _multiselects(harness)[0].select("文章", True))
+        assert calls[-1][1].split("\n")[0] == "类型: [笔记, 文章]"
+        assert _multiselects(harness)[0].value == ["笔记", "文章"]
+    finally:
+        harness.dispose()
+
+
+def test_time_fields_hint_and_value_visible():
+    harness, tree, _ = _render_frontmatter()
+    try:
+        values = [n.value for n in walk(tree) if isinstance(n, ft.TextField)]
+        assert "2026-01-01 00:00:00" in values
+        assert "2026-02-02 00:00:00" in values
+    finally:
+        harness.dispose()
+
+
+# ---------------------------------------------------------------------------
+# 2. 设置面板
+# ---------------------------------------------------------------------------
+
+def _settings() -> dict:
+    out: dict = {}
+    for key, value in DEFAULT_SETTINGS.items():
+        if isinstance(value, dict):
+            out[key] = {ik: (list(iv) if isinstance(iv, list) else iv) for ik, iv in value.items()}
+        else:
+            out[key] = value
+    return out
+
+
+def _render_settings(settings: dict, calls: list):
+    mgr = ShortcutManager(settings, lambda k, v: calls.append((k, v)))
+    harness = RenderHarness()
+    tree = harness.render(
+        lambda: SettingsDialog(
+            open_state=True,
+            tab="edit",
+            settings=settings,
+            theme_mode=ft.ThemeMode.LIGHT,
+            shortcut_focus=(None, None),
+            shortcut_mgr=mgr,
+            on_close=lambda: None,
+            on_select_tab=lambda t: None,
+            on_update=lambda k, v: calls.append((k, v)),
+            on_reset_all=lambda: None,
+            on_reset_shortcuts=lambda: None,
+            on_import=lambda: None,
+            on_export=lambda: None,
+            capturing=(None, None),
+        )
+    )
+    return harness, tree
+
+
+def test_settings_edit_tab_shows_frontmatter_card_and_presets():
+    settings = _settings()
+    calls: list = []
+    harness, tree = _render_settings(settings, calls)
+    try:
+        texts = _texts(tree)
+        assert "文档头文件" in texts
+        assert "格式化时维护头文件" in texts
+        for key in ("类型", "标签", "系列"):
+            assert key in texts
+        for value in DEFAULT_PRESETS["类型"]:
+            assert value in texts
+        # 三组预置输入框
+        for key in ("类型", "标签", "系列"):
+            hints = [
+                n.hint_text for n in walk(tree)
+                if isinstance(n, ft.TextField) and n.hint_text == f"输入新的{key}…"
+            ]
+            assert len(hints) == 1, f"{key} 缺少新增输入框"
+    finally:
+        harness.dispose()
+
+
+def test_settings_toggle_updates_format_frontmatter():
+    settings = _settings()
+    calls: list = []
+    harness, tree = _render_settings(settings, calls)
+    try:
+        # 找到「格式化时维护头文件」所在的最小行（外层行也包含同文案与开关，取最小）
+        candidate_rows = []
+        for n in walk(tree):
+            if not isinstance(n, ft.Row):
+                continue
+            vals = [x.value for x in walk(n) if isinstance(x, ft.Text)]
+            if "格式化时维护头文件" in vals and any(
+                isinstance(x, ft.Switch) for x in walk(n)
+            ):
+                candidate_rows.append(n)
+        assert candidate_rows, "未找到「格式化时维护头文件」开关行"
+        row = min(candidate_rows, key=lambda n: len(list(walk(n))))
+        target = next(x for x in walk(row) if isinstance(x, ft.Switch))
+        assert target.value is True
+        harness.interact(
+            invoke, target.on_change,
+            types.SimpleNamespace(control=types.SimpleNamespace(value=False)),
+        )
+        assert ("format_frontmatter", False) in calls
+    finally:
+        harness.dispose()
+
+
+def _type_add_field(tree):
+    for n in walk(tree):
+        if isinstance(n, ft.TextField) and n.hint_text == "输入新的类型…":
+            return n
+    return None
+
+
+def _add_button_for_type(tree):
+    # 添加按钮顺序与 PresetEditor 顺序一致：第 0 个为类型
+    buttons = [
+        n for n in walk(tree)
+        if isinstance(n, ft.TextButton) and n.content == "添加"
+    ]
+    return buttons[0] if buttons else None
+
+
+def test_settings_add_preset_value():
+    settings = _settings()
+    calls: list = []
+    harness, tree = _render_settings(settings, calls)
+    try:
+        field = _type_add_field(tree)
+        assert field is not None
+        harness.interact(
+            invoke, field.on_change,
+            types.SimpleNamespace(control=types.SimpleNamespace(value="复盘")),
+        )
+        btn = _add_button_for_type(harness.render_tree())
+        assert btn is not None and btn.disabled is False
+        harness.interact(invoke, btn.on_click, types.SimpleNamespace())
+        preset_calls = [v for k, v in calls if k == "frontmatter_presets"]
+        assert preset_calls, "新增预置值未写回 frontmatter_presets"
+        updated = preset_calls[-1]
+        assert updated["类型"] == [*DEFAULT_PRESETS["类型"], "复盘"]
+        assert updated["标签"] == DEFAULT_PRESETS["标签"]
+        assert updated["系列"] == DEFAULT_PRESETS["系列"]
+    finally:
+        harness.dispose()
+
+
+def test_settings_edit_preset_value():
+    settings = _settings()
+    calls: list = []
+    harness, tree = _render_settings(settings, calls)
+    try:
+        edit_btn = next(
+            n for n in walk(tree) if getattr(n, "tooltip", None) == "修改"
+        )
+        harness.interact(invoke, edit_btn.on_click, types.SimpleNamespace())
+        field = next(
+            n for n in walk(harness.render_tree())
+            if isinstance(n, ft.TextField) and n.value == DEFAULT_PRESETS["类型"][0]
+        )
+        harness.interact(
+            invoke, field.on_change,
+            types.SimpleNamespace(control=types.SimpleNamespace(value="日记")),
+        )
+        confirm = next(
+            n for n in walk(harness.render_tree()) if getattr(n, "tooltip", None) == "确认"
+        )
+        harness.interact(invoke, confirm.on_click, types.SimpleNamespace())
+        preset_calls = [v for k, v in calls if k == "frontmatter_presets"]
+        assert preset_calls
+        assert preset_calls[-1]["类型"][0] == "日记"
+    finally:
+        harness.dispose()
+
+
+def test_settings_delete_preset_value():
+    settings = _settings()
+    calls: list = []
+    harness, tree = _render_settings(settings, calls)
+    try:
+        delete_btn = next(
+            n for n in walk(tree) if getattr(n, "tooltip", None) == "删除"
+        )
+        harness.interact(invoke, delete_btn.on_click, types.SimpleNamespace())
+        preset_calls = [v for k, v in calls if k == "frontmatter_presets"]
+        assert preset_calls
+        assert preset_calls[-1]["类型"] == DEFAULT_PRESETS["类型"][1:]
+    finally:
+        harness.dispose()
+
+
+if __name__ == "__main__":
+    import pytest
+
+    pytest.main([__file__, "-v"])

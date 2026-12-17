@@ -439,6 +439,9 @@ def LineView(
     on_image_action: Callable[[str, int, int, str, str], None] | None = None,
     # 文档路径：透传至 RenderedLine，用于解析相对路径图片（assets/xxx.png）
     file_path: str | None = None,
+    # 文档头预置值（settings.frontmatter_presets）：属性卡的类型/标签/系列多选选项。
+    # 内容相等即 memo 命中（RowCache 与 ft.memo 都按 == 比较，新 dict 无妨）。
+    frontmatter_presets: dict[str, list[str]] | None = None,
     # diff 对比：行级背景着色标记（"added"|"removed"|"modified"|None）
     diff_mark: str | None = None,
     # 文档内搜索（浮层）：本行命中 [(s, e, is_current)] raw 区间 | None。
@@ -576,6 +579,7 @@ def LineView(
             is_flash,
             _size_cb,
             diff_mark=diff_mark,
+            presets=frontmatter_presets,
         )
 
     # ============ 块级公式 MATH（浏览态 ft.Markdown / 编辑态 TextField）============

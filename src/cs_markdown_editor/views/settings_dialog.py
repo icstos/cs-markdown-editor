@@ -27,8 +27,10 @@ from collections.abc import Callable
 import ui
 
 from cs_markdown_editor.config import app_meta
+from cs_markdown_editor.services.frontmatter import PRESET_FIELDS, normalize_presets
 from cs_markdown_editor.services.shortcuts import ShortcutManager, normalize
 from cs_markdown_editor.styles import Elevation, Radius, Spacing, card_shadow, get_colors
+from cs_markdown_editor.views.frontmatter_settings import PresetEditor
 
 # ---- 语义色（与 views/status_bar.py 的状态色一致）----
 _AMBER = "#E66A00"   # 已修改
@@ -110,6 +112,11 @@ def SettingsDialog(
     current_title, current_desc = _SECTIONS.get(tab, _SECTIONS["edit"])
     # 「只看已修改」为面板内部状态：不引入 App 级 state，切窗时随组件销毁复位
     only_modified, set_only_modified = ui.use_state(False)
+
+    # 关闭时直接返回空隐藏层：不构建面板子树（省掉整棵对话框控件树的构造），
+    # 也避免隐藏的输入框留在控件树里干扰全局“当前可编辑输入框”的定位。
+    if not open_state:
+        return ui.Container(visible=False, expand=True)
 
     return ui.Container(
         visible=open_state,
@@ -447,6 +454,18 @@ def _panel(
 
 def _edit_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui.Control:
     c = get_colors(theme_mode)
+    presets = normalize_presets(settings.get("frontmatter_presets"))
+    # 预置值编辑回调：把某一组的新列表写回整体映射（其余两组保持不变）
+    preset_editors = [
+        PresetEditor(
+            label=key,
+            values=presets[key],
+            theme_mode=theme_mode,
+            hint="头文件中多选",
+            on_change=lambda vals, k=key: on_update("frontmatter_presets", {**presets, k: vals}),
+        )
+        for key in PRESET_FIELDS
+    ]
     return ui.Column(
         spacing=Spacing.XXL,
         controls=[
@@ -475,6 +494,24 @@ def _edit_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui.Contr
                         lambda e: on_update("show_footer", e.control.value),
                         desc="显示光标行列、字数与自动保存状态。",
                     ),
+                ],
+            ),
+            _card(
+                c,
+                title="文档头文件",
+                desc=(
+                    "格式化文档（Shift+Alt+F）时自动维护头文件；"
+                    "更新时间取当前时间（有内容改动）或文件最后修改时间。"
+                ),
+                controls=[
+                    _switch_row(
+                        c, "格式化时维护头文件",
+                        settings.get("format_frontmatter", True),
+                        lambda e: on_update("format_frontmatter", e.control.value),
+                        desc="类型 / 标签 / 系列为多选，其余字段在属性卡中直接编辑。",
+                    ),
+                    _hairline(c),
+                    *preset_editors,
                 ],
             ),
         ],

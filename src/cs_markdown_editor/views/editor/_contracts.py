@@ -90,9 +90,10 @@ class HistoryEnv(Protocol):
 
 
 class FormatEnv(Protocol):
-    """全文 Markdown 格式化 的依赖契约（build_format 实际读取的 11 个字段）。"""
+    """全文 Markdown 格式化 的依赖契约（build_format 实际读取的 13 个字段）。"""
 
     document: Document
+    file_path: str | None
     mark_dirty: Callable[..., None]
     nav_seq: int
     push_history: Callable[..., Any]
@@ -103,6 +104,7 @@ class FormatEnv(Protocol):
     set_cursor_off: Callable[..., None]
     set_nav_seq: Callable[..., None]
     set_raw_draft: Callable[..., None]
+    settings: dict | None
 
 
 class ScrollEnv(Protocol):

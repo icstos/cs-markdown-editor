@@ -21,6 +21,7 @@ import logging
 from typing import Any
 
 from cs_markdown_editor._paths import settings_path
+from cs_markdown_editor.services.frontmatter import DEFAULT_PRESETS, normalize_presets
 from cs_markdown_editor.services.shortcuts import DEFAULT_SHORTCUTS
 
 # PEP 695 类型别名：应用设置字典
@@ -79,6 +80,13 @@ DEFAULT_SETTINGS: Settings = {
     # 日志级别：DEBUG / INFO / WARNING / ERROR。改动后下次启动生效，
     # 也可用环境变量 CS_MD_LOG_LEVEL 覆盖（启动最早期即生效）。
     "log_level": "INFO",
+    # ============ 文档头文件（格式化时自动维护 YAML frontmatter）============
+    # 开启后「格式化文档」（Shift+Alt+F）：文件无头文件时添加标准头文件；
+    # 已有头文件且本次格式化改动了内容时，只把「更新时间」刷新为当前时间。
+    "format_frontmatter": True,
+    # 类型 / 标签 / 系列 三个多选字段的预置值（设置面板可增删改）。
+    # 缺键/非法时回退 DEFAULT_PRESETS；用户主动删空某组时保留空列表。
+    "frontmatter_presets": {k: list(v) for k, v in DEFAULT_PRESETS.items()},
     # ============ Git 版本管理 ============
     # 差异视图默认模式：unified（统一）| split（分栏）。切换后回写此项。
     "git_diff_mode": "unified",
@@ -113,6 +121,9 @@ def load_settings() -> Settings:
         else:
             merged_sc = {k: dict(v) for k, v in DEFAULT_SETTINGS["shortcuts"].items()}
         merged["shortcuts"] = merged_sc
+        # 文档头预置值同样按字段深合并：老 settings.json 缺该键时补默认值，
+        # 已有字段保留用户配置（空列表合法，不回填默认值）。
+        merged["frontmatter_presets"] = normalize_presets(data.get("frontmatter_presets"))
         return merged
     except Exception:
         # 读取失败回退默认值是对的（设置不是关键路径），但必须留痕：否则用户

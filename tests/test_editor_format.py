@@ -44,6 +44,8 @@ def _make_ctx(doc: Document, raw_mode: bool = False, raw_draft: str = "") -> tup
         raw_mode=raw_mode,
         raw_draft=raw_draft,
         document=doc,
+        file_path=None,
+        settings={"format_frontmatter": False},
         push_history=_push_history,
         set_raw_draft=lambda v: calls.append(("set_raw_draft", v)),
         mark_dirty=lambda: calls.append("mark_dirty"),

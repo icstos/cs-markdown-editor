@@ -4,6 +4,66 @@
 
 ## [未发布]
 
+### 2026-12-17 功能：格式化时添加 / 更新文档头文件（可在设置中开关）
+
+诉求原文：「配置功能（可在设置中配置是否开启）：格式化时添加、更新头文件；未存在头文件时添加，
+存在时若本次格式化有内容修改，则更新更新时间为当前时间；设置中增加配置，对预置键的值进行增加、
+删除、修改：类型、标签、系列。」
+
+#### 头文件格式（固定 9 字段，顺序即写出顺序）
+
+```yaml
+---
+类型:            # 多选（设置预置值，YAML 行内数组 [a, b]）
+标签:            # 多选（同上）
+系列:            # 多选（同上）
+创建时间:        # 默认 = 文件创建时间，属性卡可改
+更新时间:        # 默认 = 文件最后修改时间，属性卡可改
+是否可评论:      # 是 / 否
+是否附带版权:    # 是 / 否
+短链接:          # 文本
+摘要:            # 文本
+---
+```
+
+#### 口径
+
+| 场景 | 行为 |
+| --- | --- |
+| `format_frontmatter=false` | 格式化与旧版完全一致（不碰头文件） |
+| 格式化时**无**头文件 | 在正文最前添加标准头文件；创建时间 = 文件创建时间，更新时间按下方统一规则（未保存文档的文件时间回退当前时间） |
+| 格式化时**有**头文件 + 本次内容有改动 | 只把 `更新时间` 改为**当前时间**；其它字段、自定义键与顺序原样保留（缺 `更新时间` 行时补在闭合围栏前） |
+| 格式化时**有**头文件 + 本次内容无改动 | 把 `更新时间` 改为**文件最后修改时间**；若与现有值一致则原样返回（不写回、不推撤销历史） |
+| 属性卡编辑 | `类型 / 标签 / 系列` 用 cs-ui `MultiSelect`（选项 = 设置预置值 ∪ 文档已有值，可累积点选、面板保持展开）；`是否可评论 / 是否附带版权` 用 Switch 开关（开=是 / 关=否）；时间/短链接/摘要保留紧凑 TextField；未知键仍为通用文本 |
+| 设置 → 编辑 →「文档头文件」 | 总开关 + 三组预置值编辑器：新增（输入框回车或点「添加」）/ 修改（行内确认 / 取消）/ 删除（每次回传完整映射） |
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `services/frontmatter.py`（新） | 唯一口径的纯函数服务：`HEADER_FIELDS` 常量、`header_span` / `has_header`、`build_header`、`apply_header`（缺失添加 / 改动刷新更新时间）、多选/布尔/时间解析序列化、`file_times`、`normalize_presets` / `presets_from_settings` |
+| `config/settings.py` | 新增默认项 `format_frontmatter: True`、`frontmatter_presets`（类型/标签/系列默认预置）；`load_settings` 深合并预置值（老 settings.json 缺键补默认，用户删空保留空列表） |
+| `views/editor/_format.py` | 格式化动作接入开关：原文模式与普通模式都先判定 `changed`（对齐末尾换行比较），再经 `apply_header` 添加/更新头文件；依赖契约 `FormatEnv` 增加 `settings` / `file_path` |
+| `views/_frontmatter.py` | 属性卡值编辑器按字段语义分发：`类型/标签/系列` → `_PresetMultiSelect`（`use_memo` 缓存实例，选中后面板保持展开；`use_effect` 同步外部文档变化）；布尔字段 → Switch 开关；时间字段提示格式 |
+| `views/line_view.py` / `views/editor/_render.py` | 把 `frontmatter_presets` 作为行 prop 透传（内容相等 memo 仍命中），不把整份 settings 塞进每行 |
+| `views/frontmatter_settings.py`（新） / `views/settings_dialog.py` | 设置「编辑」页新增「文档头文件」卡片与 `PresetEditor`；面板关闭时提前返回空隐藏层，不构建整棵对话框子树（避免隐藏输入框干扰全局“当前可编辑输入框”定位） |
+
+#### 验收
+
+```
+python -m pytest tests/test_document_header.py tests/test_frontmatter_header_ui.py -q   # 33 passed
+python -m ruff check src tests                                                        # All checks passed
+```
+
+新增测试：
+
+1. `tests/test_document_header.py`：9 字段顺序与布局、缺失添加、已有无改动改为文件最后修改时间、已有有改动改为当前时间、
+   自定义键保留、多选/布尔/时间/预置值归一化、设置默认值与旧 settings 深合并；格式化接入（开关关闭不改行为、
+   缺失添加、文件时间默认值、已有+改动刷新、无改动零写回、原文模式生效）。
+2. `tests/test_frontmatter_header_ui.py`：属性卡 MultiSelect 渲染与已选 Chip、
+   预置外旧值保留、无预置回退文本、布尔 Switch 切换写回 YAML、MultiSelect 选中两项写回 `[笔记, 文章]` 且面板保持展开；
+   设置面板卡片渲染、开关写回 `format_frontmatter`、预置值新增 / 修改 / 删除均回传完整映射。
+
 ### 2026-12-17 交互：滚动条静止隐藏，悬停 / 滚动时显示
 
 诉求原文：「滚动条需在静止时不可见、移到滚动条上或滚动时可见（而不是始终可见）」

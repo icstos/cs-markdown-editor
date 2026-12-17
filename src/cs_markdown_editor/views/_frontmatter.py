@@ -20,6 +20,15 @@ from cs_markdown_editor.services.clipboard import (
     copy_text_to_clipboard,
     paste_row_from_clipboard,
 )
+from cs_markdown_editor.services.frontmatter import (
+    BOOL_FIELDS,
+    MULTI_FIELDS,
+    TIME_FIELDS,
+    format_bool_value,
+    format_multi_value,
+    parse_bool_value,
+    parse_multi_value,
+)
 from cs_markdown_editor.styles import (
     FONT_MAIN,
     FONT_MONO,
@@ -35,6 +44,60 @@ from cs_markdown_editor.views import _block_frame
 # 前置元数据属性行拖拽分组（避免与其他 Draggable 冲突）
 _FM_DRAG_GROUP = "frontmatter-rows"
 
+# 类型/标签/系列 多选下拉框宽度（属性值列内左对齐）
+_PRESET_SELECT_WIDTH = 280
+
+
+@ui.component
+def _PresetMultiSelect(
+    options: list[str],
+    value: list[str],
+    width: int,
+    on_change: Callable[[list[str]], None],
+) -> ui.Control:
+    """属性卡里的多选下拉框（cs-ui MultiSelect），跨渲染保留展开态。
+
+    MultiSelect 实例由 use_memo 缓存（否则每次渲染新建对象，选中一项就会
+    收起面板，多选变成“点一次开一次”）。外部文档值变化（撤销/重做/对侧
+    视图编辑）时，use_effect 把新值/新选项同步进实例并 notify。
+
+    on_change 通过 ref 取最新回调：父级每次渲染都会新建闭包（其行索引会变），
+    而缓存里的实例只持有首渲染时创建的转发函数。
+    """
+    # use_ref 对 callable 初值会调用一次（取其返回值）——用 lambda 包一层
+    handler_ref = ui.use_ref(lambda: on_change)
+    handler_ref.current = on_change
+
+    def _emit(values: list[str]) -> None:
+        handler_ref.current(values)
+
+    ms = ui.use_memo(
+        lambda: ui.MultiSelect(
+            options=list(options),
+            value=list(value),
+            width=width,
+            placeholder="未选择",
+            panel_height=220,
+            on_change=_emit,
+        ),
+        [],
+    )
+
+    def _sync() -> None:
+        opts = list(options)
+        vals = list(value)
+        changed = False
+        if ms.options != opts:
+            ms.options = opts
+            changed = True
+        if ms.value != vals:
+            ms.value = vals
+            changed = True
+        if changed:
+            ms.notify()  # type: ignore[attr-defined]
+
+    ui.use_effect(_sync, [tuple(options), tuple(value)])
+    return ms.ui()
 
 def render_frontmatter(
     line: Line,
@@ -50,6 +113,7 @@ def render_frontmatter(
     is_flash: bool = False,
     on_line_size_change: Callable[[float], None] | None = None,
     diff_mark: str | None = None,
+    presets: dict[str, list[str]] | None = None,
 ) -> ui.Control:
     """YAML 前置元数据渲染（Obsidian 风格可编辑属性表格）。
 
@@ -67,6 +131,7 @@ def render_frontmatter(
     line_index：行 → 当前行号。所有写回文档 / 聚焦回调都在**事件时刻**现查
     （`_li()`）——前置元数据控件按行身份复用，行号会因上方插入一行而漂移。
     on_line_size_change：本行实测高度上报，签名 `(height)`（同上：行号不在控件里）。
+    presets：类型 / 标签 / 系列 三个多选字段的预置选项（设置 frontmatter_presets）。
     """
     c = _current_colors()
 
@@ -386,6 +451,63 @@ def render_frontmatter(
             ),
         )
 
+    def _build_value_editor(idx: int, key_val: str, val_val: str) -> ui.Control:
+        """按字段语义构造值编辑器（多选 / 布尔 / 通用文本）。"""
+        if key_val in MULTI_FIELDS:
+            preset_vals = list((presets or {}).get(key_val, []))
+            selected = parse_multi_value(val_val)
+            options = list(dict.fromkeys([*preset_vals, *selected]))
+            if options:
+                return ui.Container(
+                    expand=True,
+                    content=_PresetMultiSelect(
+                        options=options,
+                        value=selected,
+                        width=_PRESET_SELECT_WIDTH,
+                        on_change=lambda vals, i=idx: _on_value_change(
+                            i, format_multi_value(vals)
+                        ),
+                    ),
+                )
+        if key_val in BOOL_FIELDS:
+            return _build_bool_editor(idx, val_val)
+        val_color, val_font = _value_style(val_val)
+        return ui.TextField(
+            value=val_val,
+            text_size=base - 5,
+            color=val_color,
+            text_style=ui.TextStyle(font_family=val_font),
+            border=ui.NoInputBorder(),
+            fill_color=ui.Colors.TRANSPARENT,
+            dense=True,
+            content_padding=ui.Padding.symmetric(horizontal=Spacing.SM, vertical=1),
+            hint_text="YYYY-MM-DD HH:MM:SS" if key_val in TIME_FIELDS else "值",
+            hint_style=ui.TextStyle(
+                size=base - 5,
+                color=ui.Colors.with_opacity(0.35, c.muted),
+            ),
+            on_change=lambda e, i=idx: _on_value_change(i, e.control.value or ""),
+            on_focus=lambda e: (
+                on_code_focus(_li()) if on_code_focus is not None else None
+            ),
+            on_blur=lambda e: (
+                on_code_blur(_li()) if on_code_blur is not None else None
+            ),
+        )
+
+    def _build_bool_editor(idx: int, val_val: str) -> ui.Control:
+        """布尔字段编辑器：Switch 开关（空值/否 = 关，是 = 开；点动即写回 是/否）。"""
+        return ui.Container(
+            expand=True,
+            padding=ui.Padding.only(left=Spacing.SM),
+            content=ui.ft.Switch(
+                value=parse_bool_value(val_val),
+                on_change=lambda e, i=idx: _on_value_change(
+                    i, format_bool_value(bool(e.control.value))
+                ),
+            ),
+        )
+
     def _build_property_table() -> ui.Control:
         """构造 Obsidian 风格的可编辑属性表格。
 
@@ -435,7 +557,6 @@ def render_frontmatter(
         for idx, pair in enumerate(rows_data):
             key_val = pair[0] if len(pair) > 0 else ""
             val_val = pair[1] if len(pair) > 1 else ""
-            val_color, val_font = _value_style(val_val)
             row_bg = zebra_bg if idx % 2 == 1 else None
 
             # 键 TextField：品牌蓝色突出属性标识，等宽字体（紧凑高度）
@@ -464,29 +585,9 @@ def render_frontmatter(
                     on_code_blur(_li()) if on_code_blur is not None else None
                 ),
             )
-            # 值 TextField：按数据类型着色，无边框透明底（紧凑高度）
-            val_field = ui.TextField(
-                value=val_val,
-                text_size=base - 5,
-                color=val_color,
-                text_style=ui.TextStyle(font_family=val_font),
-                border=ui.NoInputBorder(),
-                fill_color=ui.Colors.TRANSPARENT,
-                dense=True,
-                content_padding=ui.Padding.symmetric(horizontal=Spacing.SM, vertical=1),
-                hint_text="值",
-                hint_style=ui.TextStyle(
-                    size=base - 5,
-                    color=ui.Colors.with_opacity(0.35, c.muted),
-                ),
-                on_change=lambda e, i=idx: _on_value_change(i, e.control.value or ""),
-                on_focus=lambda e: (
-                    on_code_focus(_li()) if on_code_focus is not None else None
-                ),
-                on_blur=lambda e: (
-                    on_code_blur(_li()) if on_code_blur is not None else None
-                ),
-            )
+            # 值编辑器：预置多选字段 → MultiSelect；布尔字段 → 是/否 分段；
+            # 其余（时间/短链接/摘要/自定义键）→ 按类型着色的紧凑 TextField。
+            val_field = _build_value_editor(idx, key_val, val_val)
             # 删除按钮：悬停时显红色警示
             del_btn = ui.IconButton(
                 icon=ui.Icons.CLOSE,

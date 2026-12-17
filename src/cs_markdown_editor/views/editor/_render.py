@@ -63,6 +63,7 @@ from collections.abc import Callable
 from typing import Any
 
 from cs_markdown_editor.models.document import BlockType
+from cs_markdown_editor.services.frontmatter import presets_from_settings
 from cs_markdown_editor.views._block_frame import line_key
 from cs_markdown_editor.views.editor._helpers import _build_diff_gap
 from cs_markdown_editor.views.line_view import LineView
@@ -206,6 +207,8 @@ def build_line_controls(
     diff_side = ctx.diff_side
     # 行控件复用（props 全等的行直接复用上一版对象，见 views/_row_cache.py）
     row_cache = ctx.line_rows
+    # 文档头预置值：frontmatter 属性卡的类型/标签/系列多选选项（一份供所有行）
+    frontmatter_presets = presets_from_settings(ctx.settings)
 
     win_lo, win_hi = resolve_window(document, window)
 
@@ -340,6 +343,7 @@ def build_line_controls(
                 "secondary_cursors_version": ctx.secondary_cursors_version,
                 "on_image_action": stable_cbs["on_image_action"],
                 "file_path": ctx.file_path,
+                "frontmatter_presets": frontmatter_presets,
                 "diff_mark": _diff_mark,
                 # 文档内搜索（浮层）：本行命中 [(s, e, is_current)]（无则 None）
                 "search_hits": ctx.search_hits.get(i),

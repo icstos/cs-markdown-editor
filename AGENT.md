@@ -31,6 +31,7 @@
 | 快捷键路由/自定义键位 | `views/key_bindings.py`、`views/editor/_key.py`、`services/shortcuts.py`、`views/settings_dialog.py` | `.trae/documents/快捷键自定义功能实现计划.md`、`README.md`「键盘事件分发」 |
 | 行内格式（加粗/斜体/链接等 Toggle） | `views/editor/_inline_format.py`、`parser/selection.py` | `README.md`「关键设计决策」 |
 | 向外选区（Shift+方向键/跨段选区/剪切） | `views/editor/_outward.py`、`views/editor/_clipboard.py` | `.trae/documents/向外选区键盘路由补全.md`、`.trae/documents/段级编辑-向外选区与剪切删除支持.md` |
+| 文档头文件 / 格式化维护头文件 / 预置值 | `services/frontmatter.py`、`views/editor/_format.py`、`views/_frontmatter.py`、`views/frontmatter_settings.py`、`views/settings_dialog.py`、`config/settings.py` | `tests/test_document_header.py`、`tests/test_frontmatter_header_ui.py`、`CHANGELOG.md`「文档头文件」、`config/settings.py` 注释 |
 | 代码块/表格/公式围栏岛屿 | `views/code_block.py`、`views/editor/_fence.py`、`views/table_view.py`、`utils/table_helpers.py` | `.trae/documents/table-refactoring-plan.md`、`.trae/documents/公式功能实现计划.md` |
 | 标签栏/多文档管理 | `app/_tab_management.py`、`app/_tab_helpers.py`、`views/tab_bar.py` | `.trae/documents/top-tab-bar-multi-doc.md` |
 | 文件对比（diff 标签） | `app/_diff_controller.py`、`views/diff_view.py`、`app/diff_scroll_sync.py`、`views/diff_markers.py` | `.trae/documents/diff-as-tab.md` |

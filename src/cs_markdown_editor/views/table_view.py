@@ -48,11 +48,10 @@ from cs_markdown_editor.services.clipboard import copy_code_to_clipboard
 from cs_markdown_editor.styles import (
     FONT_MAIN,
     FONT_MONO,
-    Elevation,
     Radius,
     Spacing,
     _current_colors,
-    card_shadow,
+    block_edging,
 )
 from cs_markdown_editor.utils.table_helpers import ALIGN_RE, split_row
 from cs_markdown_editor.views.segment_view import segment_to_span
@@ -265,10 +264,9 @@ def TableView(
     lines_version: int = 0,
     first_line_raw_version: int = 0,
     # 主题失效 prop：切换主题时 lines/版本号/回调均不变，ft.memo 会复用缓存
-    # 跳过函数体执行，导致 _current_colors() 与 is_dark 判定停留在旧主题，
-    # 单元格背景、表头色、边框色不刷新。通过 theme_mode 变化触发 memo 失效，
-    # 重新执行函数体取色。TableView 内部不读取此值（直接读 page.theme_mode，
-    # 已由 App 在渲染期同步写入），仅作 memo 触发用。
+    # 跳过函数体执行，导致 _current_colors() 停留在旧主题，单元格背景、表头色、
+    # 边框色不刷新。通过 theme_mode 变化触发 memo 失效，重新执行函数体取色。
+    # TableView 内部不读取此值（取色走 `_current_colors()`），仅作 memo 触发用。
     theme_mode: ui.ThemeMode = ui.ThemeMode.LIGHT,
 ):
     """自管理的表格编辑组件（独立岛屿，不使用 active/draft 系统）。
@@ -282,7 +280,6 @@ def TableView(
     """
     c = _current_colors()
     page = ui.context.page
-    is_dark = page is not None and page.theme_mode == ui.ThemeMode.DARK
     header_idx, sep_idx, row_indices, rows, aligns = _parse_table_lines(lines, line_idx)
     if not rows:
         return ui.Container()
@@ -1109,11 +1106,17 @@ def TableView(
         data_row_max_height=_DATA_ROW_H,
         heading_row_height=_HEAD_ROW_H,
         divider_thickness=1,
-        horizontal_lines=ui.BorderSide(1, _safe_color(c.border, 0.08)),
-        vertical_lines=ui.BorderSide(1, _safe_color(c.border, 0.06)),
-        border=ui.Border.all(1, _safe_color(c.border, 0.10)),
-        border_radius=12,
-        show_bottom_border=True,
+        horizontal_lines=ui.BorderSide(1, _safe_color(c.border, 0.8)),
+        vertical_lines=ui.BorderSide(1, _safe_color(c.border, 0.55)),
+        # 卡片边界只由外层容器那一条 1px 线表达（`block_edging`）：表格自己再画一圈
+        # 边框就是「两道边」——不同粗细、不同圆角、相距 4px，扁平化最忌这种重影。
+        border=None,
+        border_radius=0,
+        # 不让表格自己铺底：底色交给卡片（`code_block_bg`），行底纹（斑马 / 悬停 /
+        # 当前行）以覆盖色叠在卡底色上，于是“表格底色”只有一个事实源。
+        bgcolor=ui.Colors.TRANSPARENT,
+        # 卡片自己的下边框已经在末端：表底再画一条就是双线。
+        show_bottom_border=False,
         # 表头底色：4% → 6%。4% 时表头与数据行的色差只有 (245,249,254) vs
         # (254,254,254)，真机缩略图里几乎看不出这是"表头"；6% 让表头读起来是一条
         # 标题带，而不是碰巧颜色略深的一行数据。
@@ -1123,10 +1126,6 @@ def TableView(
         # 整个遮住 —— 改前这里配了悬停色，却从未生效过（死配置）。行底的
         # 斑马 / 悬停 / 当前行三种语义现在统一写在 `ft.DataRow.color` 的状态映射里，
         # 单一来源（见上方 data_rows 的组装）。
-        bgcolor=_safe_color(
-            getattr(c, "surface", c.code_bg),
-            0.96,
-        ),
         clip_behavior=ui.ClipBehavior.ANTI_ALIAS,
         show_checkbox_column=False,
         fixed_top_rows=1,
@@ -1134,12 +1133,14 @@ def TableView(
         min_content_width=min_content_width,
     )
 
-    container_bg = _safe_color(c.code_bg, 0.55)
-    container_border = _safe_color(c.border, 0.08)
+    # 卡片底色与代码块同一档（`code_block_bg`）：同一篇文档里的「代码 / 表格」
+    # 读起来是同一层“嵌入物”，而不是两种程度的灰。
+    container_bg = c.code_block_bg
 
     # is_current_line 高亮
     # 顶部操作区紧凑：移除工具栏与表格间的固定间隔器（Column spacing=0 即贴合），
     # 外层垂直 padding 由 Spacing.LG(8) 收紧至 Spacing.SM(4)，整体顶部高度更紧凑。
+    # 扁平化：无阴影，边界只有一条 1px 线（`block_edging`）；圆角与代码块卡片同值。
     content = ui.Container(
         content=ui.Column(
             controls=[toolbar, table],
@@ -1148,9 +1149,10 @@ def TableView(
         width=float("inf"),
         padding=ui.Padding.symmetric(horizontal=Spacing.LG, vertical=Spacing.XS),
         bgcolor=container_bg,
-        border_radius=Radius.XXL,
-        border=ui.Border.all(1, container_border),
-        shadow=card_shadow(Elevation.LOW, is_dark),
+        border_radius=Radius.MD,
+        border=block_edging(c),
+        # 表头色带与行底纹都是直角矩形：裁到卡片圆角上，四角才不露毛边。
+        clip_behavior=ui.ClipBehavior.ANTI_ALIAS,
     )
 
     if is_current_line:
@@ -1160,7 +1162,8 @@ def TableView(
                 2,
                 _safe_color(c.link, 0.20),
             ),
-            border_radius=Radius.XXXL,
+            # 嵌套外层 = 内层 + padding（6 + 1 → 取最近的 token 8）。
+            border_radius=Radius.LG,
             padding=ui.Padding.all(1),
         )
 

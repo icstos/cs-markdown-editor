@@ -23,6 +23,7 @@ from cs_markdown_editor.styles import (
     Radius,
     Spacing,
     _current_colors,
+    block_edging,
     block_text_size,
     heading_text_color,
     only_border,
@@ -335,10 +336,13 @@ def _render_math_block(
             content=ui.Container(
                 content=md,
                 bgcolor=c.math_bg,
+                # 块边界与编辑态一致：同一条 3px 左侧强调条。块在两种状态下同长相，
+                # 光标移进移出时不会“添上/失去一道边”（扁平化要的就是稳定不变形）。
                 border_radius=Radius.MD,
                 width=float("inf"),
                 padding=ui.Padding.symmetric(horizontal=Spacing.XL, vertical=Spacing.LG),
                 alignment=ui.Alignment.CENTER,
+                border=only_border(left=ui.BorderSide(3, c.math_fg)),
             ),
             on_tap=lambda e: on_math_focus(_li()) if on_math_focus else None,
             # 点击入口必须钉文本光标：Container.on_click 在 flet 侧会强制
@@ -714,13 +718,9 @@ def LineView(
             width=float("inf"),
             padding=ui.Padding.symmetric(horizontal=Spacing.XL, vertical=Spacing.LG),
             bgcolor=c.code_bg,
-            border_radius=Radius.LG,
-            border=only_border(
-                top=ui.BorderSide(1, c.border),
-                bottom=ui.BorderSide(1, c.border),
-                left=ui.BorderSide(1, c.border),
-                right=ui.BorderSide(1, c.border),
-            ),
+            # 文档流卡片的统一边界：1px 全边（`block_edging`），圆角与代码块 / 表格同值 6。
+            border_radius=Radius.MD,
+            border=block_edging(c),
         )
         return _block_frame.wrap_block(
             content,

@@ -470,69 +470,87 @@ class Spacing:
 
 
 class Radius:
-    """圆角 token（4-6-8-12-16-18 递进，嵌套时外层 = 内层 + padding）。"""
+    """圆角 token（4-6-8-12-16-18 递进，嵌套时外层 = 内层 + padding）。
+
+    扁平化后分工明确：**文档流卡片一律 MD(6)**（与 cs-ui 代码块卡片的 `RADIUS["md"]`
+    同值，所以代码块 / 表格 / TOC / 公式排在一起时圆角完全一致）；LG 以上只给
+    交互态与浮层——交互元素越圆越「可点」，内容容器越圆越「软」，两者不该混用。
+    """
 
     SM = 4  # 小圆角（行内代码、行内公式）
-    MD = 6  # 中圆角（代码块、表格单元格、TOC 块）
-    LG = 8  # 大圆角（按钮、当前行高亮、侧边栏列表项）
-    XL = 12  # 超大圆角（DataTable、设置面板卡片）
-    XXL = 16  # 容器圆角（表格容器、代码块外层）
+    MD = 6  # **文档流卡片**（代码块 / 表格 / TOC / 公式 / 属性卡）与其中的小容器
+    LG = 8  # 大圆角（按钮、当前行高亮、侧边栏列表项、卡片外圈的当前行描边环）
+    XL = 12  # 超大圆角（设置面板卡片、标签页）
+    XXL = 16  # 容器圆角（抽屉式面板；正文区不用）
     XXXL = 18  # 对话框圆角
 
 
 class Elevation:
-    """海拔 token（BoxShadow 配置预设）。"""
+    """**浮层**海拔（BoxShadow 预设）。
+
+    扁平化口径：文档流里的块（代码块 / 表格 / TOC / 公式 / 属性卡）一律**不用阴影**，
+    只用「1px 描边 + 底色差」定界（见 `block_edging`）。理由不是审美偏好，而是语义：
+    阴影在阅读界面上意味着「这块浮在纸面之上」，而文档流里的块与正文同在一张纸上——
+    阴影一上，块的边界就变成两层（模糊的影 + 硬的线），既不干净也不科学。
+
+    阴影只留给**真的浮在内容之上**的东西：那里阴影是层级语义（谁盖住谁），
+    不是装饰。所以本枚举只有两档，且都不出现在正文区。
+    """
 
     NONE = 0
-    LOW = 1  # 代码块、表格（微妙层次）
-    MEDIUM = 2  # 浮动工具栏、弹出菜单
-    HIGH = 4  # 对话框
-    DIALOG = 8  # 模态对话框（强层次）
+    OVERLAY = 2  # 紧贴触发器的浮层：下拉菜单 / 浮动搜索条 / 标签溢出层
+    DIALOG = 8  # 模态对话框：把整页压暗的强层次
+
+
+# 海拔 → (offset_y, 亮色不透明度, 亮色模糊半径, 暗色不透明度, 暗色模糊半径)。
+# 声明式的表，而不是 if 级联：加一档就是加一行，档位之间的强弱关系一眼可比。
+_SHADOW_PRESETS: dict[int, tuple[int, float, int, float, int]] = {
+    Elevation.OVERLAY: (2, 0.10, 10, 0.40, 12),
+    Elevation.DIALOG: (8, 0.18, 20, 0.50, 24),
+}
 
 
 def card_shadow(
-    elevation: int = Elevation.LOW, is_dark: bool = False
+    elevation: int = Elevation.OVERLAY, is_dark: bool = False
 ) -> list[ui.BoxShadow]:
-    """按海拔返回阴影列表。
+    """按浮层海拔返回阴影列表（`Elevation.NONE` 或未知档位 → 空列表）。
 
-    亮色：低 opacity（0.06）淡黑阴影，微妙层次感
-    暗色：高 opacity（0.30）深黑阴影，暗背景下需更强对比才可见
+    亮色：低 opacity（0.10）淡黑阴影，只在浮层边缘勾一道即可
+    暗色：高 opacity（0.40）深黑阴影，暗背景下需更强对比才可见
     """
-    if elevation == Elevation.NONE:
+    preset = _SHADOW_PRESETS.get(elevation)
+    if preset is None:
         return []
-    if elevation == Elevation.LOW:
-        opacity = 0.30 if is_dark else 0.06
-        blur = 8 if is_dark else 6
-        return [
-            ui.BoxShadow(
-                spread_radius=0,
-                blur_radius=blur,
-                color=ui.Colors.with_opacity(opacity, ui.Colors.BLACK),
-                offset=ui.Offset(0, 1),
-            )
-        ]
-    if elevation == Elevation.MEDIUM:
-        opacity = 0.40 if is_dark else 0.10
-        blur = 12 if is_dark else 10
-        return [
-            ui.BoxShadow(
-                spread_radius=0,
-                blur_radius=blur,
-                color=ui.Colors.with_opacity(opacity, ui.Colors.BLACK),
-                offset=ui.Offset(0, 2),
-            )
-        ]
-    # HIGH / DIALOG
-    opacity = 0.50 if is_dark else 0.18
-    blur = 24 if is_dark else 20
+    dy, light_opacity, light_blur, dark_opacity, dark_blur = preset
     return [
         ui.BoxShadow(
             spread_radius=0,
-            blur_radius=blur,
-            color=ui.Colors.with_opacity(opacity, ui.Colors.BLACK),
-            offset=ui.Offset(0, 8),
+            blur_radius=dark_blur if is_dark else light_blur,
+            color=ui.Colors.with_opacity(
+                dark_opacity if is_dark else light_opacity, ui.Colors.BLACK
+            ),
+            offset=ui.Offset(0, dy),
         )
     ]
+
+
+def block_edging(c: Colors, accent: str | None = None) -> ui.Border:
+    """**文档流块的唯一边界**：1px 细线（可选左侧 3px 强调条）。
+
+    全库同一条线（`Colors.border`）、同一粗细（1px），于是「块的边界」只有一副
+    长相：换主题时线色跟着走，不需要每个块各调一次透明度（旧写法里 0.08 / 0.10 /
+    实色各有其是，凑在一起就是深浅不一的三道边）。
+
+    `accent` 给了就画成左侧强调条（引用 / 公式 / 属性卡这类「带色彩的块」用）。
+    块内部的分隔线（表格网格、卡片头部细分隔线）属于内容纹理，不在此列。
+    """
+    hairline = ui.BorderSide(1, c.border)
+    return ui.Border(
+        top=hairline,
+        right=hairline,
+        bottom=hairline,
+        left=ui.BorderSide(3, accent) if accent else hairline,
+    )
 
 
 def focus_ring(color: str, is_dark: bool = False) -> list[ui.BoxShadow]:

@@ -49,11 +49,9 @@ from cs_markdown_editor.models.document import Line
 from cs_markdown_editor.services.clipboard import copy_code_to_clipboard
 from cs_markdown_editor.styles import (
     FONT_MONO,
-    Elevation,
     Radius,
     Spacing,
     _current_colors,
-    card_shadow,
     only_border,
 )
 from cs_markdown_editor.utils.line_index import LineIndex
@@ -309,7 +307,10 @@ def render_code_block(
             link=c.link,
             muted=c.muted,
         ),
-        shadow=card_shadow(Elevation.LOW, is_dark),
+        # 扁平化：**不给卡片阴影**。代码块与正文同在一张纸上，阴影会把它读成"浮起来
+        # 的窗口"；定界交给 cs-ui 卡片自带的 1px 描边（`border_color = c.border`，
+        # 与本项目 `block_edging` 同色同粗细），于是代码块 / 表格 / TOC 的边界完全一致。
+        # 卡片形状、圆角（`RADIUS["md"]` = 6）与页内其它文档流块同值。
         font_family=FONT_MONO,
         font_size=base,
         line_height=_CODE_LINE_HEIGHT,

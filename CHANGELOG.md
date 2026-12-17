@@ -4,6 +4,71 @@
 
 ## [未发布]
 
+### 2026-12-17 视觉：扁平化——文档流块去阴影，边界收成一条线
+
+诉求原文：「面向扁平化设计，优化元素边界干净利落（比如去除代码块、表格的阴影）」
+
+看图能立刻指出的三处"不干净"：
+
+1. 代码块、表格各自挂一层 `card_shadow(Elevation.LOW)` 淡阴影 —— 它们与正文同在一张
+   纸上，阴影却把它们读成"浮起来的窗口"，而且块的边界因此变成**两层**（模糊的影 +
+   硬的线）；
+2. 表格的边界画了**两遍**：外层容器 `1px @0.08 + 圆角 16`，里面的 `DataTable` 再来
+   `1px @0.10 + 圆角 12`，两条线相距 4px、粗细圆角都不同；
+3. 边线用了三种透明度（属性卡 `text@0.08`、表格 `border@0.08`、TOC/代码块实色），
+   并排时深浅不一；圆角也有 16 / 12 / 8 / 6 四种在正文区同时存在。
+
+#### 口径（一条规则，三句话）
+
+| 类别 | 长相 | 用在 |
+| --- | --- | --- |
+| **文档流块** | **无阴影** + `block_edging`：1px `Colors.border`（可选左侧 3px 强调条）+ 圆角 `Radius.MD`(6) | 代码块、表格、TOC 卡片、公式块、属性卡 |
+| **浮层** | 阴影（`Elevation.OVERLAY` / `DIALOG`）+ 大圆角 | 对话框、下拉菜单、浮动搜索、标签溢出层 |
+| **同一处只有一道边** | 块的外框只由**一层**容器表达；块内部的分隔线（表格网格、卡片头部细线）属内容纹理 | 表格不再自带边框 / 圆角 / 底色 |
+
+依据：扁平化去掉的是**装饰性海拔**，不是层级语义。阴影在阅读界面上表示"这块盖在
+纸面之上"，用在正文块会与"文字贴着纸面"的直觉冲突；浮层则真的浮着，那里阴影是
+"谁盖住谁"的信息。`Radius.MD` = cs-ui 代码块卡片的 `RADIUS["md"]`，所以同一篇文档里
+代码块 / 表格 / TOC 排在一起时圆角严丝合缝。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `styles.py` | `Elevation` 收窄为 **OVERLAY / DIALOG** 两档（删除正文块的 `LOW`），阴影改写成声明式预设表 `_SHADOW_PRESETS`；新增 `block_edging(c, accent?)` 作为**文档流块的唯一边界**；`Radius` 注释按新分工重写 |
+| `views/code_block.py` | 不再传 `shadow`：定界交给 cs-ui 卡片自带的 1px 描边（`border_color = c.border`，与 `block_edging` 同色同粗细） |
+| `views/table_view.py` | 去阴影；容器改 `block_edging` + `Radius.MD` + `clip_behavior`（表头色带/行底纹裁到圆角）；`DataTable` 的 `border` / `border_radius` / `bgcolor` / 底部边框全部撤掉 —— 底色交还卡片（`code_block_bg`，与代码块同档），网格线提到 0.8 / 0.55（它现在承担表格内部结构）；当前行描边环 18 → 8 = 内层 6 + padding 1 取最近 token |
+| `views/line_view.py` | TOC 卡片：四边各写一次 `BorderSide` → `block_edging`，圆角 8 → 6；公式块浏览态补上编辑态那条 3px 左侧强调条（块长相不随光标进出而变形） |
+| `views/_frontmatter.py` | 三边线色 `text@0.08` → `block_edging` 的 `Colors.border`，左侧 3px 强调条保留 |
+| `views/floating_search.py` | `Elevation.MEDIUM` → `Elevation.OVERLAY`（重命名，行为不变） |
+| `tests/test_flat_design.py` | **新增** 11 条，见下 |
+
+#### 验收
+
+```
+python -m pytest tests/test_flat_design.py -q                      # 11 passed
+python -m pytest tests -q                                          # 1821 passed（既有环境性失败 7 项，见下）
+python -m ruff check src tests                                     # All checks passed
+```
+
+`tests/test_flat_design.py` 断言的是**规则**而不是像素：
+
+1. `Elevation` 里不存在正文块档位（`LOW` / `MEDIUM` 被加回来即失败）；
+2. 浮层阴影随档位单调变强（模糊 / 偏移），`NONE` 与未知档位恒为空；
+3. `Radius.MD == 6 == cs-ui RADIUS["md"]`（上游改数字会立刻红，而不是等眼睛发现错位）；
+4. 渲染出的代码块卡片：**无阴影** + 四边 1px + 圆角 6；
+5. 渲染出的表格：卡片无阴影，且 `DataTable` 的 `border is None` / 圆角为 0 / 底色为
+   透明 / 底部边框关闭（任何一项回来都等于"两道边"复辟）；
+6. 公式块在 `is_editing` 两态都有 3px 左侧强调条；
+7. 恢复面板（浮层）仍**有**阴影——扁平化不等于压平层级；
+8. **源码级扫描**：`views/` 里除 6 个浮层文件外出现 `shadow=` 即失败（打印文件:行号）。
+
+反向验证：把表格的阴影与自带边框加回去，第 5、8 条立刻失败。
+
+**真机**（per-monitor DPI 感知，屏幕 DC BitBlt 抓窗）：亮色下代码块 / 表格 / 公式 /
+引用并排，块与纸面之间只有一条细线，表格没有第二圈边框、没有阴影，表头色带贴着卡片
+圆角；日志无 ERROR / CRITICAL。
+
 ### 2026-12-16 修复：代码块每次布局都抛 `TypeError`（行高上报少了一个参数）
 
 ```

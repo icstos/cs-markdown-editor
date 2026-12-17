@@ -155,7 +155,7 @@ def FloatingSearch(
         border=ui.Border.all(1, c.link if focused else c.border),
         border_radius=Radius.XL,
         padding=ui.Padding.symmetric(horizontal=14, vertical=0),
-        shadow=card_shadow(Elevation.MEDIUM, is_dark=is_dark)
+        shadow=card_shadow(Elevation.OVERLAY, is_dark=is_dark)
         + (focus_ring(c.link, is_dark) if focused else []),
         alignment=ui.Alignment.CENTER_LEFT,
         content=ui.Row(

@@ -734,11 +734,14 @@ tests/                      # 单元测试（python -m pytest tests/ -q，共 97
 | `list_color_level`                                       | 列表缩进 → 1..6 色阶（`indent // 2 + 1`）                                                                                 |
 | `segment_style`                                          | 行内段类型 → `TextStyle`，支持 `marks` 组合格式                                                                         |
 | `only_border`                                            | 单边 Border 工具（避免 `ft.border.all` 兼容性问题）                                                                        |
-| `card_shadow` / `Elevation` / `Radius` / `Spacing` | 阴影 / 圆角 / 间距常量                                                                                                       |
+| `block_edging(c, accent?)` | **文档流块的唯一边界**：1px `Colors.border`（可选左侧 3px 强调条） |
+| `card_shadow` / `Elevation` | **浮层**阴影（`OVERLAY` / `DIALOG` 两档）；正文块没有阴影档，见下「扁平化」 |
+| `Radius` / `Spacing` | 圆角 / 间距常量（文档流卡片一律 `Radius.MD` = 6） |
 
 ### 关键设计决策
 
 - **Stack 双层架构**：底层 `RenderedLine` 渲染 + 顶层透明 `cursor_text_field` 输入，光标与渲染层文字像素级对齐；替代段级编辑态的 `[前段 Text] + [激活段 TextField] + [后段 Text]` 拼接布局
+- **扁平化：文档流块没有阴影，边界只有一条 1px 线**：代码块 / 表格 / TOC / 公式 / 属性卡与正文同在一张纸上，阴影会让人以为它们"浮在上面"，还让块的边界变成两层（模糊的影 + 硬的线）。所以正文块的定界统一走 `styles.block_edging(c, accent?)`：一条 `Colors.border` 的 1px 细线（带色彩的块在左侧加 3px 强调条），圆角一律 `Radius.MD`(6)——与 cs-ui 代码块卡片的 `RADIUS["md"]` 同值，于是几种块并排时边界完全一致。阴影只留给真的浮在内容之上的浮层（`Elevation.OVERLAY` 菜单/浮动搜索、`Elevation.DIALOG` 对话框）：那里阴影是层级语义，不是装饰。同一条规则也禁止"同一个块画两道边"——表格因此不再自带边框/圆角/底色，全部交给外层卡片；`tests/test_flat_design.py` 把这几条钉成可测的断言（含源码级扫描：正文区出现 `shadow=` 即失败）。
 - **光标用 `ref` 而非 `state`**：`cursor_ref` 在 `on_selection_change` 中直接修改 `base` / `extent`，避免输入时触发重渲染导致光标跳动；`cursor_off` state 仅在 `_end_input_session` 同步
 - **`nav_seq` 触发重建**：仅撤销/重做等强制重建场景递增，作为 `cursor_text_field` 的 `key` 一部分；同行输入 `nav_seq` 不变 → `key` 不变 → 不重建 → IME 组合态保持
 - **不设 `value` 属性**：透明 TextField 不设 `value`，避免 Flet 重渲染同步 value 打断 IME 组合态；由 `use_effect([clear_value_seq])` 在重渲染后异步清空 Flutter 端内部 value

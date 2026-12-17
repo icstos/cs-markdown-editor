@@ -26,6 +26,7 @@ from cs_markdown_editor.styles import (
     Radius,
     Spacing,
     _current_colors,
+    block_edging,
     only_border,
 )
 from cs_markdown_editor.utils.line_index import LineIndex
@@ -650,8 +651,9 @@ def render_frontmatter(
     )
 
     # ---- 卡片容器（Obsidian 风格：左侧彩色边框 + 浅色背景）----
-    border_color = ui.Colors.with_opacity(0.12 if is_dark else 0.08, c.text)
-    # 左侧强调色：与键名/标题色一致（_key_color），整体配色统一
+    # 左侧强调色：与键名/标题色一致（_key_color），整体配色统一。
+    # 其余三边走 `block_edging` 的同一根 1px 线色（`Colors.border`）：改前用的是
+    # `text` 的 8% 不透明度，与其他卡片的线不是同一个色，并排时深浅不一。
     accent = _key_color
     content_ctrl = ui.Container(
         content=main_content,
@@ -660,12 +662,7 @@ def render_frontmatter(
         padding=ui.Padding.only(
             left=Spacing.MD, right=Spacing.MD, top=Spacing.XS, bottom=Spacing.SM
         ),
-        border=only_border(
-            top=ui.BorderSide(1, border_color),
-            bottom=ui.BorderSide(1, border_color),
-            left=ui.BorderSide(3, accent),
-            right=ui.BorderSide(1, border_color),
-        ),
+        border=block_edging(c, accent=accent),
     )
 
     return _block_frame.wrap_block(

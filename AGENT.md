@@ -39,6 +39,7 @@
 | 文件夹实时监测（文件树刷新） | `views/sidebar.py`（`poll_fs_changes`）、`tests/test_fs_watch.py` | `README.md`「文件与导出」 |
 | 侧边栏文件树/拖拽/右键菜单/搜索 | `views/sidebar.py`、`app/_file_dialogs.py` | `.trae/documents/vscode-style-file-tree.md`、`.trae/documents/sidebar-search-enhancement.md`、`.trae/documents/sidebar-drag-resize-fix.md` |
 | 右侧大纲列（标题树 / 光标跟随高亮 / 跟随滚动） | `views/outline_panel.py`（列 + `OutlineFocus` 信号 + 滚动跟随）、`views/toc.py`（行渲染 + `reveal_offset`）、`utils/toc.py`（**行对象**口径 `compute_toc_nodes` / `toc_heading_signature` / `line_indices` / `active_node_index`；行号口径 `compute_toc` / `active_entry_index` 供 `[toc]` 卡片）、`styles.py`（`outline_heading_size` 13.5→11 / `outline_heading_weight` W_700→W_400） | `CHANGELOG.md`「大纲跟随光标」、`tests/test_outline_active.py`、`tests/test_outline_color.py` |
+| 视觉口径：块边界 / 圆角 / 阴影 | `styles.py`（`block_edging` / `Elevation` / `card_shadow` / `Radius`）、`views/code_block.py`、`views/table_view.py`、`views/line_view.py`、`views/_frontmatter.py` | `CHANGELOG.md`「扁平化」、`README.md`「扁平化：文档流块没有阴影」、`tests/test_flat_design.py` |
 | 编辑器行渲染 / 行身份 / 行控件复用 | `views/editor/_render.py`（行装配 + `RowCache` 装配）、`views/line_view.py`（分支 + `_size_cb`）、`views/rendered_line.py`（渲染层）、`views/_block_frame.py`（`line_key`）、`utils/line_index.py`（行 → 当前行号）、`views/_row_cache.py`（props 复用）、`models/document.py`（`Line.uid`） | `CHANGELOG.md`「行控件按身份重建为零」、`tests/test_line_identity.py`、`tests/test_line_size_report.py`、`tests/test_enter_perf.py` |
 | Git 版本管理（面板/差异/历史/分支/同步） | `services/git/`（`runner`/`porcelain`/`repository`/`difftext`/`models`/`errors`）、`app/_git_controller.py`、`views/git_panel.py`、`views/git_diff.py`、`views/git_branch_menu.py`、`views/git_widgets.py` | `CHANGELOG.md`「Git 版本管理」、`README.md`「Git 版本管理」、`tests/test_git_*.py` |
 | 文件 IO/打开/保存/导出/最近文件 | `app/_file_io_ops.py`、`services/file_io.py`、`services/document_loader.py`、`services/export.py`、`services/clipboard_html.py`、`services/html_to_markdown.py` | `README.md`「文件与导出」 |
@@ -96,6 +97,12 @@
   不复付代价"的那道闸（props 全等 → 复用同一个组件对象 → flet 差分在原对象上短路）。绕过它
   不会出错，但一次回车会重新多付 ~25ms（160 行窗口逐行构造 prop + 迁移 hook 状态）。
   需要"强制重建某一行"时改它的 prop（如 `theme_mode` / `line_raw_version`），不要绕开缓存。
+- 禁止给**文档流块**（代码块 / 表格 / TOC / 公式 / 属性卡）加阴影，或在同一处叠两道边：
+  正文块与正文同在一张纸上，边界只能是 `styles.block_edging(c, accent?)` 那一条 1px 线
+  （圆角 `Radius.MD` = 6 = cs-ui `RADIUS["md"]`）；块自己再画一圈边框/圆角/底色就等于"两道边"
+  （表格就是因此把 `DataTable.border/border_radius/bgcolor` 全部撤掉，交给外层卡片）。
+  阴影只留给真的浮在内容之上的浮层（`Elevation.OVERLAY` / `Elevation.DIALOG`）。
+  护栏：`tests/test_flat_design.py`（含源码级扫描：正文区出现 `shadow=` 即失败）。
 - 禁止让行高估算（`views/editor/_scroll.py::_estimate_line_height`）绕过 `_HEIGHT_MEMO`：
   行数一变就要重建行偏移前缀和，绕过 memo 就是 1600 行逐行文本测量（3~10ms，且随规模线性）。
 - 禁止让大纲（或任何侧栏导航面板）自己追踪「当前项」：当前章节只由**光标上报**这一条通路回答

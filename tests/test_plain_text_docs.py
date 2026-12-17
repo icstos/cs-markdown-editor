@@ -508,7 +508,10 @@ def test_plain_doc_block_is_flush_with_viewport():
     md_root, md_block = _block_container(_render_plain_block(5, is_plain_doc=False))
     assert md_block.border is not None
     assert md_block.border_radius is not None
-    assert md_block.shadow is not None
+    # 扁平化（见 tests/test_flat_design.py）：文档流里的代码块**不挂阴影**，
+    # 与正文同在一张纸上；定界交给那一圈 1px 描边。源码视图与文档视图的差别
+    # 只剩下"是否成卡片"（border / 圆角 / 分隔线），不再有海拔差。
+    assert md_block.shadow is None
     assert md_root.padding.top > 0
     # Markdown 保留分隔线（头部与正文是两段）
     column = md_block.content

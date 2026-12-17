@@ -56,6 +56,7 @@ from cs_markdown_editor.styles import (
     card_shadow,
     only_border,
 )
+from cs_markdown_editor.utils.line_index import LineIndex
 from cs_markdown_editor.utils.text_layout import measure_text_offsets, measure_text_width
 from cs_markdown_editor.views import _block_frame
 from cs_markdown_editor.views.segment_view import selection_highlight_bg
@@ -154,7 +155,7 @@ def diff_line_palette(c, side: int) -> dict[str, tuple[str, str]]:
 
 def render_code_block(
     line: Line,
-    line_idx: int,
+    line_index: LineIndex,
     base: int,
     content_width: float | None,
     clipboard_ref: ui.Ref | None,
@@ -166,7 +167,7 @@ def render_code_block(
     code_field_ref: ui.Ref | None,
     is_current_line: bool,
     is_flash: bool = False,
-    on_line_size_change: Callable[[int, float], None] | None = None,
+    on_line_size_change: Callable[[float], None] | None = None,
     diff_mark: str | None = None,
     word_wrap: bool = True,
     enter_seq: int = 0,
@@ -179,8 +180,21 @@ def render_code_block(
     diff_side: int = 0,
     is_selected: bool = False,
 ) -> ui.Control:
-    """渲染一个 CODE 围栏岛屿：项目工具栏 + cs-ui CodeEditor 内核。"""
+    """渲染一个 CODE 围栏岛屿：项目工具栏 + cs-ui CodeEditor 内核。
+
+    line_index：行 → 当前行号。编辑/语言/焦点/选区/进入编辑态这些回调一律在
+    **事件时刻**现查（`_li()`）；渲染期不把行号塞进闭包——代码块控件按行身份
+    复用，上方插入一行时它不该重建（重建=折叠状态、编辑态、滚动位置全丢）。
+
+    on_line_size_change：本行实测高度上报，签名 `(height)`（同上：行号不在控件里，
+    由调用方 LineView 在事件时刻现查）。
+    """
     c = _current_colors()
+
+    def _li() -> int:
+        idx = line_index.of(line)
+        return 0 if idx is None else idx
+
     code = line.segments[0].text if line.segments else ""
     lang = line.lang or ""
     page = ui.context.page
@@ -209,7 +223,7 @@ def render_code_block(
             line_count=line_count,
             langs=lang_entries(lang),
             on_change_language=(
-                (lambda key: on_change_lang(line_idx, key))
+                (lambda key: on_change_lang(_li(), key))
                 if on_change_lang is not None
                 else None
             ),
@@ -314,18 +328,18 @@ def render_code_block(
         edit_request=enter_seq + click_seq,
         edit_request_offset=enter_off,
         on_edit_request_consumed=(
-            (lambda _seq: on_enter_consumed(line_idx)) if enter_seq and on_enter_consumed else None
+            (lambda _seq: on_enter_consumed(_li())) if enter_seq and on_enter_consumed else None
         ),
-        on_change=(lambda text: on_change_code(line_idx, text))
+        on_change=(lambda text: on_change_code(_li(), text))
         if on_change_code is not None
         else None,
-        on_focus=(lambda e: on_code_focus(line_idx)) if on_code_focus is not None else None,
-        on_blur=(lambda: on_code_blur(line_idx)) if on_code_blur is not None else None,
-        on_selection_change=(lambda e: on_code_selection(line_idx, e))
+        on_focus=(lambda e: on_code_focus(_li())) if on_code_focus is not None else None,
+        on_blur=(lambda: on_code_blur(_li())) if on_code_blur is not None else None,
+        on_selection_change=(lambda e: on_code_selection(_li(), e))
         if on_code_selection is not None
         else None,
         field_ref=code_field_ref,
-        key=f"code-edit-{line_idx}",
+        key=f"code-edit-{line.uid}",
     )
     if is_plain_doc:
         # 源码视图是视口本身：圆角 / 阴影 / 上下留白全部交给 _block_frame 归零。
@@ -335,7 +349,6 @@ def render_code_block(
         content,
         line,
         base,
-        line_idx,
         on_click=lambda e: (set_click_seq(lambda n: n + 1),),
         is_current_line=is_current_line,
         is_flash=is_flash,

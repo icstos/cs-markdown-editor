@@ -52,7 +52,7 @@ def make_strut(
 
 def cursor_text_field(
     *,
-    li: int,
+    line_uid: int,
     cursor_px_x: float,
     cursor_px_y: float = 0.0,
     line_height_px: float,
@@ -72,7 +72,9 @@ def cursor_text_field(
     """构造透明光标 TextField（Stack 顶层绝对定位）。
 
     参数：
-      li：光标所在行号（key 主体，切换行才重建控件，保持 IME 连接）
+      line_uid：光标所在行的**身份**（key 主体，切换行才重建控件，保持 IME 连接）。
+        用行身份而非行号：上方插入一行会让行号整体漂移，但这一行并没有换，
+        光标框没有任何理由重建（重建 = 摘掉 IME 组合态）。
       cursor_px_x/cursor_px_y：Stack 内光标像素位置（来自 LineLayoutCache.cursor_px）
       line_height_px：Stack 高度 = base * line_height，TextField 高度同此
       base_size：基础字号（与渲染层 Text 一致）
@@ -82,13 +84,13 @@ def cursor_text_field(
       on_focus/on_blur：聚焦/失焦回调
       on_selection_change：光标位置变化回调（用于跟踪 selection）
       field_ref：TextField 引用（editor 端 use_effect 调 focus()）
-      nav_seq：撤销/重做/光标移动等强制重建场景递增；同 li 输入不递增以保持 IME 组合态
+      nav_seq：撤销/重做/光标移动等强制重建场景递增；同行输入不递增以保持 IME 组合态
       content_width：行内容最大宽度（用于计算 TextField 右边界，IME 友好宽度）
 
     key 策略（IME 友好）：
-      key = f"cursor-field-li-{li}-seq-{nav_seq}"
-      - 同行输入：li/nav_seq 均不变 → key 不变 → 不重建 → IME 组合态保持
-      - 切换行：li 变 → key 变 → 重建（合理，旧行释放 TextField）
+      key = f"cursor-field-line-{line_uid}-seq-{nav_seq}"
+      - 同行输入：line_uid/nav_seq 均不变 → key 不变 → 不重建 → IME 组合态保持
+      - 切换行：line_uid 变 → key 变 → 重建（合理，旧行释放 TextField）
       - 撤销/重做/光标移动：nav_seq 变 → key 变 → 重建（强制刷新内部状态；
         光标移动的重建+重聚焦让 Flutter 光标以不透明相位重启闪烁，
         保证快速移动时持续可视）
@@ -113,8 +115,8 @@ def cursor_text_field(
     # 不影响视觉（TextField 文字透明），仅保证 IME 有足够空间管理组合文本。
     w = max(content_width - cursor_px_x, 200.0) if content_width is not None else 200.0
     kwargs: dict = {
-        # key = li + nav_seq：同行输入不重建（保 IME），切行/撤销/移动时重建
-        "key": f"cursor-field-li-{li}-seq-{nav_seq}",
+        # key = 行身份 + nav_seq：同行输入不重建（保 IME），切行/撤销/移动时重建
+        "key": f"cursor-field-line-{line_uid}-seq-{nav_seq}",
         # value 属性：镜像 input_session 的 last_value，重渲染时 Flet 同步 value
         # 到 Flutter 端，避免 value 被重置为空导致 IME 重新触发 on_change
         # （连续输入字符吞没根因）。_end_input_session 递增 nav_seq 重建控件

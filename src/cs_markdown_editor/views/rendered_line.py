@@ -20,7 +20,7 @@
 - 空行：渲染单个空格 TextSpan，可承载光标
 - 任务列表项：Checkbox + 内容 Text（光标 overlay 叠在内容 Text 上）
 - 图片行：ft.Image 列表（浏览态）
-  · 左键点击 → on_tap(line_idx, seg_raw_off) 进入图片 Markdown 编辑
+  · 左键点击 → on_tap(line_index.of(line), seg_raw_off) 进入图片 Markdown 编辑
     （激活行 cursor_overlay 非 None，跳过图片分支，渲染 ![alt](url) 源码 + 光标）
   · 右键 → ft.ContextMenu：拷贝 Markdown / 拷贝图片 / 另存为 / 删除
 
@@ -51,6 +51,7 @@ from cs_markdown_editor.styles import (
     list_color_level,
     prefix_style,
 )
+from cs_markdown_editor.utils.line_index import LineIndex
 from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES, display_text
 from cs_markdown_editor.utils.text_layout import (
     image_fit_size,
@@ -70,7 +71,7 @@ from cs_markdown_editor.views.pixel_layout import (
 
 def RenderedLine(
     line: Line,
-    line_idx: int,
+    line_index: LineIndex,
     cursor_off: int | None = None,
     base_size: int | None = None,
     line_height: float = 1.6,
@@ -94,7 +95,7 @@ def RenderedLine(
     on_hit_test_x: Callable[[int, float], int] | None = None,
     on_hit_test_xy: Callable[[int, float, float], tuple[int, int] | None] | None = None,
     on_double_tap: Callable[[int, int], None] | None = None,
-    # 图片右键菜单操作：(action, line_idx, seg_idx, url, alt)
+    # 图片右键菜单操作：(action, 当前行号, seg_idx, url, alt)
     # action ∈ {"copy_md","copy_image","save_as","delete"}，由 editor 分发
     on_image_action: Callable[[str, int, int, str, str], None] | None = None,
     # 文档路径：用于解析相对路径图片（assets/xxx.png → 文档目录/assets/xxx.png）。
@@ -118,8 +119,16 @@ def RenderedLine(
       on_double_tap(li, raw_off)：双击选词回调（VSCode 风格词边界）
 
     返回：内层 content（GestureDetector 包裹），由 line_view.py 外层包 _wrap_block。
+
+    line_index：行 → 当前行号。本函数里**所有** `(li, ...)` 回调都在事件时刻用
+    `_li()` 现查，不在渲染期算好塞进闭包——行控件按身份复用的，行号会漂移。
     """
     c = _current_colors()
+
+    def _li() -> int:
+        idx = line_index.of(line)
+        return 0 if idx is None else idx
+
     base = base_size or block_text_size(line.block_type, line.level, body_font_size)
     weight = block_weight(line.block_type, line.level)
     style = _line_helpers._line_style(base, weight, line_height)
@@ -197,7 +206,7 @@ def RenderedLine(
         无 on_hit_test_xy 时回退到原等高估算 + on_hit_test_x。
         """
         if pos is None:
-            return (line_idx, 0)
+            return (_li(), 0)
         # 行内多视觉行：用内部 vlayout 精确命中（避免 cache 一致性问题）
         _, vlines = _get_vlayout()
         if len(vlines) > 1:
@@ -212,18 +221,19 @@ def RenderedLine(
                     if 0 < prefix_len < len(vline.offsets_x):
                         local_x += vline.offsets_x[prefix_len]
                 local_off = hit_test_line_x_raw(vline.offsets_x, local_x)
-                return (line_idx, vline.start_raw + local_off)
+                return (_li(), vline.start_raw + local_off)
         # 跨行：优先精确命中（LineLayoutCache.hit_test 透传）
         if on_hit_test_xy is not None:
-            result = on_hit_test_xy(line_idx, pos.x, pos.y)
+            result = on_hit_test_xy(_li(), pos.x, pos.y)
             if result is not None:
                 return (result[0], result[1])
         # 回退：按 base * line_height 等高估算行号
         _line_h = base * line_height
         line_dy = round(pos.y / _line_h) if _line_h > 0 else 0
-        target_li = line_idx + line_dy
-        if target_li == line_idx:
-            return (line_idx, _hit_raw_off(pos.x))
+        cur_li = _li()
+        target_li = cur_li + line_dy
+        if target_li == cur_li:
+            return (cur_li, _hit_raw_off(pos.x))
         # 跨行：用同一 x 列命中目标行偏移
         if on_hit_test_x is not None:
             return (target_li, on_hit_test_x(target_li, pos.x))
@@ -284,7 +294,7 @@ def RenderedLine(
             return
         pos = e.local_position
         raw_off = _tap_raw_off(pos) if pos is not None else 0
-        on_double_tap(line_idx, raw_off)
+        on_double_tap(_li(), raw_off)
 
     def _on_tap(e: ui.TapEvent):
         pos = e.local_position
@@ -292,7 +302,7 @@ def RenderedLine(
             if on_clear_outward is not None and outward_range is not None:
                 on_clear_outward()
             if on_tap is not None:
-                on_tap(line_idx, _line_helpers._line_raw_len(line))
+                on_tap(_li(), _line_helpers._line_raw_len(line))
             return
         # 优先使用 LineLayoutCache 精确命中（避免每次点击重算 measure_text_offsets）
         raw_off = _tap_raw_off(pos)
@@ -305,18 +315,18 @@ def RenderedLine(
         alt_held = alt_pressed_ref is not None and bool(alt_pressed_ref.current)
         if alt_held:
             if on_tap is not None:
-                on_tap(line_idx, raw_off)
+                on_tap(_li(), raw_off)
             return
         shift_held = shift_pressed_ref is not None and bool(shift_pressed_ref.current)
         if shift_held and on_extend_outward is not None:
-            on_extend_outward(line_idx, raw_off)
+            on_extend_outward(_li(), raw_off)
             _shift_tap_handled[0] = True
             return
         # 既有向外选区 + 非 Shift 点击：先清除选区再定位光标
         if outward_range is not None and on_clear_outward is not None:
             on_clear_outward()
         if on_tap is not None:
-            on_tap(line_idx, raw_off)
+            on_tap(_li(), raw_off)
 
     def _on_pan_start(e: ui.DragStartEvent):
         # pan_start 用专用 on_pan_start 回调：以命中点为 anchor（不沿用光标位置）。
@@ -390,7 +400,7 @@ def RenderedLine(
         text_h = base * line_height
         checkbox = ui.ft.Checkbox(
             value=line.checked,
-            on_change=lambda e: on_toggle_task(line_idx) if on_toggle_task else None,
+            on_change=lambda e: on_toggle_task(_li()) if on_toggle_task else None,
             active_color=c.link,
             check_color=ui.Colors.WHITE,
             fill_color={
@@ -483,7 +493,7 @@ def RenderedLine(
                 if outward_range is not None and on_clear_outward is not None:
                     on_clear_outward()
                 if on_tap is not None:
-                    on_tap(line_idx, off)
+                    on_tap(_li(), off)
 
             # 右键上下文菜单（Typora 式）：拷贝 Markdown / 拷贝图片 / 另存为 / 删除
             # url_text/alt_text/si 均通过默认参数绑定，避免闭包捕获循环变量末值
@@ -495,7 +505,7 @@ def RenderedLine(
                     return ui.PopupMenuItem(
                         content=label, icon=icon,
                         on_click=lambda e, act=action, idx=si, url=u, alt=al:
-                            on_image_action(act, line_idx, idx, url, alt),
+                            on_image_action(act, _li(), idx, url, alt),
                     )
 
                 menu_items: list[ui.PopupMenuItem] = [

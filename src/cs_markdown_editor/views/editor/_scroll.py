@@ -69,6 +69,18 @@ def _run_task_safe(page, coro_fn, *args, **kwargs) -> None:
         page.run_task(coro_fn, *args, **kwargs)
 
 
+# 行高估算 memo（模块级，跨渲染/跨视口共享）：key = id(line)，value = (指纹, 高度)。
+#
+# 为什么需要它：插入/删除一行会让「行数」变 → 偏移前缀和整体失效重建；重建要对
+# 每一行做一次估算（含文本宽度测量）。绝大多数行**内容没变**，只是行号挪了位 ——
+# 按行对象身份记忆估算值，就把这次重建从「逐行测量」降成「逐行查表」
+# （1600 行实测 3~10ms → <0.5ms）。指纹里带 raw / 块类型 / 级别 / 换行宽度 /
+# 字号 / 行高，任一项变了都会重算，因此不会读到过期值；id 复用也无妨：新对象若
+# 指纹相同，高度本来就该相同。
+_HEIGHT_MEMO: dict[int, tuple[tuple, float]] = {}
+_HEIGHT_MEMO_MAX = 20000
+
+
 def build_scroll(ctx: ScrollEnv):
     """构造滚动 / 导航 / 布局命中闭包组。
 
@@ -209,6 +221,26 @@ def build_scroll(ctx: ScrollEnv):
             return ctx.body_font_size * ctx.line_height + 4
         line = ctx.document.lines[li]
         base = block_text_size(line.block_type, line.level, ctx.body_font_size)
+        # 内容指纹：换行宽度 / 字号 / 行高变了，同一行的估算值也会变（软换行行数）
+        _fp = (
+            id(line),
+            line.raw,
+            line.block_type,
+            line.level,
+            ctx.content_width,
+            ctx.body_font_size,
+            ctx.line_height,
+        )
+        _hit = _HEIGHT_MEMO.get(id(line))
+        if _hit is not None and _hit[0] == _fp:
+            return _hit[1]
+        _h = _estimate_line_height_uncached(li, line, base)
+        if len(_HEIGHT_MEMO) > _HEIGHT_MEMO_MAX:  # 超大文档：整表重建（条目只是小元组）
+            _HEIGHT_MEMO.clear()
+        _HEIGHT_MEMO[id(line)] = (_fp, _h)
+        return _h
+
+    def _estimate_line_height_uncached(li: int, line, base: float) -> float:
         if line.block_type == BlockType.CODE:
             code = line.segments[0].text if line.segments else ""
             code_lines = max(1, code.count("\n") + 1)

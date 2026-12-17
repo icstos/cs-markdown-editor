@@ -57,6 +57,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from cs_markdown_editor.models.document import BlockType
 from cs_markdown_editor.parser import parse_markdown
 from cs_markdown_editor.styles import FONT_MONO, Spacing, get_colors
+from cs_markdown_editor.utils.line_index import LineIndex
+from cs_markdown_editor.views import _block_frame
 from cs_markdown_editor.views import code_block as blk
 from cs_markdown_editor.views import line_view as lv
 from tests.harness import RenderHarness, walk
@@ -137,7 +139,7 @@ def _rendered(
         return ft.Container(
             content=lv._render_code_block(
                 line,
-                0,
+                _line_index(line),
                 16,
                 _CONTENT_WIDTH,
                 _ref(None),
@@ -246,17 +248,28 @@ def _edit_fields(h: RenderHarness) -> list[ft.TextField]:
     return h.find(lambda n: isinstance(n, ft.TextField))
 
 
+def _line_index(line):
+    """这一行所在文档的「行 → 行号」索引（渲染层事件回调靠它现查行号）。"""
+    index = LineIndex([line])
+    return index
+
+
 def _block_click_entry(h: RenderHarness):
     """块级点击入口：wrap_block 外层的 GestureDetector（on_tap）。
 
     点击入口已从 `Container.on_click` 迁到 `GestureDetector.on_tap`（Container 绑
     on_click 会被 flet 强制成链接小手光标，且没有 mouse_cursor 可覆盖）；`key` 仍
     留在被包裹的 Container 上，故按 content.key 定位。
+
+    key 口径 = `views._block_frame.line_key(line)`（行身份，不是行号）：只有一个
+    代码块时它就是那唯一一条 `line-*`。
     """
     return list(
         h.find(
             lambda n: getattr(n, "on_tap", None) is not None
-            and getattr(getattr(n, "content", None), "key", None) == "line-0"
+            and _block_frame.is_line_key(
+                getattr(getattr(n, "content", None), "key", None)
+            )
         )
     )
 
@@ -510,7 +523,7 @@ def test_edit_field_ref_is_assigned():
     def _Probe():
         return ft.Container(
             content=lv._render_code_block(
-                line, 0, 16, 800.0, _ref(None),
+                line, _line_index(line), 16, 800.0, _ref(None),
                 _noop, _noop, _noop, _noop, _noop, shared,
                 False, False, None,
                 diff_mark=None, word_wrap=True,

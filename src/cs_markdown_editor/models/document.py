@@ -23,6 +23,7 @@
 段类型与块类型使用 StrEnum（Python 3.11+）分组管理，兼顾类型安全与字符串兼容。
 """
 
+import itertools
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -94,6 +95,12 @@ class Segment:
     marks: tuple = ()
 
 
+# 行身份发放器：单进程内单调递增，行被删除后其 uid 也不会再被复用
+# （`id(obj)` 会在对象释放后被复用，而控件 key / 缓存若按 id 记录，就会把
+#  新行认成旧行）。uid 让「身份」可读、可断言、可复算。
+_LINE_UIDS = itertools.count(1)
+
+
 @dataclass
 @ui.observable
 class Line:
@@ -107,6 +114,13 @@ class Line:
     ordered：有序列表标记
     task：是否为任务列表项（- [ ] / - [x]）
     checked：任务是否已勾选
+    uid：行的**身份**（进程内唯一、永不复用）。
+
+    uid 存在的唯一理由：行号会漂移，身份不会。在光标处分行会让它后面每一行的
+    行号 +1，若把行号当身份（控件 key / memo prop），一次回车就让整屏行重建；
+    正确做法是「身份 = uid、位置 = 事件时刻现查」（见 utils.line_index）。
+    它不参与 `==`（compare=False）——两行内容相同就是相同，与身份无关；
+    也不进 repr，避免日志噪声。
     """
 
     block_type: BlockType = BlockType.PARAGRAPH
@@ -117,6 +131,7 @@ class Line:
     ordered: bool = False
     task: bool = False
     checked: bool = False
+    uid: int = field(default_factory=lambda: next(_LINE_UIDS), compare=False, repr=False)
 
 @dataclass
 @ui.observable
@@ -210,6 +225,7 @@ def new_line(
     _sa(obj, "ordered", ordered)
     _sa(obj, "task", task)
     _sa(obj, "checked", checked)
+    _sa(obj, "uid", next(_LINE_UIDS))
     _sa(obj, "segments", ObservableList(obj, "segments", segments))
     return obj
 

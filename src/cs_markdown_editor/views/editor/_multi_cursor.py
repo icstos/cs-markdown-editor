@@ -640,7 +640,7 @@ def build_multi_cursor(ctx: MultiCursorEnv):
         if paste_active:
             ctx.paste_in_progress_ref.current = False
             # 清空 input_session + cursor_field_value（同 handle_paste 路径）
-            ctx.input_session_ref.current = {"li": -1, "start_off": -1, "last_value": ""}
+            ctx.input_session_ref.current = {"li": -1, "line": None, "start_off": -1, "last_value": ""}
             ctx.set_cursor_field_value("")
 
         ctx.push_history()

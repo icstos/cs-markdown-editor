@@ -38,14 +38,15 @@
 | 快捷方式（.lnk）解析/操作语义 | `services/shortcut.py`、`views/sidebar.py`、`app/_file_dialogs.py` | `tests/test_shortcut.py`、`README.md`「文件与导出」 |
 | 文件夹实时监测（文件树刷新） | `views/sidebar.py`（`poll_fs_changes`）、`tests/test_fs_watch.py` | `README.md`「文件与导出」 |
 | 侧边栏文件树/拖拽/右键菜单/搜索 | `views/sidebar.py`、`app/_file_dialogs.py` | `.trae/documents/vscode-style-file-tree.md`、`.trae/documents/sidebar-search-enhancement.md`、`.trae/documents/sidebar-drag-resize-fix.md` |
-| 右侧大纲列（标题树 / 光标跟随高亮 / 跟随滚动） | `views/outline_panel.py`（列 + `OutlineFocus` 信号 + 滚动跟随）、`views/toc.py`（行渲染 + `reveal_offset`）、`utils/toc.py`（`compute_toc` / `active_entry_index`）、`styles.py`（`outline_heading_size` 13.5→11 / `outline_heading_weight` W_700→W_400） | `CHANGELOG.md`「大纲跟随光标」、`tests/test_outline_active.py`、`tests/test_outline_color.py` |
+| 右侧大纲列（标题树 / 光标跟随高亮 / 跟随滚动） | `views/outline_panel.py`（列 + `OutlineFocus` 信号 + 滚动跟随）、`views/toc.py`（行渲染 + `reveal_offset`）、`utils/toc.py`（**行对象**口径 `compute_toc_nodes` / `toc_heading_signature` / `line_indices` / `active_node_index`；行号口径 `compute_toc` / `active_entry_index` 供 `[toc]` 卡片）、`styles.py`（`outline_heading_size` 13.5→11 / `outline_heading_weight` W_700→W_400） | `CHANGELOG.md`「大纲跟随光标」、`tests/test_outline_active.py`、`tests/test_outline_color.py` |
+| 编辑器行渲染 / 行身份 / 行控件复用 | `views/editor/_render.py`（行装配 + `RowCache` 装配）、`views/line_view.py`（分支 + `_size_cb`）、`views/rendered_line.py`（渲染层）、`views/_block_frame.py`（`line_key`）、`utils/line_index.py`（行 → 当前行号）、`views/_row_cache.py`（props 复用）、`models/document.py`（`Line.uid`） | `CHANGELOG.md`「行控件按身份重建为零」、`tests/test_line_identity.py`、`tests/test_line_size_report.py`、`tests/test_enter_perf.py` |
 | Git 版本管理（面板/差异/历史/分支/同步） | `services/git/`（`runner`/`porcelain`/`repository`/`difftext`/`models`/`errors`）、`app/_git_controller.py`、`views/git_panel.py`、`views/git_diff.py`、`views/git_branch_menu.py`、`views/git_widgets.py` | `CHANGELOG.md`「Git 版本管理」、`README.md`「Git 版本管理」、`tests/test_git_*.py` |
 | 文件 IO/打开/保存/导出/最近文件 | `app/_file_io_ops.py`、`services/file_io.py`、`services/document_loader.py`、`services/export.py`、`services/clipboard_html.py`、`services/html_to_markdown.py` | `README.md`「文件与导出」 |
 | 自动保存/备份/崩溃恢复 | `app/autosave.py`、`services/backup.py`、`services/recovery.py`、`app/_backup_controller.py`、`views/recovery_dialog.py` | `config/settings.py` 注释、`README.md` |
 | 设置面板/配置项增删 | `views/settings_dialog.py`、`config/settings.py`、`app/_settings_controller.py`、`config/app_meta.py`（关于页的版本与外链唯一来源） | `README.md`、`config/settings.py` 模块文档字符串、`tests/test_settings_dialog.py` |
 | 主题配色/字号阶梯/间距常量 | `styles.py` | `README.md`「样式系统」 |
 | 搜索替换 | `views/editor/_replace.py` | `.trae/documents/搜索替换功能实现计划.md` |
-| 性能优化（大文档/重渲染/响应速度） | `views/editor/_render.py`、`views/line_view.py`（`@ft.memo`）、`views/global_menu.py`（`GlobalMenu` memo）、`views/outline_panel.py`（大纲行缓存）、`parser/reparse.py`、`app/_file_io_ops.py`（`_persist_document`）、`services/file_tree.py`（`watch_fs_changes`） | 本文件「8. 性能预算与复算」、`README.md`「响应速度与资源占用」、`tests/test_render_memo.py`、`tests/test_nonblocking_io.py` |
+| 性能优化（大文档/重渲染/响应速度） | `views/editor/_render.py`、`views/line_view.py`（`@ft.memo`）、`views/global_menu.py`（`GlobalMenu` memo）、`views/outline_panel.py`（大纲行按行对象缓存）、`views/editor/_scroll.py`（`_HEIGHT_MEMO`）、`tests/test_enter_perf.py`、`parser/reparse.py`、`app/_file_io_ops.py`（`_persist_document`）、`services/file_tree.py`（`watch_fs_changes`） | 本文件「8. 性能预算与复算」、`README.md`「响应速度与资源占用」、`tests/test_render_memo.py`、`tests/test_nonblocking_io.py` |
 | 原文模式（源码编辑） | `views/editor/_raw_mode.py`、`views/raw_editor.py` | `README.md` |
 | 可编辑文本类型（扩展名/语言映射/编码与换行还原） | `utils/text_formats.py`、`services/document_loader.py`、`parser/plain.py`、`services/file_io.py`（`read_text_detailed`） | `tests/test_plain_text_docs.py`、`.workbuddy/probe/plain_doc_shot.py`、`README.md`「文件与导出」 |
 | 图片交互（粘贴/右键菜单/另存为） | `views/editor/_image.py`、`views/rendered_line.py`、`utils/text_layout.py`（image_fit_size） | `README.md`「关键设计决策」 |
@@ -77,6 +78,26 @@
 - 禁止 UI 更新走命令式路径：不得手动增删控件、不得在组件渲染后手动 `control.update()`/`page.update()` 改 UI；一切界面变化由 `@ui.observable` 字段变更或 `use_state` 触发。后果：flet 1.2 组件在 render 中构建后被**冻结**，命令式 `row.update()` / `field.value = ...` / `field.selection = ...` 直接抛 `RuntimeError: Frozen controls cannot be updated.`；控件状态只能从渲染流入（写成渲染参数）。唯一例外是**方法调用**（如 `await field.focus()`）。
 - 禁止用 `control.ref = my_ref` 事后绑定 `ref`：`ref` 是 `InitVar`，只在 `__init__` 里由 `BaseControl.__post_init__` 绑定，事后赋值永不生效（`my_ref.current` 恒为 `None`，聚焦/读值静默失效）。必须在构造函数里传 `ref=`。
 - 禁止在事件回调里用 `e.control.value` 当"当前文本"：它是**渲染时**的取值，flet 不会把客户端输入回写到控件属性。拿它配 `e.selection` 的新偏移量做文本变换会用"旧文本 + 新偏移"越界裁剪，实测会吃掉用户刚输入的字符。文本一律以文档模型为唯一真相，回调里只记偏移量。
+- 禁止把**行号**写进「以行为单位、会被整体挪位」的缓存键、控件 key 或组件 props：插入/删除
+  一行会让后面所有行的行号变，缓存/`@ui.memo`/控件树全部失效 —— 一次回车就能让侧栏 300+ 行
+  重建（实测 45ms）、编辑器下方 138 行重建（~700 条协议补丁）。一律：**身份用 `line.uid`**
+  （控件 key 走 `views/_block_frame.line_key`，大纲条目存行对象、跳转用 `utils.toc.line_indices`），
+  **位置在动作时刻现查**（编辑器侧 `utils/line_index.LineIndex.of(line)`，按 `is` 而非 `==`，
+  否则文本相同的两行会跳错）。
+- 禁止给行视图（`LineView` / `RenderedLine` / `code_block` / `_frontmatter` / `_render_math_block`）
+  传行号参数或在渲染期把行号塞进闭包：它们按行身份复用，上方插入一行时**不会重建**，闭包里
+  的旧行号会让"点击跳错行"（只在插入过一行之后复现）。行号一律在事件回调里现查（`_li()`）。
+- 禁止给 `_block_frame.wrap_block(on_size_change=…)` 传**两参数**的回调：它的契约是「只回传高度」，
+  行号由 `LineView._size_cb` 在事件时刻现查。传错不会在夹具里报错（无头环境从不触发布局事件），
+  只会在真机上每次布局抛 `TypeError: missing 1 required positional argument: 'height'`
+  —— 全库测试、`ruff` 全绿也拦不住（2026-12-16 代码块分支就这样漏了一轮）。
+  护栏：`tests/test_line_size_report.py` 手动触发 11 种块类型的 `on_size_change`。
+- 禁止绕过 `views/_row_cache.RowCache` 直接 `LineView(**kwargs)` 装配行控件：它就是"没变的行
+  不复付代价"的那道闸（props 全等 → 复用同一个组件对象 → flet 差分在原对象上短路）。绕过它
+  不会出错，但一次回车会重新多付 ~25ms（160 行窗口逐行构造 prop + 迁移 hook 状态）。
+  需要"强制重建某一行"时改它的 prop（如 `theme_mode` / `line_raw_version`），不要绕开缓存。
+- 禁止让行高估算（`views/editor/_scroll.py::_estimate_line_height`）绕过 `_HEIGHT_MEMO`：
+  行数一变就要重建行偏移前缀和，绕过 memo 就是 1600 行逐行文本测量（3~10ms，且随规模线性）。
 - 禁止让大纲（或任何侧栏导航面板）自己追踪「当前项」：当前章节只由**光标上报**这一条通路回答
   （`app/__init__.py` 的 `push_cursor_to_status` 顺带写 `OutlineFocus.line` → `utils.toc.active_entry_index`）。
   自己解析点击 / 自己数行 / 另挂第二条回调，都会让侧栏与状态栏行列漂移（同一事实两份答案）。

@@ -25,6 +25,8 @@ from typing import Any
 import ui
 
 from cs_markdown_editor.models.document import Document
+from cs_markdown_editor.utils.line_index import LineIndex
+from cs_markdown_editor.views._row_cache import RowCache
 
 
 async def _noop_awaitable() -> bool:
@@ -42,6 +44,11 @@ class EditorContext:
 
     # ============ Props（组件参数）============
     document: Document
+    # 行 → 当前行号（行号会漂移，身份不会）：渲染期只按 `line.uid` 建键，
+    # 事件期用 `line_index.of(line)` 现查。见 utils/line_index.py。
+    line_index: LineIndex
+    # 行控件复用：props 全等的行复用同一个组件对象（见 views/_row_cache.py）
+    line_rows: RowCache
     file_path: str | None
     on_new: Callable[[], None] | None
     on_open: Callable[[], None] | None

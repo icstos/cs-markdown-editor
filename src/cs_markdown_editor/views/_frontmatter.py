@@ -28,6 +28,7 @@ from cs_markdown_editor.styles import (
     _current_colors,
     only_border,
 )
+from cs_markdown_editor.utils.line_index import LineIndex
 from cs_markdown_editor.views import _block_frame
 
 # 前置元数据属性行拖拽分组（避免与其他 Draggable 冲突）
@@ -36,7 +37,7 @@ _FM_DRAG_GROUP = "frontmatter-rows"
 
 def render_frontmatter(
     line: Line,
-    line_idx: int,
+    line_index: LineIndex,
     base: int,
     content_width: float | None,
     clipboard_ref: ui.Ref | None,
@@ -46,7 +47,7 @@ def render_frontmatter(
     code_field_ref: ui.Ref | None,
     is_current_line: bool,
     is_flash: bool = False,
-    on_line_size_change: Callable[[int, float], None] | None = None,
+    on_line_size_change: Callable[[float], None] | None = None,
     diff_mark: str | None = None,
 ) -> ui.Control:
     """YAML 前置元数据渲染（Obsidian 风格可编辑属性表格）。
@@ -61,8 +62,18 @@ def render_frontmatter(
     - 每行"×"按钮 → 删除该行
     - 折叠按钮 → 切换折叠/展开（折叠时仅显示首行摘要）
     - 复制按钮 → 复制原始 YAML 文本
+
+    line_index：行 → 当前行号。所有写回文档 / 聚焦回调都在**事件时刻**现查
+    （`_li()`）——前置元数据控件按行身份复用，行号会因上方插入一行而漂移。
+    on_line_size_change：本行实测高度上报，签名 `(height)`（同上：行号不在控件里）。
     """
     c = _current_colors()
+
+    def _li() -> int:
+        idx = line_index.of(line)
+        return 0 if idx is None else idx
+
+
     content = line.segments[0].text if line.segments else ""
     page = ui.context.page
     is_dark = page is not None and page.theme_mode == ui.ThemeMode.DARK
@@ -211,7 +222,7 @@ def render_frontmatter(
         """
         yaml_text = pairs_to_yaml(new_pairs)
         if on_change_code is not None:
-            on_change_code(line_idx, yaml_text)
+            on_change_code(_li(), yaml_text)
 
     def _on_key_change(idx: int, new_key: str) -> None:
         """键 TextField 输入变化：更新本地 state 并写回文档。"""
@@ -446,10 +457,10 @@ def render_frontmatter(
                 ),
                 on_change=lambda e, i=idx: _on_key_change(i, e.control.value or ""),
                 on_focus=lambda e: (
-                    on_code_focus(line_idx) if on_code_focus is not None else None
+                    on_code_focus(_li()) if on_code_focus is not None else None
                 ),
                 on_blur=lambda e: (
-                    on_code_blur(line_idx) if on_code_blur is not None else None
+                    on_code_blur(_li()) if on_code_blur is not None else None
                 ),
             )
             # 值 TextField：按数据类型着色，无边框透明底（紧凑高度）
@@ -469,10 +480,10 @@ def render_frontmatter(
                 ),
                 on_change=lambda e, i=idx: _on_value_change(i, e.control.value or ""),
                 on_focus=lambda e: (
-                    on_code_focus(line_idx) if on_code_focus is not None else None
+                    on_code_focus(_li()) if on_code_focus is not None else None
                 ),
                 on_blur=lambda e: (
-                    on_code_blur(line_idx) if on_code_blur is not None else None
+                    on_code_blur(_li()) if on_code_blur is not None else None
                 ),
             )
             # 删除按钮：悬停时显红色警示
@@ -661,7 +672,6 @@ def render_frontmatter(
         content_ctrl,
         line,
         base,
-        line_idx,
         is_current_line=is_current_line,
         is_flash=is_flash,
         on_size_change=on_line_size_change,

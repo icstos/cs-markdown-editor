@@ -151,7 +151,7 @@ def build_cursor(ctx: CursorEnv):
         if had_session:
             ctx.set_cursor_off(state["start_off"] + len(state["last_value"]))
             ctx.set_cursor_line(state["li"])
-        ctx.input_session_ref.current = {"li": -1, "start_off": -1, "last_value": ""}
+        ctx.input_session_ref.current = {"li": -1, "line": None, "start_off": -1, "last_value": ""}
         ctx.set_cursor_field_value("")
         if had_session and rebuild:
             ctx.set_nav_seq(ctx.nav_seq + 1)
@@ -239,6 +239,7 @@ def build_cursor(ctx: CursorEnv):
                 # 光标不在会话末尾：静默清空会话（不递增 nav_seq）
                 ctx.input_session_ref.current = {
                     "li": -1,
+                    "line": None,
                     "start_off": -1,
                     "last_value": "",
                 }
@@ -409,6 +410,7 @@ def build_cursor(ctx: CursorEnv):
                 # 启动输入会话供后续 IME composing
                 _state = ctx.input_session_ref.current
                 _state["li"] = li
+                _state["line"] = line
                 _state["start_off"] = sel_start
                 _state["last_value"] = value
                 # 同步副光标：broadcast_char_input 内部处理各自选区
@@ -422,12 +424,16 @@ def build_cursor(ctx: CursorEnv):
             raw = _line_raw(line)
             off = ctx.cursor_off
             if off + len(value) <= len(raw) and raw[off : off + len(value)] == value:
-                state["li"], state["start_off"], state["last_value"] = li, off, value
+                state["li"] = li
+                state["line"] = line
+                state["start_off"] = off
+                state["last_value"] = value
                 ctx.cursor_ref.current.reset(off + len(value), len(raw))
                 ctx.set_cursor_field_value(value)
                 return
             ctx.push_line_edit(li, raw)
             state["li"] = li
+            state["line"] = line
             state["start_off"] = ctx.cursor_off
             state["last_value"] = ""
 
@@ -531,6 +537,7 @@ def build_cursor(ctx: CursorEnv):
             # input_session 仍保留旧值，需重置以启动新会话）
             ctx.input_session_ref.current = {
                 "li": -1,
+                "line": None,
                 "start_off": -1,
                 "last_value": "",
             }

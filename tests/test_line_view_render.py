@@ -18,6 +18,7 @@ from ui import ft
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_markdown_editor.parser import parse_markdown
+from cs_markdown_editor.utils.line_index import LineIndex
 from cs_markdown_editor.views.line_view import LineView
 from tests.harness import RenderHarness
 
@@ -41,18 +42,30 @@ CASES = [
 def _first_line(md: str):
     doc = parse_markdown(md)
     assert doc.lines, f"解析结果为空：{md!r}"
-    return doc.lines[0]
+    return doc.lines[0], _index_of(doc)
 
 
-def _render_line_view(md: str, *, active: bool):
-    """渲染单个 LineView 组件（真实组件体，含分支选择与块级包裹）。"""
-    line = _first_line(md)
+def _index_of(doc):
+    """这份文档的「行 → 行号」索引（LineView 的事件回调靠它现查行号）。"""
+    idx = LineIndex()
+    idx.reset(doc.lines)
+    return idx
+
+
+def _render_line_view(md: str, *, active: bool, captured: dict | None = None):
+    """渲染单个 LineView 组件（真实组件体，含分支选择与块级包裹）。
+
+    captured（可选）回带本次渲染用的行对象，供断言"控件 key 是行身份"。
+    """
+    line, index = _first_line(md)
+    if captured is not None:
+        captured["line"] = line
     harness = RenderHarness()
     try:
         tree = harness.render(
             lambda: LineView(
                 line,
-                0,
+                index,
                 cursor_off=0 if active else None,
                 content_width=800.0,
                 is_current_line=active,
@@ -92,13 +105,21 @@ def test_code_block_and_frontmatter_specifically():
     """代码块与前置元数据单独断言（第 6 轮修复的两个分支）。
 
     这两条分支曾因 `_wrap_block` 漏传 `base` 而必然抛 TypeError；渲染出的控件
-    应带 `line-0` key（由块级容器包裹赋予），证明走到了正常分支而非异常兜底。
+    应带块级容器的 key `line-{行身份}`（由 `_block_frame.wrap_block` 赋予），
+    证明走到了正常分支而非异常兜底。
+
+    key 取**行身份**（`line.uid`）而不是行号：行号会在上方插入一行时整体漂移，
+    key 跟着行号走就等于每次分行重建整屏行控件（见 utils/line_index.py）。
     """
     for label, md in (("代码块", "```python\nprint(1)\n```"),
                       ("前置元数据", "---\ntitle: hi\n---")):
-        tree = _render_line_view(md, active=False)
+        captured: dict = {}
+        tree = _render_line_view(md, active=False, captured=captured)
+        line = captured["line"]
         keys = _collect_keys(tree)
-        assert "line-0" in keys, f"{label}不是由块级容器包裹（keys={sorted(keys)}）"
+        assert f"line-{line.uid}" in keys, (
+            f"{label}不是由块级容器包裹（keys={sorted(keys)}）"
+        )
 
 
 def _collect_keys(node) -> set[str]:

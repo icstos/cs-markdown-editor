@@ -30,6 +30,7 @@ from cs_markdown_editor.app._diff_controller import build_diff_controller
 from cs_markdown_editor.services.document_loader import load_document, parse_document_text
 from cs_markdown_editor.services.file_io import read_text_detailed
 from cs_markdown_editor.styles import get_colors
+from cs_markdown_editor.views import _block_frame
 from cs_markdown_editor.views import code_block as blk
 from cs_markdown_editor.views.code_block import diff_line_palette
 from cs_markdown_editor.views.diff_view import compute_changed_ranges, compute_diff_for_editors
@@ -270,7 +271,9 @@ def _bgcount(tree, color) -> int:
 def _block_root(tree):
     """代码块的块级容器（wrap_block 的 key=line-0）。"""
     for n in walk(tree):
-        if isinstance(n, ft.Container) and getattr(n, "key", None) == "line-0":
+        if isinstance(n, ft.Container) and _block_frame.is_line_key(
+            getattr(n, "key", None)
+        ):
             return n
     raise AssertionError("未找到块级容器")
 
@@ -393,7 +396,9 @@ def test_plain_diff_drops_gap_rows_while_editing():
         # （Container 绑 on_click 会被 flet 强制成链接小手光标），key 留在 Container 上。
         entry = h.find(
             lambda n: getattr(n, "on_tap", None) is not None
-            and getattr(getattr(n, "content", None), "key", None) == "line-0"
+            and _block_frame.is_line_key(
+                getattr(getattr(n, "content", None), "key", None)
+            )
         )
         assert entry, "未找到块级容器的点击入口"
         h.interact(entry[0].on_tap, None)

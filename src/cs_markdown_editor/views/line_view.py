@@ -28,6 +28,7 @@ from cs_markdown_editor.styles import (
     only_border,
     outline_heading_weight,
 )
+from cs_markdown_editor.utils.line_index import LineIndex
 from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES
 from cs_markdown_editor.views import _block_frame, _frontmatter
 from cs_markdown_editor.views.code_block import render_code_block as _render_code_block
@@ -52,7 +53,7 @@ def _cursor_overlay(
     line_height: float,
     cursor_off: int,
     content_width: float | None,
-    li: int,
+    line_uid: int,
     nav_seq: int,
     field_ref: ui.Ref | None,
     cursor_value: str,
@@ -76,8 +77,10 @@ def _cursor_overlay(
     - cursor_px_x = vline.offsets_x[local_off]（局部于视觉行，已 rebase 到 0）
     - cursor_px_y = vline.vline_idx * text_h（非零，2D 定位）
 
-    li 传入 cursor_text_field 作为 key 主体，保证同行输入不重建控件（IME 友好）；
-    key 不含 vline_idx → 同行跨视觉行移动仅改 top/left，不重建控件，IME 组合态保持。
+    line_uid 传入 cursor_text_field 作为 key 主体，保证同行输入不重建控件（IME
+    友好）；用**行身份**而不是行号：上方插入一行会让本行行号变化，但光标框没有
+    任何理由随之重建（重建=丢 IME 组合态）。key 不含 vline_idx → 同行跨视觉行
+    移动仅改 top/left，不重建控件，IME 组合态保持。
 
     任务行：Checkbox 替代了前缀，text_ctrl 只渲染内容（skip_prefix=True），
     cursor_overlay 在内容 Text 的 Stack 内。前缀段在 vline 0 占宽度，需扣除
@@ -160,7 +163,7 @@ def _cursor_overlay(
         selection = ui.TextSelection(len(_eff_value), len(_eff_value))
 
     return cursor_text_field(
-        li=li,
+        line_uid=line_uid,
         cursor_px_x=cursor_px_x,
         cursor_px_y=cursor_px_y,
         line_height_px=text_h,  # 单视觉行高（TextField 高度，Stack 高 = N * text_h）
@@ -181,7 +184,7 @@ def _cursor_overlay(
 
 def _render_math_block(
     line: Line,
-    line_idx: int,
+    line_index: LineIndex,
     base: int,
     content_width: float | None,
     on_change_math: Callable[[int, str], None] | None,
@@ -191,7 +194,7 @@ def _render_math_block(
     is_editing: bool,
     is_current_line: bool,
     is_flash: bool = False,
-    on_line_size_change: Callable[[int, float], None] | None = None,
+    on_line_size_change: Callable[[float], None] | None = None,
     diff_mark: str | None = None,
 ) -> ui.Control:
     """公式块：浏览态 ft.Markdown 渲染 LaTeX；编辑态源码 + 实时预览。
@@ -206,16 +209,23 @@ def _render_math_block(
     - 分隔线：math_fg 半透明
     - 预览区：ft.Markdown 实时渲染 LaTeX + "预览" 标签
     on_change_math 更新 line.segments[0].text 触发重渲染，预览自动刷新。
+
+    on_line_size_change：本行实测高度上报，签名 `(height)`（行号由调用方 LineView
+    在事件时刻现查——行号会漂移，进了控件树就会让"没变的行"跟着重建）。
     """
     c = _current_colors()
     formula = line.segments[0].text if line.segments else ""
+
+    def _li() -> int:
+        idx = line_index.of(line)
+        return 0 if idx is None else idx
 
     if is_editing:
         # 编辑态：源码编辑器 + 实时预览（垂直堆叠）
         # on_change_math 更新 line.segments[0].text 触发 observable 重渲染，
         # 本函数重新执行读取最新 formula，preview_md 的 value 自动同步刷新。
         text_field = ui.TextField(
-            key=f"math-edit-{line_idx}",
+            key=f"math-edit-{line.uid}",
             # ref 必须在构造时传入：flet 的 ref 是 InitVar，只在 __init__ 里绑定
             # （BaseControl.__post_init__ 的 `ref.current = self`），事后 `text_field.ref = x`
             # 不会绑定，ref 恒为 None（进入编辑态后无法把焦点交给源码框）。
@@ -228,10 +238,10 @@ def _render_math_block(
             text_size=14,
             text_style=ui.TextStyle(font_family=FONT_MONO, color=c.math_fg),
             on_change=lambda e: (
-                on_change_math(line_idx, e.control.value) if on_change_math else None
+                on_change_math(_li(), e.control.value) if on_change_math else None
             ),
-            on_focus=lambda e: on_math_focus(line_idx) if on_math_focus else None,
-            on_blur=lambda e: on_math_blur(line_idx) if on_math_blur else None,
+            on_focus=lambda e: on_math_focus(_li()) if on_math_focus else None,
+            on_blur=lambda e: on_math_blur(_li()) if on_math_blur else None,
             expand=True,
         )
         header = ui.Row(
@@ -330,7 +340,7 @@ def _render_math_block(
                 padding=ui.Padding.symmetric(horizontal=Spacing.XL, vertical=Spacing.LG),
                 alignment=ui.Alignment.CENTER,
             ),
-            on_tap=lambda e: on_math_focus(line_idx) if on_math_focus else None,
+            on_tap=lambda e: on_math_focus(_li()) if on_math_focus else None,
             # 点击入口必须钉文本光标：Container.on_click 在 flet 侧会强制
             # click 光标（链接小手），编辑区内一律应为文本选择样式。
             mouse_cursor=ui.MouseCursor.TEXT,
@@ -340,7 +350,6 @@ def _render_math_block(
         content,
         line,
         base,
-        line_idx,
         is_current_line=is_current_line,
         is_flash=is_flash,
         on_size_change=on_line_size_change,
@@ -352,7 +361,7 @@ def _render_math_block(
 @ui.component
 def LineView(
     line: Line,
-    line_idx: int,
+    line_index: LineIndex,
     *,
     cursor_off: int | None = None,
     cursor_ref: ui.Ref | None = None,
@@ -408,7 +417,8 @@ def LineView(
     # TOC
     toc_entries: list[tuple[int, int, str]] | None = None,
     on_jump_to: Callable[[int], None] | None = None,
-    # 行高上报：on_size_change 触发时回传 (line_idx, height)，用于精确滚动定位
+    # 行高上报：on_size_change 触发时回传 height（行号由 LineView 在事件时刻现查，
+    # 用于精确滚动定位）
     on_line_size_change: Callable[[int, float], None] | None = None,
     # 向外选区
     outward_range: tuple[int, int] | None = None,
@@ -421,6 +431,7 @@ def LineView(
     on_hit_test_xy: Callable[[int, float, float], tuple[int, int] | None] | None = None,
     on_double_tap: Callable[[int, int], None] | None = None,
     # 图片右键菜单操作：(action, line_idx, seg_idx, url, alt)，透传至 RenderedLine
+    # （line_idx 由 RenderedLine 在事件时刻用 line_index 现查，不进 prop）
     on_image_action: Callable[[str, int, int, str, str], None] | None = None,
     # 文档路径：透传至 RenderedLine，用于解析相对路径图片（assets/xxx.png）
     file_path: str | None = None,
@@ -460,7 +471,10 @@ def LineView(
 ) -> ui.Control:
     """渲染一行：围栏块走独立分支，普通文本行走 RenderedLine + Stack。
 
-    is_current_line：唯一激活标志（替代原 cursor_li == line_idx 比较）。
+    is_current_line：唯一激活标志（由装配层按"行身份"判定后传入）。
+    line_index：行 → 当前行号（`utils.line_index`）。**行号不是 prop**：它会在
+        上方插入一行时整体漂移，进了 prop 就等于让整屏行随之重建；行身份
+        （line 对象 / line.uid）才是 memo 的判据，行号一律在事件时刻现查。
     cursor_ref：激活行的光标位置 ref（CursorState）。
     handle_char_input 中不调用 set_cursor_off（避免重渲染打断 IME），
     光标位置仅由 cursor_ref.current.base 跟踪。
@@ -468,11 +482,16 @@ def LineView(
     parser.reparse_line 触发的重渲染会重新调用 LineView，此时读取
     cursor_ref.current.base 获取最新光标位置，实现光标实时跟随。
 
-    memo 化：非激活行的 prop 集合稳定（line/line_idx/content_width/line_height
+    memo 化：非激活行的 prop 集合稳定（line/content_width/line_height
     + 版本号 prop + 回调），cursor 移动时仅旧激活行 + 新激活行 prop 变化，
     其余 N-2 行 ft.memo 直接复用缓存，跳过 Python 函数体执行。主题切换时
     line/版本号/回调均不变，靠 theme_mode prop 变化触发 memo 失效，让
     _current_colors() 重新取最新主题色。
+
+    一次回车（在光标处插入一行）的代价因此是 **O(1) 行**而不是 O(窗口)：
+    控件 key 是 `line-{uid}`（不是 `line-{行号}`），插入点下方各行的 prop 与
+    自己上一版逐项相等 → memo 命中；它们的事件回调也仍指向自己这一行，
+    因为行号是事件时刻用 line_index 现查的。
     """
     c = _current_colors()
     base = block_text_size(line.block_type, line.level, body_font_size)
@@ -487,11 +506,28 @@ def LineView(
         if ref_off is not None and ref_off >= 0:
             effective_cursor_off = ref_off
 
+    def _li() -> int:
+        """本行**现在**的行号（行号会漂移，身份不会）。
+
+        所有事件回调都在**事件时刻**现查，绝不把渲染期算好的行号塞进闭包：
+        否则上方插入一行后，这行控件（按身份复用、不重建）仍会用旧行号回话，
+        用户看到的就是"点击跳错行"。
+        """
+        idx = line_index.of(line)
+        return 0 if idx is None else idx
+
+    # 行高上报：只回传高度，行号在事件时刻现查（见 _block_frame.wrap_block）
+    _size_cb = (
+        (lambda h: on_line_size_change(_li(), h))
+        if on_line_size_change is not None
+        else None
+    )
+
     # ============ 代码块（Flet 原生双态独立岛屿，见 views/code_block.py）============
     if line.block_type == BlockType.CODE:
         return _render_code_block(
             line,
-            line_idx,
+            line_index,
             base,
             content_width,
             clipboard_ref,
@@ -503,7 +539,7 @@ def LineView(
             code_field_ref,
             is_current_line,
             is_flash,
-            on_line_size_change,
+            _size_cb,
             diff_mark=diff_mark,
             word_wrap=word_wrap,
             enter_seq=code_enter_seq,
@@ -524,7 +560,7 @@ def LineView(
     if line.block_type == BlockType.FRONTMATTER:
         return _frontmatter.render_frontmatter(
             line,
-            line_idx,
+            line_index,
             base,
             content_width,
             clipboard_ref,
@@ -534,7 +570,7 @@ def LineView(
             code_field_ref,
             is_current_line,
             is_flash,
-            on_line_size_change,
+            _size_cb,
             diff_mark=diff_mark,
         )
 
@@ -542,7 +578,7 @@ def LineView(
     if line.block_type == BlockType.MATH:
         return _render_math_block(
             line,
-            line_idx,
+            line_index,
             base,
             content_width,
             on_change_math,
@@ -552,7 +588,7 @@ def LineView(
             is_math_editing,
             is_current_line,
             is_flash,
-            on_line_size_change,
+            _size_cb,
             diff_mark=diff_mark,
         )
 
@@ -570,7 +606,7 @@ def LineView(
                 alignment=ui.Alignment.CENTER,
             ),
             on_tap=lambda e, raw=line.raw: (
-                on_tap(line_idx, len(raw) if raw else 0) if on_tap else None
+                on_tap(_li(), len(raw) if raw else 0) if on_tap else None
             ),
             mouse_cursor=ui.MouseCursor.TEXT,
         )
@@ -578,10 +614,9 @@ def LineView(
             content,
             line,
             base,
-            line_idx,
             is_current_line=is_current_line,
             is_flash=is_flash,
-            on_size_change=on_line_size_change,
+            on_size_change=_size_cb,
             diff_mark=diff_mark,
         )
     # HR 激活态：fall through 到下方普通文本路径（显示 --- 源码 + 光标，可编辑）
@@ -658,6 +693,8 @@ def LineView(
                             bottom=Spacing.SM,
                             right=Spacing.SM,
                         ),
+                        # 条目行号取自本次渲染的 toc_entries（标题增删/移位时重算），
+                        # 因此这里用渲染期的值是对的；卡片只此一处，重建代价可忽略。
                         on_click=lambda e, t=li: on_jump_to(t) if on_jump_to else None,
                         ink=True,
                         border_radius=Radius.SM,
@@ -689,10 +726,9 @@ def LineView(
             content,
             line,
             base,
-            line_idx,
             is_current_line=is_current_line,
             is_flash=is_flash,
-            on_size_change=on_line_size_change,
+            on_size_change=_size_cb,
             diff_mark=diff_mark,
         )
 
@@ -724,7 +760,8 @@ def LineView(
         pos_value = cursor_value
         if input_session_ref is not None and input_session_ref.current is not None:
             _sess = input_session_ref.current
-            if _sess.get("li") == line_idx and _sess.get("start_off", -1) >= 0:
+            # 按**行身份**比对会话归属：行号会漂移，`"li"` 只是打开会话那一刻的坐标
+            if _sess.get("line") is line and _sess.get("start_off", -1) >= 0:
                 _lv = _sess.get("last_value")
                 if _lv is not None:
                     pos_value = _lv
@@ -734,7 +771,7 @@ def LineView(
             line_height,
             effective_cursor_off,
             content_width,
-            line_idx,
+            line.uid,
             nav_seq,
             field_ref,
             cursor_value,
@@ -751,7 +788,7 @@ def LineView(
 
     inner = RenderedLine(
         line=line,
-        line_idx=line_idx,
+        line_index=line_index,
         cursor_off=cursor_off_val,
         base_size=base,
         line_height=line_height,
@@ -907,13 +944,12 @@ def LineView(
         inner,
         line,
         base,
-        line_idx,
         is_current_line=is_current_line,
-        on_size_change=on_line_size_change,
+        on_size_change=_size_cb,
         diff_mark=diff_mark,
         on_click=(
-            lambda e, li=line_idx, off=content_start_off: (
-                on_tap(li, off) if on_tap is not None else None
+            lambda e, off=content_start_off: (
+                on_tap(_li(), off) if on_tap is not None else None
             )
         ),
     )

@@ -72,18 +72,18 @@ def _render_in_component(fn, *args, **kwargs) -> ft.Control:
 # LineView 调用点实际传入的位置参数名（必须与签名逐位一致）
 CALL_ARGS = {
     "_render_code_block": (
-        "line", "line_idx", "base", "content_width", "clipboard_ref",
+        "line", "line_index", "base", "content_width", "clipboard_ref",
         "on_change_code", "on_code_focus", "on_code_blur", "on_change_lang",
         "on_code_selection", "code_field_ref", "is_current_line", "is_flash",
         "on_line_size_change",
     ),
     "_render_frontmatter": (
-        "line", "line_idx", "base", "content_width", "clipboard_ref",
+        "line", "line_index", "base", "content_width", "clipboard_ref",
         "on_change_code", "on_code_focus", "on_code_blur",
         "code_field_ref", "is_current_line", "is_flash", "on_line_size_change",
     ),
     "_render_math_block": (
-        "line", "line_idx", "base", "content_width",
+        "line", "line_index", "base", "content_width",
         "on_change_math", "on_math_focus", "on_math_blur", "math_field_ref",
         "is_editing", "is_current_line", "is_flash", "on_line_size_change",
     ),

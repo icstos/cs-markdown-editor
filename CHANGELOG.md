@@ -4,6 +4,155 @@
 
 ## [未发布]
 
+### 2026-12-16 修复：代码块每次布局都抛 `TypeError`（行高上报少了一个参数）
+
+```
+TypeError: build_scroll.<locals>.on_line_size_change() missing 1 required positional argument: 'height'
+  _block_frame.py:140  kwargs["on_size_change"] = lambda e: on_size_change(e.height)
+```
+
+**根因**：上一轮把 `wrap_block(on_size_change=…)` 的契约从 `(行号, 高度)` 收成 `(高度)`
+（行号改为事件时刻现查），`LineView` 的普通/公式/前置元数据分支都换成了翻译器
+`_size_cb`，**唯独代码块分支漏改**：它把两参数的稳定包装器原样传了下去。于是真机上
+代码块每布局一次就报一次错——无头夹具里 `on_size_change` 从不触发（没有真实排版），
+单元测试、全库回归、`ruff` 全绿，缺陷只出现在真机日志里。
+
+**修法**：代码块分支传 `_size_cb`；同时把前置元数据里的**双层翻译**拆掉（它自己也包了
+一层 `_li()`，而入参已经是单参）。现在整个仓库只有**一处**翻译：`LineView._size_cb`。
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/line_view.py` | 代码块分支 `on_line_size_change` → `_size_cb`；三个分支的文档说明统一写明「入参签名 `(height)`，行号由调用方现查」 |
+| `views/_frontmatter.py` | 删掉内部重复的 `_li()` 包装，直接透传（否则单参函数会被按双参调用） |
+| `tests/test_line_size_report.py` | **新增** 23 条：11 种块类型 × 浏览/激活两态，**手动触发** `on_size_change`，断言上报的是 `(当前行号, 高度)`、每个行控件恰好挂 1 处、且上方插入一行后行号立刻 +1；另 1 条 AST 守护「`wrap_block(on_size_change=…)` 只接受已翻译的单参形态」 |
+
+**为什么这次能挡住**：不依赖夹具自己的调度，直接按真机的调用形态
+`handler(SimpleNamespace(height=…))` 打进去。反向验证过——把 bug 放回去，这两条用例立刻红。
+
+**真机验收**（同机 A/B，首屏即含代码块 + 公式块，跑 30s）：
+
+| | `on_size_change` 报错次数 |
+| --- | --- |
+| 带 bug | **2** |
+| 修复后 | **0**（且日志无任何 ERROR/CRITICAL） |
+
+```
+python -m pytest tests/test_line_size_report.py -q      # 23 passed
+```
+
+### 2026-12-16 性能：回车换行（Enter）第二步 —— 行控件按「身份」重建为零
+
+诉求原文：「极致优化回车换行功能，保证极速响应。」（承接同日上一轮的 ≈154ms → ≈115ms）
+
+上一轮末尾写明剩下的 ≈100ms 全花在 **flet 对行列表的差分**上，根因是行视图的 props
+里带着**行号**。本轮把它拔掉，两个口径同时量（同机、同无头夹具、8 次中位）：
+
+| 场景 | 改前 | 改后 | 关键工程量（与机器无关） |
+| --- | --- | --- | --- |
+| 光标在窗口前部（160 行窗口，1600 行文档） | ≈115ms | **≈19ms** | 重建行 **138 → 1**；下行补丁 **≈700 → 6 条** |
+| 光标在文档中部（窗口已外扩到 963 行） | **≈947ms** | **≈66ms** | 同上（行数越多，旧写法越塌方：每行都要重建 + 逐 prop 比对） |
+
+行数越多差距越大——这正是"把行号当身份"的病根：插入一行，插入点**下方每一行**的行号都变了。
+
+> 夹具的数字里含两笔真机不在交互路径上的钱：夹具每轮遍历整棵控件树（≈4ms/轮）、
+> 字数统计防抖（`await asyncio.sleep(0.3)`，真机按键 300ms 后才跑）。真机同步段
+> （文档变更 + 状态 setter + 入队）实测 **0.5ms**；探针 `tools/perf_probe.py` 的
+> 「回车」列已把这两笔异步等待隔离掉，并注明口径。
+
+#### 三件事，一句话各一条
+
+| 概念 | 做法 | 文件 |
+| --- | --- | --- |
+| **身份** | `Line.uid`：进程内唯一、永不复用、不参与 `==`。行控件 key 与 `@ui.memo` 的判据都用它，**不用行号** | `models/document.py`、`views/_block_frame.py::line_key` |
+| **位置** | 行号一律在**事件时刻**现查：`LineIndex.of(line)`（快路径 O(1)，结构变了重建一次表，查不到就扫一遍兜底） | `utils/line_index.py` |
+| **复用** | props 与上一版逐项相等 → 复用同一个组件对象，flet 的差分在原对象上直接短路（不发补丁、不迁移状态、不重跑组件体） | `views/_row_cache.py` |
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `models/document.py` | `Line.uid`（`compare=False` / `repr=False`）；`new_line()` 同步发放 |
+| `utils/line_index.py` | **新增** `LineIndex`：`reset(lines)` O(1) + `of(line)` O(1)。失效判据是**自校验**（`lines[i] is line`），不要求 30 多个编辑操作各自 `invalidate()`——那种约定一定会漏一处，而漏一处就是"点了跳错行" |
+| `views/_row_cache.py` | **新增** `RowCache`：判据是**整个 kwargs 字典**（语义与 `@ui.memo` 一致），所以以后新增 prop 无需登记指纹；`keep()` 淘汰滚出窗口/已删除的行，规模恒等于窗口行数 |
+| `views/line_view.py` / `rendered_line.py` / `code_block.py` / `_frontmatter.py` / `line_view._render_math_block` | `line_idx` 参数 → `line_index`；所有 `(li, …)` 回调改成事件时刻 `_li()`；行内控件 key（光标框 / 代码编辑框 / 公式框）用 `line.uid` |
+| `views/cursor_layer.py` | 光标 TextField 的 key 由 `cursor-field-li-{行号}` 改为 `cursor-field-line-{行身份}`：上行插入一行不再重建光标框（重建＝丢 IME 组合态） |
+| `views/_block_frame.py` | 新增 `line_key()` / `is_line_key()`（行身份键的唯一出处）；`on_size_change` 只回传**高度**，行号由调用方现查 |
+| `views/editor/_render.py` | key 用 `line_key(line)`；`toc_entries` 只给 `[toc]` 行（它是按行号列的清单，塞给每一行等于每次分行让整屏 memo 失效）；表格 key 改用首行身份，上方插入一行不再重挂载表格 |
+| `views/editor/__init__.py` / `_context.py` / `_cursor.py` | 装配 `line_index` / `line_rows`；输入会话增加 `"line"` 字段，控件侧按**行身份**判断会话归属 |
+| `tests/test_line_identity.py` | **新增** 11 条：行号跟随插入/删除/整表替换/换位；`RowCache` 复用与淘汰；回车只新增 1 行且下方行对象不变（≤2 行重建）；补丁 ≤20 条、新增控件 ≤3 个；`toc_entries` 只到目录行；行 key = 行身份；**插入一行后点下方行命中的仍是它自己**；**就地改写（勾选任务框）仍刷新行控件** |
+| `tests/test_line_view_render.py` / `test_line_render_branches.py` / `test_code_block_native.py` / `test_plain_diff.py` / `test_plain_text_docs.py` | 适配新口径：行容器 key 由 `line-0` 改为 `line-{行身份}`（统一走 `_block_frame.is_line_key`），内部渲染函数的位置参数改 `line_index` |
+
+#### 不变式（`tests/test_line_identity.py` 逐条钉住）
+
+1. **行控件的身份是行对象**：插入/删除一行，只多/少一个控件 key，其余 key 不变。
+2. **没变的行不付出代价**：props 全等即复用同一个组件对象（补丁数是个位数）。
+3. **复用不等于用旧值**：任何回调里的行号都在事件时刻现查——插入一行后点下方行，
+   命中的仍是它自己（这是"行号不进 prop"唯一新增的风险面，单独一条用例守着）。
+
+#### 验收
+
+```
+python -m pytest tests/test_line_identity.py tests/test_enter_perf.py tests/test_outline_active.py -q
+python -m pytest tests -q            # 全库：1787 passed / 7 项既有环境性失败
+python tools/perf_probe.py 300 1600  # 「回车」列（本轮新增）：同机趋势与前后对比
+```
+
+**改前对照**（同机、同无头夹具、8 次中位）：光标在窗口前部 115ms → 19ms；
+光标在文档中部（963 行窗口）**947ms → 66ms**。与机器无关的三笔：重建行 138 → 1、
+下行补丁 ≈700 → 6 条、行高测量 1600 → 2 次。
+
+### 2026-12-16 性能：回车换行（Enter）去掉两处「随文档规模增长」的浪费
+
+诉求原文：「极致优化回车换行功能，保证极速响应。」
+
+先量再改。进程内无头（真 App 组件树 + 真 `on_submit`，1600 行文档，同期对照「字符输入」），
+一次 Enter 从 **≈154ms 降到 ≈115ms**（字符输入 ≈8ms，两者都不含客户端绘制）：
+
+| 阶段 | 改前 | 改后 | 说明 |
+| --- | --- | --- | --- |
+| 大纲列重渲染 | **45ms** | **≈1ms** | 插入一行会让后面所有标题的行号整体挪位 → 条目的缓存签名（含行号）变化 → 侧栏 334 行控件整批重建 |
+| 行偏移前缀和重建 | 3–10ms | 1–2ms | 行数变化使前缀和失效重建，重建对 1600 行逐行估高（含文本测量） |
+| 其余（编辑器行视图 diff / 侧栏 / 状态栏） | ≈100ms | ≈100ms | flet 对 160 行列表的差分 + 行控件重渲染，本轮不动（见下「剩余成本」） |
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `utils/toc.py` | 新增**行对象**口径 `compute_toc_nodes` / `toc_heading_signature`（签名**不含行号**）/ `line_indices`（行对象→当前行号）/ `active_node_index`。行号口径 `compute_toc` / `active_entry_index` 原样保留，供文档内 `[toc]` 卡片与编辑器使用 |
+| `views/toc.py` / `views/outline_panel.py` | 大纲条目改存**行对象**而不是行号：缓存签名只含（级别, 原文），行控件 key 用行对象身份。于是「插入/删除一行」不再让整列重建；点击时用行对象现查行号再跳转（O(n) 查表，人眼不可察），行号漂移也不会跳错行 |
+| `views/editor/_scroll.py` | 行高估算加**按行对象身份**的 memo（指纹含 raw / 块类型 / 级别 / 换行宽度 / 字号 / 行高）：前缀和重建从「逐行测量」降为「逐行查表」。插入一行时只测新行附近（实测一次 Enter 2 次测量，改前 ≈1600 次） |
+| `tests/test_enter_perf.py` | **新增** 2 条护栏：①一次 Enter 的行高测量次数 ≤5（工程量计数，与机器快慢无关）；②一次分行只刷新编辑器，不大动大纲列 |
+| `tests/test_outline_active.py` | **新增** 2 条：插入一行后大纲行控件整批复用；插入行后点大纲条目仍跳到**标题当前所在**行（防行号漂移）。行索引改按标题文本（key 已不含行号） |
+| `tests/test_outline_color.py` | 行采集改为按渲染顺序（key 不含行号） |
+
+#### 不变式（任一被改坏，上面两个测试文件立刻红）
+
+1. **大纲条目身份与行号解耦**：插入/删除行不重建大纲行；点击跳转的行号在动作时刻现查。
+2. **行高估算不随文档规模重算**：一次分行只测量新行附近（≤5 次文本测量）。
+3. **分行只动编辑器**：侧栏 / 大纲列不因「行号挪位」而重建（大纲只随标题集合或当前章节变化）。
+
+#### 剩余成本（明确记录，不在本轮糊过去）
+
+一次 Enter 仍有 ≈100ms，全部花在 **flet 对编辑器行列表的差分与行控件重渲染**上：
+行视图 `LineView` 的 props 里带着**行号** `line_idx`，插入一行后它下面所有行的
+「行号 + 行对象」都变了 → `@ft.memo` 全部失效，139 行重建 + 逐个 props 比对。
+
+要把它也消掉，需要把「行控件」改成**按行身份 memo**：props 不带行号，所有回调
+（点击定位、代码块编辑、图片菜单、行高上报…）在**事件时刻**由行对象解析行号。
+收益 ≈100ms → ≈20-30ms（Enter/删除行/粘贴多行都受益），代价是触及
+`line_view.py` / `rendered_line.py` / `code_block.py` 的全部交互回调，需要在真机上
+逐项验收点击、拖选、代码块进出。本轮未做，留作单独一轮。
+
+#### 验收
+
+```
+python -m pytest tests/test_enter_perf.py tests/test_outline_active.py tests/test_outline_color.py tests/test_large_doc_open.py -q
+```
+
+**改前对照**（同机、同探针、16 次中位数）：`python tools/perf_probe.py` 之外，Enter 专用
+探针的结论是 154ms → 115ms；组件级明细（大纲列 45ms → 1ms）与「测量次数 1600 → 2」
+两条都可复算，不依赖墙钟。
+
 ### 2026-12-16 视觉：大纲六级字号阶梯（层级 = 缩进 + 字号 + 字重，三者同向）
 
 诉求原文：「大纲中不同级别的文字采用粗细、大小区分。保持整体美观、科学、清晰、大气」。

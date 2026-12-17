@@ -35,9 +35,14 @@ from dataclasses import dataclass
 
 import ui
 
-from cs_markdown_editor.models.document import BlockType, Document
+from cs_markdown_editor.models.document import Document, Line
 from cs_markdown_editor.styles import FONT_MAIN, TOPBAR_H, Spacing, _current_colors, only_border
-from cs_markdown_editor.utils.toc import active_entry_index, compute_toc
+from cs_markdown_editor.utils.toc import (
+    active_node_index,
+    compute_toc_nodes,
+    line_indices,
+    toc_heading_signature,
+)
 from cs_markdown_editor.views.toc import _REVEAL_DURATION, render_outline_panel, reveal_offset
 
 _OUTLINE_W = 240  # 大纲列固定宽度（可折叠）
@@ -66,20 +71,14 @@ def OutlinePanel(
     """右侧大纲列：标题树 + 当前章节高亮；开合由底部状态栏最右侧按钮控制。"""
     c = _current_colors()
 
-    # 大纲条目：按标题行签名 use_memo 缓存（仅标题增删改才重算）
-    _toc_sig = (
-        tuple(
-            (i, ln.level, ln.raw)
-            for i, ln in enumerate(document.lines)
-            if ln.block_type == BlockType.HEADING
-        )
-        if document is not None
-        else ()
-    )
-    toc_entries = ui.use_memo(lambda: compute_toc(document), [_toc_sig])
-    # 当前章节：光标行 → 条目下标（纯函数二分）。同章节内移动得到同一个整数，
-    # 面板体 use_memo 命中 → 一行控件都不重建。
-    active = active_entry_index(toc_entries, focus.line)
+    # 大纲条目的缓存签名 = 标题的 (级别, 原文) 序列，**不含行号**：换行 / 删行
+    # 会把后面所有标题的行号改写，但大纲本身没变 → 签名不变 → 面板体不重建、
+    # 334 行控件整批复用（这次重建实测 40~60ms，正好压在每次 Enter 的路径上）。
+    _toc_sig = toc_heading_signature(document)
+    toc_nodes = ui.use_memo(lambda: compute_toc_nodes(document), [_toc_sig])
+    # 当前章节：光标行 → 条目下标。行号在**本次渲染时**由行对象现查，插入/删除行
+    # 之后依然准确（条目本身带的是行对象，不是会漂移的行号）。
+    active = active_node_index(toc_nodes, document, focus.line)
 
     # 行控件整批缓存：App 的任何重渲染（开合侧边栏 / 状态消息 / 弹对话框）都会
     # 以**新的** on_jump_to_line 闭包重新调用本组件，若按旧写法重建全部行，
@@ -93,11 +92,18 @@ def OutlinePanel(
     # 所以回调必须"先建空 ref 再赋值"，不能写成 use_ref(on_jump_to_line)。
     jump_ref = ui.use_ref(None)
     jump_ref.current = on_jump_to_line
+    # 行对象 → 行号的查表基准（点击时才用；每渲染同步成最新文档）
+    _jump_doc_ref = ui.use_ref(None)
+    _jump_doc_ref.current = document
 
     def _make_jump():
-        def _jump(li: int) -> None:
+        def _jump(line: Line) -> None:
+            """行对象 → 当前行号 → 跳转（行号在点击这一刻现查，故永不漂移）。"""
             fn = jump_ref.current
-            if fn is not None:
+            if fn is None:
+                return
+            li = line_indices(_jump_doc_ref.current).get(id(line))
+            if li is not None:
                 fn(li)
 
         return _jump
@@ -135,7 +141,7 @@ def OutlinePanel(
 
     panel_body_content = ui.use_memo(
         lambda: render_outline_panel(
-            toc_entries,
+            toc_nodes,
             active,
             _jump,
             theme_mode,

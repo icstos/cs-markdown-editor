@@ -96,19 +96,21 @@ def _outline_rows(mode, active: int | None = None):
     try:
         harness.page.theme_mode = mode
         harness.render(_Root)
-        rows = {}
-        for node in walk(harness.tree):
-            if isinstance(node, ft.Container) and str(node.key or "").startswith("toc-"):
-                text = next(t for t in walk(node) if isinstance(t, ft.Text))
-                rows[node.key] = (
-                    str(text.value),
-                    text.color,
-                    text.weight,
-                    node.padding.left,
-                    node.bgcolor,
-                    text.size,
-                )
-        return [rows[k] for k in sorted(rows, key=lambda k: int(k.split("-")[1]))]
+        # 行控件 key 按行对象身份（不含行号），故**按渲染顺序**取行：ListView 的
+        # 子项顺序就是文档顺序。
+        return [
+            (
+                str(text.value),
+                text.color,
+                text.weight,
+                node.padding.left,
+                node.bgcolor,
+                text.size,
+            )
+            for node in walk(harness.tree)
+            if isinstance(node, ft.Container) and str(node.key or "").startswith("toc-")
+            for text in [next(t for t in walk(node) if isinstance(t, ft.Text))]
+        ]
     finally:
         harness.dispose()
 

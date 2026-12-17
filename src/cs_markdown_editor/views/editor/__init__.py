@@ -36,6 +36,8 @@ from cs_markdown_editor.core.cursor import CursorState
 from cs_markdown_editor.core.history import EditHistory
 from cs_markdown_editor.models.document import BlockType, Document, SegType
 from cs_markdown_editor.styles import _current_colors
+from cs_markdown_editor.utils.line_index import LineIndex
+from cs_markdown_editor.views._row_cache import RowCache
 from cs_markdown_editor.views.editor._actions import build_actions
 from cs_markdown_editor.views.editor._blocks import build_blocks
 from cs_markdown_editor.views.editor._clipboard import build_clipboard
@@ -270,7 +272,9 @@ def MarkdownEditor(
     cursor_line, set_cursor_line = ui.use_state(0)  # 最近交互行(供工具栏块级操作)
     cursor_field_ref = ui.use_ref(None)  # 透明 cursor TextField 引用
     # IME 输入会话:on_change 期间不清空 TextField value,用"增量式"编辑同步文档
-    input_session_ref = ui.use_ref({"li": -1, "start_off": -1, "last_value": ""})
+    # "line" 是会话所属行的**身份**（控件侧按身份比对归属；"li" 只是打开会话那一刻
+    # 的行号，行号会因上方插入而漂移）
+    input_session_ref = ui.use_ref({"li": -1, "line": None, "start_off": -1, "last_value": ""})
     # cursor TextField value 镜像:重渲染时 Flet 同步 value 到 Flutter,避免
     # value 被重置为空导致 IME 重新触发 on_change(连续输入字符吞没根因)。
     cursor_field_value, set_cursor_field_value = ui.use_state("")
@@ -296,6 +300,12 @@ def MarkdownEditor(
     viewport_w_ref = ui.use_ref(0.0)
     # 行实际渲染高度缓存:{line_idx: height_px}
     line_heights_ref = ui.use_ref({})
+    # 行 → 当前行号（身份是行对象，行号在事件时刻现查）。ref 持有 → 跨渲染身份
+    # 不变，可以安全地作为 LineView 的 prop；每帧只 reset 一次（O(1)）。
+    line_index_ref = ui.use_ref(LineIndex())
+    # 行控件复用（props 全等 → 复用同一个 LineView 组件对象）：ref 持有，
+    # 跨渲染身份不变。见 views/_row_cache.py 的"为什么值得"。
+    line_rows_ref = ui.use_ref(RowCache())
     # 行视图窗口上界（窗口化）：已构建的行区间恒为 [0, window_hi)。
     # 0 = 尚未外扩（首屏用 _WINDOW_INITIAL）；由 request_line_window 单调抬高。
     window_hi, set_window_hi = ui.use_state(0)
@@ -424,9 +434,14 @@ def MarkdownEditor(
         content_width = content_max_width - 2 * content_padding
 
     # ============ 构造 EditorContext ============
+    # 行表交给行号索引（O(1)，真正重建推迟到一次「行号变了」的查询）：
+    # 光标处插入一行后，下面各行的事件回调据此查到自己**现在**的行号。
+    line_index_ref.current.reset(document.lines)
     ctx = EditorContext(
         # Props
         document=document,
+        line_index=line_index_ref.current,
+        line_rows=line_rows_ref.current,
         file_path=file_path,
         on_new=on_new,
         on_open=on_open,

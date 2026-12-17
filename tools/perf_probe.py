@@ -11,6 +11,8 @@
 3. 开合侧边栏（Ctrl+Shift+B）：App 重渲染，但编辑器内容不变
 4. 打开设置（Ctrl+,）：弹层挂载
 5. 状态消息推送：轻量 App 重渲染
+6. **回车换行**：光标放在文档中部（下方行数最多，最坏情况）按一次 Enter，
+   走真 `on_submit`——分行是最高频的"结构变化"，也是行号漂移最集中处
 
 用法::
 
@@ -39,7 +41,7 @@ _SANDBOX = ROOT / "tests" / ".perf-sandbox"
 _SANDBOX.mkdir(parents=True, exist_ok=True)
 
 import cs_markdown_editor.app as app_mod  # noqa: E402
-from tests.harness import RenderHarness  # noqa: E402
+from tests.harness import RenderHarness, walk  # noqa: E402
 
 
 def _md(lines: int) -> str:
@@ -62,6 +64,28 @@ def _press(h: RenderHarness, key: str, **mods) -> None:
                                   shift=mods.get("shift", False),
                                   alt=mods.get("alt", False), meta=False)
     h.interact(handler, event)
+
+
+def _enter(h: RenderHarness) -> None:
+    """在当前光标处按一次回车（真 `on_submit`，与用户按键同一条路径）。
+
+    按 key 前缀 `cursor-field-line-` 认人：树里还有搜索框等别的单行输入框，
+    按"第一个带 on_submit 的 TextField"取会拿到它们（实测：搜索框回车会跑一次
+    全文检索，测出来的不是分行）。
+    """
+    from ui import ft
+
+    field = next(
+        n
+        for n in walk(h.tree)
+        if isinstance(n, ft.TextField)
+        and n.on_submit is not None
+        and str(getattr(n, "key", "")).startswith("cursor-field-line-")
+    )
+    h.interact(
+        field.on_submit,
+        types.SimpleNamespace(control=types.SimpleNamespace(value="")),
+    )
 
 
 def _measure(fn, n: int = 3) -> float:
@@ -99,7 +123,42 @@ def run(lines: int) -> None:
             print(" | 消息      n/a")
             return
         msg = _measure(lambda: h.interact(lambda: host.set_status_message("测试", "info")), 3)
-        print(f" | 消息 {msg:7.1f} ms")
+        print(f" | 消息 {msg:7.1f} ms", end="")
+        # 回车：光标放到文档中部的**普通段落**上（下方行数最多 = 最坏情况；
+        # 段落才会真正“分割”，标题/列表在空段回车走的是“退出标记”的另一条分支）。
+        #
+        # 测量期间把 `asyncio.sleep` 压成 0：分行之后的「聚焦重试」（`_focus_cursor_field`
+        # 在行未构建时 0.12+0.15+0.15s 退避重试）与「状态栏字数防抖」（`sleep(0.3)`）
+        # 都是**异步等待**，不占主线程、也不是按键响应；混进来会把这一列固定抬高
+        # 0.4~0.7s。本列只量“按键→模型变更→控件树提交”的同步代价。
+        import asyncio
+
+        from cs_markdown_editor.models.document import BlockType
+
+        doc = getattr(host, "document", None)
+        enter = float("nan")
+        if doc is not None and getattr(doc, "lines", None):
+            try:
+                mid = len(doc.lines) // 2
+                while (
+                    mid < len(doc.lines)
+                    and doc.lines[mid].block_type is not BlockType.PARAGRAPH
+                ):
+                    mid += 1
+                h.interact(lambda: host.nav_ref.current.jump_to_line(mid, 0))
+                _real_sleep = asyncio.sleep
+
+                async def _no_sleep(*a, **k):
+                    return await _real_sleep(0)
+
+                asyncio.sleep = _no_sleep
+                try:
+                    enter = _measure(lambda: _enter(h), 3)
+                finally:
+                    asyncio.sleep = _real_sleep
+            except Exception:  # 装配槽变化时不影响其它列
+                enter = float("nan")
+        print(f" | 回车 {enter:7.1f} ms")
     finally:
         h.dispose()
 

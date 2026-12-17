@@ -14,13 +14,31 @@ import ui
 from cs_markdown_editor.models.document import BlockType, Line
 from cs_markdown_editor.styles import Radius, Spacing, _current_colors, only_border
 
+LINE_KEY_PREFIX = "line-"
+
+
+def line_key(line: Line) -> str:
+    """行控件的 key：按**行身份**（`line.uid`），不按行号。
+
+    行号会在上方插入一行时整体漂移：key 跟着行号走，一次回车就会让插入点下方
+    每一行都被当成"新控件"重建（实测 138 行重建、~700 条协议补丁）。
+    装配层（`views/editor/_render.py`）与块级容器（`wrap_block`）共用本函数，
+    保证"行"在控件树里的身份只有一处定义。
+    """
+    return f"{LINE_KEY_PREFIX}{line.uid}"
+
+
+def is_line_key(key: object) -> bool:
+    """这个控件 key 是不是"行"键（行装配层 / 块级容器共用同一前缀）。"""
+    return isinstance(key, str) and key.startswith(LINE_KEY_PREFIX)
+
 
 def wrap_block(
-    content: ui.Control, line: Line, base: int, line_idx: int | None = None,
+    content: ui.Control, line: Line, base: int,
     on_click: Callable | None = None,
     is_current_line: bool = False,
     is_flash: bool = False,
-    on_size_change: Callable[[int, float], None] | None = None,
+    on_size_change: Callable[[float], None] | None = None,
     diff_mark: str | None = None,
     pad_v: int | None = None,
     highlight_current: bool = True,
@@ -33,9 +51,11 @@ def wrap_block(
         （`ink=True` 走 `InkWell`，同样是 click），而 `Container` 没有
         `mouse_cursor` 参数可覆盖 —— 编辑区会整片变成"链接小手"。故改由外层
         `GestureDetector` 承载点击并显式钉成文本选择光标。
-    on_size_change：行实际渲染高度上报回调，用于精确计算滚动偏移。
-        回调签名为 (line_idx, height)；仅最外层 Container 绑定，避免
-        内层引用/激活态包裹容器重复触发。
+    on_size_change：行实际渲染高度上报回调（签名 `(height)`）。只回传高度、
+        **不回传行号**：行号会漂移，而控件树是"按身份复用"的——把行号塞进这里，
+        上方插入一行后所有行都得重建一次才能报出新行号。需要行号的一方
+        （editor._scroll.on_line_size_change）自己用 `line_index.of(line)` 现查。
+        仅最外层 Container 绑定，避免内层引用/激活态包裹容器重复触发。
     is_flash：跳转目标行脉冲高亮（淡蓝底，animate 300ms 淡入/淡出）。
         与 is_current_line 可叠加：flash 更强且 1.2s 消失，current 持续。
     diff_mark：diff 对比行标记。"added"=绿底，"removed"=红底，"modified"=浅绿底。
@@ -110,14 +130,14 @@ def wrap_block(
             )
 
     kwargs: dict = {
-        "key": f"line-{line_idx}" if line_idx is not None else None,
+        "key": line_key(line),
         "content": content,
         "padding": ui.Padding.only(left=pad_left, top=pad_v, bottom=pad_v),
         "margin": ui.Margin.all(0),
         "ink": False,
     }
-    if on_size_change is not None and line_idx is not None:
-        kwargs["on_size_change"] = lambda e, li=line_idx: on_size_change(li, e.height)
+    if on_size_change is not None:
+        kwargs["on_size_change"] = lambda e: on_size_change(e.height)
     block = ui.Container(**kwargs)
     if on_click is None:
         return block

@@ -1,7 +1,12 @@
 """右侧大纲列的标题树渲染（VSCode / Obsidian 风格）。
 
-标题条目结构：[(line_idx, level, text), ...]（口径见 utils.toc.compute_toc），
-「光标在哪个段落」由 utils.toc.active_entry_index 回答（二分，O(log n)）。
+标题条目结构：[(line, level, text), ...]（行**对象**口径，见 utils.toc.compute_toc_nodes），
+「光标在哪个段落」由 utils.toc.active_node_index 回答（行号现查 + 二分，O(n+m) 一次）。
+
+为什么用行对象而不是行号：插入/删除一行会让后面所有标题的行号整体挪位。若条目
+里带着行号，那一次「换行」就会让大纲**每一行**的 props 都变（实测整列重建
+40~60ms/次）。行对象是稳定的 → 条目没变，行控件整批 `@ui.memo` 命中；
+跳转在**点击那一刻**才把行对象换成当前行号（一次 O(n) 查表，人眼不可察）。
 
 本模块只用两个信号表达两件事，二者不重叠——
 
@@ -28,6 +33,7 @@ from collections.abc import Callable
 
 import ui
 
+from cs_markdown_editor.models.document import Line
 from cs_markdown_editor.styles import (
     FONT_MAIN,
     Spacing,
@@ -46,18 +52,19 @@ _REVEAL_DURATION = 160  # 跟随滚动动画时长（ms）：短到不拖沓，�
 @ui.memo
 @ui.component
 def OutlineRow(
-    li: int,
+    line: Line,
     level: int,
     text: str,
     active: bool,
     theme_mode: ui.ThemeMode,
-    on_jump: Callable[[int], None],
+    on_jump: Callable[[Line], None],
 ) -> ui.Control:
     """单条大纲行：缩进 + 标题，当前章节主题色高亮，点击跳转到对应行。
 
-    props 全是**数据**（行号 / 级别 / 文本 / 是否当前章节 / 主题），回调经
+    props 全是**数据**（标题行**对象** / 级别 / 文本 / 是否当前章节 / 主题），回调经
     `on_jump` 传入且身份稳定（面板用 use_memo 建一次）——于是 `@ui.memo` 的
-    浅比较恒定命中：光标在同一章节内移动时，300+ 行的控件树一个都不重建。
+    浅比较恒定命中：光标在同一章节内移动、或正文插入/删除行（行号整体挪位）
+    时，300+ 行的控件树一个都不重建；跳转目标在点击时由面板用行对象现查行号。
 
     主题是显式的失效 prop：切主题时 line/text 都不变，memo 会命中并跳过函数体，
     `get_colors` 就不会被重新调用（行停在旧配色）。与 `views/line_view.py`
@@ -85,11 +92,12 @@ def OutlineRow(
             vertical_alignment=ui.CrossAxisAlignment.CENTER,
         ),
         c,
-        on_click=lambda e, i=li: on_jump(i),
+        on_click=lambda e, ln=line: on_jump(ln),
         # 缩进通道：每级 14px，另加一档内缩让高亮底不至于贴死条目文字
         indent=(level - 1) * _INDENT_STEP + Spacing.MD,
         active=active,
-        key=f"toc-{li}",
+        # key 按行对象身份：行号会让 key 随插入/删除整体漂移，key 就不再是「身份」
+        key=f"toc-{id(line)}",
         height=_ROW_H,
     )
 
@@ -112,9 +120,9 @@ def reveal_offset(index: int, *, offset: float, viewport: float) -> float | None
 
 
 def render_outline_panel(
-    toc_entries: list[tuple[int, int, str]],
+    toc_nodes: list[tuple[Line, int, str]],
     active_index: int | None,
-    on_jump_to_line: Callable[[int], None],
+    on_jump_to_line: Callable[[Line], None],
     theme_mode: ui.ThemeMode,
     *,
     list_ref: ui.Ref | None = None,
@@ -125,21 +133,23 @@ def render_outline_panel(
     同级别条目左对齐到同一缩进位置（(lvl-1)*14 + Spacing.MD）；`item_extent`
     声明定长行（Flutter 不必逐行实测即可算准滚动范围与总高），`list_ref` /
     `on_scroll` 供面板做滚动跟随（见 views/outline_panel.py 的 `_reveal`）。
+    `toc_nodes` 是**行对象**口径（`utils.toc.compute_toc_nodes`）：条目身份稳定，
+    正文插入/删除行不会让整列控件重建。
     """
-    if not toc_entries:
+    if not toc_nodes:
         return _empty_hint("文档无标题", get_colors(theme_mode))
     return ui.ListView(
         ref=list_ref,
         controls=[
             OutlineRow(
-                li=li,
+                line=line,
                 level=lvl,
                 text=text,
                 active=(i == active_index),
                 theme_mode=theme_mode,
                 on_jump=on_jump_to_line,
             )
-            for i, (li, lvl, text) in enumerate(toc_entries)
+            for i, (line, lvl, text) in enumerate(toc_nodes)
         ],
         spacing=0,
         item_extent=_ROW_H,

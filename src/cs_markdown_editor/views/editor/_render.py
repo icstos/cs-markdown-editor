@@ -63,6 +63,7 @@ from collections.abc import Callable
 from typing import Any
 
 from cs_markdown_editor.models.document import BlockType
+from cs_markdown_editor.views._block_frame import line_key
 from cs_markdown_editor.views.editor._helpers import _build_diff_gap
 from cs_markdown_editor.views.line_view import LineView
 from cs_markdown_editor.views.table_view import TableView
@@ -192,6 +193,8 @@ def build_line_controls(
     code_diff_gaps = ctx.code_diff_gaps
     code_diff_ranges = ctx.code_diff_ranges
     diff_side = ctx.diff_side
+    # 行控件复用（props 全等的行直接复用上一版对象，见 views/_row_cache.py）
+    row_cache = ctx.line_rows
 
     win_lo, win_hi = resolve_window(document, window)
 
@@ -222,7 +225,9 @@ def build_line_controls(
             table_end = i
             line_controls.append(
                 TableView(
-                    key=f"table-{table_start}",
+                    # key 同样按**行身份**（首行 uid）：上方插入一行时表格不该被
+                    # 当成"新控件"重挂载——那会丢掉正在编辑的单元格与滚动位置。
+                    key=f"table-{document.lines[table_start].uid}",
                     lines=document.lines,
                     line_idx=table_start,
                     content_width=content_width,
@@ -246,89 +251,101 @@ def build_line_controls(
                 )
             )
         else:
+            _row_kwargs = {
+                # key 用**行身份**而不是行号（见 _block_frame.line_key）：插入点
+                # 下方的行与自己的上一版一一配对，prop 全等 → 控件直接复用。
+                "key": line_key(line),
+                "line": line,
+                "line_index": ctx.line_index,
+                "cursor_off": cursor_off if is_act else None,
+                "cursor_ref": cursor_ref if is_act else None,
+                "nav_seq": nav_seq if is_act else 0,
+                "wrap_sel_seq": ctx.wrap_sel_seq if is_act else 0,
+                "field_ref": cursor_field_ref if is_act else None,
+                "input_session_ref": input_session_ref if is_act else None,
+                "cursor_value": cursor_field_value if is_act else "",
+                "content_width": content_width,
+                # 软换行总开关：代码块浏览态据此折行 / 横向滚动（段落走 content_width）
+                "word_wrap": ctx.word_wrap,
+                "line_height": line_height,
+                "body_font_size": ctx.body_font_size,
+                "is_current_line": is_act,
+                "is_flash": flash_li == i,
+                # 代码块"外部请求进入编辑态"：只有目标行拿到非 0 序号 / 非 None 偏移，
+                # 其余行恒为 0/None（理由与两条闸门见 `code_enter_props`）。
+                "code_enter_seq": code_enter_props(ctx.code_enter_state, i)[0],
+                "code_enter_off": code_enter_props(ctx.code_enter_state, i)[1],
+                # 版本号触发 prop：reparse_line 就地修改 line 对象不替换引用，
+                # ft.memo 浅比较 line 引用未变会误判未刷新。通过 raw 长度 + 段数
+                # 两个值变化触发 memo 检测，让屏幕刷新。
+                "line_raw_version": len(line.raw) if line.raw else 0,
+                "line_seg_count": len(line.segments),
+                # 主题失效 prop：切换主题时让 ft.memo 失效，重新取色
+                "theme_mode": theme_mode,
+                "on_cursor_change": ctx.handle_char_input if is_act else None,
+                "on_cursor_submit": ctx.on_submit if is_act else None,
+                "on_cursor_focus": ctx.on_cursor_focus if is_act else None,
+                "on_cursor_blur": ctx.on_blur if is_act else None,
+                "on_tap": stable_cbs["on_tap"],
+                "on_pan_start": stable_cbs["on_pan_start"],
+                "on_pan_update": stable_cbs["on_pan_update"],
+                "on_toggle_task": stable_cbs["on_toggle_task"],
+                "on_change_code": stable_cbs["on_change_code"],
+                "on_code_focus": stable_cbs["on_code_focus"],
+                "on_code_blur": stable_cbs["on_code_blur"],
+                "on_code_selection": stable_cbs["on_code_selection"],
+                # 代码块兑现"进入编辑"请求后的回报：父层据此作废那条一次性待办
+                "code_enter_consumed": stable_cbs["code_enter_consumed"],
+                "on_change_lang": stable_cbs["on_change_lang"],
+                # 块级公式：浏览态 ft.Markdown 渲染 LaTeX，点击进入编辑态 TextField
+                "is_math_editing": (math_focus_li == i),
+                "on_change_math": stable_cbs["on_change_math"],
+                "on_math_focus": stable_cbs["on_math_focus"],
+                "on_math_blur": stable_cbs["on_math_blur"],
+                "math_field_ref": math_field_ref,
+                "clipboard_ref": clipboard_ref,
+                # [toc] 卡片条目只给目录行：它是 `(行号, 级别, 标题)` 的列表，
+                # 上方插入一行就会整体挪位（列表内容变），塞给每一行等于让
+                # 整屏行每次都失效。其余行拿 None，memo 才有得命中。
+                "toc_entries": (
+                    toc_entries if line.block_type == BlockType.TOC else None
+                ),
+                "on_jump_to": stable_cbs["on_jump_to"],
+                "on_line_size_change": stable_cbs["on_line_size_change"],
+                "outward_range": highlight_map.get(i),
+                "on_extend_outward": stable_cbs["on_extend_outward"],
+                "on_clear_outward": stable_cbs["on_clear_outward"],
+                "shift_pressed_ref": shift_pressed_ref,
+                "ctrl_pressed_ref": ctrl_pressed_ref,
+                "alt_pressed_ref": alt_pressed_ref,
+                "on_hit_test_x": stable_cbs["on_hit_test_x"],
+                "on_hit_test_xy": stable_cbs["on_hit_test_xy"],
+                "on_double_tap": stable_cbs["on_double_tap"],
+                # 多光标：本行的副光标列表（li==i 的子集），用于渲染副光标标记
+                "secondary_cursors": [
+                    sc for sc in secondary_cursors if sc[0] == i
+                ] if secondary_cursors else [],
+                # 版本号：强制 ft.memo 在副光标内容变化时刷新所有行
+                "secondary_cursors_version": ctx.secondary_cursors_version,
+                "on_image_action": stable_cbs["on_image_action"],
+                "file_path": ctx.file_path,
+                "diff_mark": _diff_mark,
+                # 文档内搜索（浮层）：本行命中 [(s, e, is_current)]（无则 None）
+                "search_hits": ctx.search_hits.get(i),
+                "search_hits_version": ctx.search_hits_version,
+                # 纯文本文档：整篇一个代码块（代码块据此调整交互与编辑路径）
+                "plain_document": bool(getattr(document, "plain", False)),
+                # 代码块行级 diff：纯文本文档的差异高亮在这里（块级 diff_mark 为空）
+                "code_diff_marks": code_diff_marks,
+                "code_diff_gaps": code_diff_gaps,
+                "code_diff_ranges": code_diff_ranges,
+                "diff_side": diff_side,
+            }
             line_controls.append(
-                LineView(
-                    key=f"line-{i}",
-                    line=line,
-                    line_idx=i,
-                    cursor_off=cursor_off if is_act else None,
-                    cursor_ref=cursor_ref if is_act else None,
-                    nav_seq=nav_seq if is_act else 0,
-                    wrap_sel_seq=ctx.wrap_sel_seq if is_act else 0,
-                    field_ref=cursor_field_ref if is_act else None,
-                    input_session_ref=input_session_ref if is_act else None,
-                    cursor_value=cursor_field_value if is_act else "",
-                    content_width=content_width,
-                    # 软换行总开关：代码块浏览态据此折行 / 横向滚动（段落走 content_width）
-                    word_wrap=ctx.word_wrap,
-                    line_height=line_height,
-                    body_font_size=ctx.body_font_size,
-                    is_current_line=is_act,
-                    is_flash=flash_li == i,
-                    # 代码块"外部请求进入编辑态"：只有目标行拿到非 0 序号 / 非 None 偏移，
-                    # 其余行恒为 0/None（理由与两条闸门见 `code_enter_props`）。
-                    code_enter_seq=code_enter_props(ctx.code_enter_state, i)[0],
-                    code_enter_off=code_enter_props(ctx.code_enter_state, i)[1],
-                    # 版本号触发 prop：reparse_line 就地修改 line 对象不替换引用，
-                    # ft.memo 浅比较 line 引用未变会误判未刷新。通过 raw 长度 + 段数
-                    # 两个值变化触发 memo 检测，让屏幕刷新。
-                    line_raw_version=len(line.raw) if line.raw else 0,
-                    line_seg_count=len(line.segments),
-                    # 主题失效 prop：切换主题时让 ft.memo 失效，重新取色
-                    theme_mode=theme_mode,
-                    on_cursor_change=ctx.handle_char_input if is_act else None,
-                    on_cursor_submit=ctx.on_submit if is_act else None,
-                    on_cursor_focus=ctx.on_cursor_focus if is_act else None,
-                    on_cursor_blur=ctx.on_blur if is_act else None,
-                    on_tap=stable_cbs["on_tap"],
-                    on_pan_start=stable_cbs["on_pan_start"],
-                    on_pan_update=stable_cbs["on_pan_update"],
-                    on_toggle_task=stable_cbs["on_toggle_task"],
-                    on_change_code=stable_cbs["on_change_code"],
-                    on_code_focus=stable_cbs["on_code_focus"],
-                    on_code_blur=stable_cbs["on_code_blur"],
-                    on_code_selection=stable_cbs["on_code_selection"],
-                    # 代码块兑现"进入编辑"请求后的回报：父层据此作废那条一次性待办
-                    code_enter_consumed=stable_cbs["code_enter_consumed"],
-                    on_change_lang=stable_cbs["on_change_lang"],
-                    # 块级公式：浏览态 ft.Markdown 渲染 LaTeX，点击进入编辑态 TextField
-                    is_math_editing=(math_focus_li == i),
-                    on_change_math=stable_cbs["on_change_math"],
-                    on_math_focus=stable_cbs["on_math_focus"],
-                    on_math_blur=stable_cbs["on_math_blur"],
-                    math_field_ref=math_field_ref,
-                    clipboard_ref=clipboard_ref,
-                    toc_entries=toc_entries,
-                    on_jump_to=stable_cbs["on_jump_to"],
-                    on_line_size_change=stable_cbs["on_line_size_change"],
-                    outward_range=highlight_map.get(i),
-                    on_extend_outward=stable_cbs["on_extend_outward"],
-                    on_clear_outward=stable_cbs["on_clear_outward"],
-                    shift_pressed_ref=shift_pressed_ref,
-                    ctrl_pressed_ref=ctrl_pressed_ref,
-                    alt_pressed_ref=alt_pressed_ref,
-                    on_hit_test_x=stable_cbs["on_hit_test_x"],
-                    on_hit_test_xy=stable_cbs["on_hit_test_xy"],
-                    on_double_tap=stable_cbs["on_double_tap"],
-                    # 多光标：本行的副光标列表（li==i 的子集），用于渲染副光标标记
-                    secondary_cursors=[
-                        sc for sc in secondary_cursors if sc[0] == i
-                    ] if secondary_cursors else [],
-                    # 版本号：强制 ft.memo 在副光标内容变化时刷新所有行
-                    secondary_cursors_version=ctx.secondary_cursors_version,
-                    on_image_action=stable_cbs["on_image_action"],
-                    file_path=ctx.file_path,
-                    diff_mark=_diff_mark,
-                    # 文档内搜索（浮层）：本行命中 [(s, e, is_current)]（无则 None）
-                    search_hits=ctx.search_hits.get(i),
-                    search_hits_version=ctx.search_hits_version,
-                    # 纯文本文档：整篇一个代码块（代码块据此调整交互与编辑路径）
-                    plain_document=bool(getattr(document, "plain", False)),
-                    # 代码块行级 diff：纯文本文档的差异高亮在这里（块级 diff_mark 为空）
-                    code_diff_marks=code_diff_marks,
-                    code_diff_gaps=code_diff_gaps,
-                    code_diff_ranges=code_diff_ranges,
-                    diff_side=diff_side,
+                row_cache.get(
+                    line.uid,
+                    _row_kwargs,
+                    lambda kw=_row_kwargs: LineView(**kw),
                 )
             )
         i += 1
@@ -342,4 +359,7 @@ def build_line_controls(
     # 窗口下方的未构建区：高度由调用方以 ListView padding.bottom 表示。
     # 不用占位控件：占位是列表项，落在 Flutter 布局窗口之外就不被计入
     # maxScrollExtent（见模块 docstring 的实测表），且会让 diff 成本 = O(总行数)。
+    #
+    # 收尾：淘汰本轮没用到的行（滚出窗口 / 已删除），缓存规模恒等于窗口行数。
+    row_cache.keep()
     return line_controls

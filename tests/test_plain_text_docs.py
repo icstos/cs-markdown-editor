@@ -39,6 +39,8 @@ from cs_markdown_editor.models.document import BlockType, SegType
 from cs_markdown_editor.services.document_loader import UnsupportedFileType, load_document
 from cs_markdown_editor.services.file_io import read_text_auto, read_text_detailed
 from cs_markdown_editor.utils import text_formats
+from cs_markdown_editor.utils.line_index import LineIndex
+from cs_markdown_editor.views import _block_frame
 from cs_markdown_editor.views import code_block as blk
 from cs_markdown_editor.views._editor_helpers import parse_draft_lines
 from cs_markdown_editor.views.editor._blocks import build_blocks
@@ -436,7 +438,7 @@ def _render_plain_block(lines: int, *, is_plain_doc: bool, active: bool = False)
         return harness.render(
             lambda: LineView(
                 line,
-                0,
+                LineIndex(doc.lines),
                 cursor_off=0 if active else None,
                 content_width=800.0,
                 is_current_line=active,
@@ -454,8 +456,10 @@ def _has_tooltip(tree, text: str) -> bool:
 
 
 def _block_container(tree):
-    """取代码块的"卡片"容器本身（行容器 key=line-0 的 content）。"""
-    root = next(node for node in walk(tree) if getattr(node, "key", None) == "line-0")
+    """取代码块的「卡片」容器本身（行容器 key=`line-{行身份}` 的 content）。"""
+    root = next(
+        node for node in walk(tree) if _block_frame.is_line_key(getattr(node, "key", None))
+    )
     return root, root.content
 
 

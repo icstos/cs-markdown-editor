@@ -316,7 +316,7 @@ def test_settings_edit_tab_shows_frontmatter_card_and_presets():
         texts = _texts(tree)
         assert "文档头文件" in texts
         assert "格式化时维护头文件" in texts
-        assert "前置元数据默认收起" in texts
+        assert "元数据默认收起" in texts
         for key in ("类型", "标签", "系列"):
             assert key in texts
         for value in DEFAULT_PRESETS["类型"]:
@@ -454,10 +454,10 @@ def test_settings_toggle_frontmatter_collapsed_write_setting():
         rows = [
             n for n in walk(tree)
             if isinstance(n, ft.Row)
-            and "前置元数据默认收起" in _texts(n)
+            and "元数据默认收起" in _texts(n)
             and any(isinstance(x, ft.Switch) for x in walk(n))
         ]
-        assert rows, "未找到「前置元数据默认收起」开关行"
+        assert rows, "未找到「元数据默认收起」开关行"
         row = min(rows, key=lambda n: len(list(walk(n))))
         sw = next(x for x in walk(row) if isinstance(x, ft.Switch))
         assert sw.value is True
@@ -476,22 +476,27 @@ def test_settings_toggle_frontmatter_collapsed_write_setting():
 
 
 def test_frontmatter_collapsed_by_default_with_compact_summary():
-    """默认（setting 默认开启）收起：无编辑控件，只一行摘要。
+    """默认（setting 默认开启）收起：无编辑控件、无头部，只一行摘要。
 
     内容行按「类型 / 标签 / 系列 / 短链接」顺序以 ` | ` 分隔，多项用 `，` 连接；
-    摘要字段（不在四字段内）不进摘要。
+    摘要字段（不在四字段内）不进摘要。收起时这行直接替代「{} 元数据」头部。
     """
     harness, tree = _render_md(_RICH_HEADER_MD)
     try:
         texts = _texts(tree)
-        assert "YAML 前置元数据" in texts
+        assert "元数据" not in texts and "YAML 前置元数据" not in texts
+        assert not any(getattr(n, "tooltip", None) in ("展开", "折叠") for n in walk(tree))
         assert not _editable_fields(tree), "收起态不应渲染可编辑控件"
         assert not _multiselects(harness), "收起态不应渲染 MultiSelect"
         assert _span_texts(tree) == [
             "类型：笔记，教程 | 标签：技术，生活 | 系列：通用，专题 | 短链接：https://example.com/a"
         ]
-        assert any(getattr(n, "tooltip", None) == "展开" for n in walk(tree))
-        assert not any(getattr(n, "tooltip", None) == "折叠" for n in walk(tree))
+        # 收起态整张卡片只有一行：卡片外框内容不是头部+正文的 Column，而是单行 Row
+        card = _card_container(tree)
+        assert not isinstance(card.content, ft.Column)
+        row = card.content.content
+        assert isinstance(row, ft.Row)
+        assert all(not isinstance(c, ft.Column) for c in row.controls)
     finally:
         harness.dispose()
 
@@ -515,20 +520,16 @@ def test_collapsed_summary_placeholder_when_no_summary_fields():
     )
     harness, tree = _render_md(md)
     try:
-        assert "未填写" in _texts(tree)
+        assert "元数据 · 未填写" in _texts(tree)
         assert not _span_texts(tree)
     finally:
         harness.dispose()
 
 
-def test_collapsed_summary_click_or_icon_expands_and_icon_collapses():
+def test_collapsed_line_click_expands_and_expanded_icon_collapses():
     harness, tree = _render_md(_RICH_HEADER_MD)
     try:
-        # 头部展开按钮：紧凑定尺寸 Container（非 ft.IconButton），22×22
-        expand = next(n for n in walk(tree) if getattr(n, "tooltip", None) == "展开")
-        assert isinstance(expand, ft.Container) and (expand.width, expand.height) == (22, 22)
-
-        # 点摘要行也能展开
+        # 收起态没有头部按钮；点击摘要行展开
         summary_box = next(
             n for n in walk(tree)
             if isinstance(n, ft.Container) and n.tooltip
@@ -537,12 +538,16 @@ def test_collapsed_summary_click_or_icon_expands_and_icon_collapses():
         harness.interact(invoke, summary_box.on_click, types.SimpleNamespace())
         expanded = harness.render_tree()
         assert _editable_fields(expanded)
-        assert any(getattr(n, "tooltip", None) == "折叠" for n in walk(expanded))
-
-        # 点折叠按钮收起
-        collapse = next(n for n in walk(expanded) if getattr(n, "tooltip", None) == "折叠")
+        assert "元数据" in _texts(expanded)
+        # 展开态头部折叠按钮：紧凑定尺寸 Container（非 ft.IconButton），22×22
+        collapse = next(
+            n for n in walk(expanded) if getattr(n, "tooltip", None) == "折叠"
+        )
+        assert isinstance(collapse, ft.Container) and (collapse.width, collapse.height) == (22, 22)
         harness.interact(invoke, collapse.on_click, types.SimpleNamespace())
-        assert not _editable_fields(harness.render_tree())
+        collapsed_again = harness.render_tree()
+        assert not _editable_fields(collapsed_again)
+        assert not any(getattr(n, "tooltip", None) == "折叠" for n in walk(collapsed_again))
     finally:
         harness.dispose()
 
@@ -551,35 +556,35 @@ def test_frontmatter_expanded_when_default_collapsed_disabled():
     harness, tree = _render_md(_RICH_HEADER_MD, collapsed=False)
     try:
         assert _editable_fields(tree)
+        assert "元数据" in _texts(tree)
+        assert "YAML 前置元数据" not in _texts(tree)
         assert any(getattr(n, "tooltip", None) == "折叠" for n in walk(tree))
     finally:
         harness.dispose()
 
 
-def _card_layout(tree):
-    """属性卡主 Column 与其外框 Container（主 Column = 头部 + 正文两项）。"""
-    col = next(
+def _card_container(tree):
+    """属性卡卡片外框 Container（1px 主题边线 + Radius.MD 圆角）。"""
+    from cs_markdown_editor.styles import Radius
+
+    return next(
         n for n in walk(tree)
-        if isinstance(n, ft.Column)
-        and len(n.controls) == 2
-        and isinstance(n.controls[0], ft.Row)
+        if isinstance(n, ft.Container)
+        and n.border is not None
+        and n.border_radius == Radius.MD
     )
-    card = next(
-        n for n in walk(tree)
-        if isinstance(n, ft.Container) and n.content is col
-    )
-    return col, card
 
 
 def test_collapsed_card_is_more_compact_than_expanded():
-    """收起态减小卡片内行距：主 Column 间距 0、上下内边距比展开态更小。"""
+    """收起态只剩一行（无头部 Column），上下内边距比展开态更小。"""
     h1, collapsed_tree = _render_md(_RICH_HEADER_MD)
     h2, expanded_tree = _render_md(_RICH_HEADER_MD, collapsed=False)
     try:
-        col_c, card_c = _card_layout(collapsed_tree)
-        col_e, card_e = _card_layout(expanded_tree)
-        assert col_c.spacing == 0
-        assert col_e.spacing > 0
+        card_c = _card_container(collapsed_tree)
+        card_e = _card_container(expanded_tree)
+        assert not isinstance(card_c.content, ft.Column)
+        assert isinstance(card_c.content.content, ft.Row)
+        assert isinstance(card_e.content, ft.Column)
         assert card_c.padding.top + card_c.padding.bottom < (
             card_e.padding.top + card_e.padding.bottom
         )
@@ -618,11 +623,13 @@ def test_changed_default_prop_reapplies_and_clears_manual_override():
         harness.render(_Host)
         assert not _editable_fields(harness.render_tree())
 
-        # 用户手动展开（覆盖默认）
-        expand = next(
-            n for n in walk(harness.render_tree()) if getattr(n, "tooltip", None) == "展开"
+        # 用户手动展开（覆盖默认）：点收起态摘要行
+        summary_box = next(
+            n for n in walk(harness.render_tree())
+            if isinstance(n, ft.Container) and n.tooltip
+            and str(n.tooltip).startswith("类型：笔记")
         )
-        harness.interact(invoke, expand.on_click, types.SimpleNamespace())
+        harness.interact(invoke, summary_box.on_click, types.SimpleNamespace())
         assert _editable_fields(harness.render_tree())
 
         def _toggle_host() -> None:

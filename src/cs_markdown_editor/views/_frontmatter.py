@@ -254,7 +254,7 @@ def render_frontmatter(
         controls=[
             ui.Icon(ui.Icons.DATA_OBJECT, size=14, color=_key_color),
             ui.Text(
-                value="YAML 前置元数据",
+                value="元数据",
                 size=11,
                 color=_key_color,
                 weight=ui.FontWeight.W_600,
@@ -766,11 +766,12 @@ def render_frontmatter(
 
     # ---- 折叠态摘要：类型 / 标签 / 系列 / 短链接 ----
     # 字段间用 ` | ` 划分，多选字段的多项用 `，` 连接（服务层 summary_segments 口径）；
-    # 空字段整段省略。收起时卡片上下的内边距与行距一并收紧，只留一行摘要。
+    # 空字段整段省略。收起时用这一行摘要直接替代头部（卡片只剩一行）。
     collapsed_preview: ui.Control | None = None
     if is_collapsed:
         summary_segs = summary_segments(pairs)
         summary_size = base - 6
+        summary_line = summary_text(pairs)
         if summary_segs:
             summary_spans: list[ui.TextSpan] = []
             for i, (field, field_text) in enumerate(summary_segs):
@@ -804,42 +805,51 @@ def render_frontmatter(
                         ),
                     )
                 )
-            summary_body: ui.Control = ui.Row(
-                controls=[
-                    ui.Text(
-                        spans=summary_spans,
-                        max_lines=1,
-                        overflow=ui.TextOverflow.ELLIPSIS,
-                        expand=True,
-                        **_face(FONT_MAIN),
-                    )
-                ],
-                spacing=0,
-                vertical_alignment=ui.CrossAxisAlignment.CENTER,
+            summary_content: ui.Control = ui.Text(
+                spans=summary_spans,
+                max_lines=1,
+                overflow=ui.TextOverflow.ELLIPSIS,
+                expand=True,
+                **_face(FONT_MAIN),
             )
         else:
-            summary_body = ui.Text(
-                value="未填写",
+            summary_content = ui.Text(
+                value="元数据 · 未填写",
                 size=summary_size,
                 color=ui.Colors.with_opacity(0.6, c.muted),
+                max_lines=1,
+                overflow=ui.TextOverflow.ELLIPSIS,
+                expand=True,
                 **_face(FONT_MAIN),
             )
         collapsed_preview = ui.Container(
-            content=summary_body,
+            content=ui.Row(
+                controls=[
+                    summary_content,
+                    ui.Icon(
+                        ui.Icons.EXPAND_MORE,
+                        size=12,
+                        color=ui.Colors.with_opacity(0.45, c.muted),
+                    ),
+                ],
+                spacing=Spacing.XS,
+                vertical_alignment=ui.CrossAxisAlignment.CENTER,
+            ),
             padding=ui.Padding.symmetric(horizontal=Spacing.MD, vertical=0),
             ink=True,
             border_radius=Radius.SM,
-            tooltip=summary_text(pairs) or None,
+            tooltip=summary_line or None,
             on_click=lambda e: set_collapsed_override(False),
         )
 
-    # ---- 主内容：折叠时显示摘要，否则显示可编辑表格 ----
-    body = collapsed_preview if is_collapsed else _build_property_table()
-
-    main_content = ui.Column(
-        controls=[header, body],
-        spacing=0 if is_collapsed else Spacing.XS,
-    )
+    # ---- 主内容：收起时只有一行摘要（替代头部），展开时为头部 + 可编辑表格 ----
+    if is_collapsed:
+        main_content: ui.Control = collapsed_preview
+    else:
+        main_content = ui.Column(
+            controls=[header, _build_property_table()],
+            spacing=Spacing.XS,
+        )
 
     # ---- 卡片容器（Obsidian 风格：左侧彩色边框 + 浅色背景）----
     # 左侧强调色：与键名/标题色一致（_key_color），整体配色统一。

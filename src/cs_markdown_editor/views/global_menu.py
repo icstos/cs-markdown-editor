@@ -297,7 +297,7 @@ def GlobalMenu(
         _separator(c),
         _menu_item("常规段落", "Ctrl+0", on_click=lambda e: _do_editor("set_block", BlockType.PARAGRAPH), c=c),
         _menu_item("水平分割线", "Ctrl+Shift+U", on_click=lambda e: _do_editor("set_block", BlockType.HR), c=c),
-        _menu_item("前置元数据", "Alt+Ctrl+Y", disabled=True, c=c),
+        _menu_item("元数据", "Alt+Ctrl+Y", disabled=True, c=c),
     ]
 
     # ============ 格式菜单 ============

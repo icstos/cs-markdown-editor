@@ -511,7 +511,7 @@ def _edit_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui.Contr
                         desc="类型 / 标签 / 系列为多选，其余字段在属性卡中直接编辑。",
                     ),
                     _switch_row(
-                        c, "前置元数据默认收起",
+                        c, "元数据默认收起",
                         settings.get("frontmatter_collapsed", True),
                         lambda e: on_update("frontmatter_collapsed", e.control.value),
                         desc="收起时仅显示类型、标签、系列与短链接的一行紧凑摘要。",

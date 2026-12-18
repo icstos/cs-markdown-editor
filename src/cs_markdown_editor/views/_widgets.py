@@ -11,6 +11,7 @@ from collections.abc import Callable
 import ui
 
 from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO, Radius, Spacing, focus_ring
+from cs_markdown_editor.views._menu_items import menu_item, menu_separator
 from cs_markdown_editor.views.native_scope import native_focus_hooks
 
 # ---- 通用控件工厂 ----
@@ -41,92 +42,92 @@ def _wrap_context_menu(
     供外层在 on_secondary_tap_up（抬起阶段）判断右键是否命中文件项——
     避免右键文件项时内外两层菜单同时弹出。
     """
-    items: list[ui.PopupMenuItem] = []
-
-    # 打开：文件用 OPEN_IN_NEW，文件夹用 FOLDER_OPEN（区分语义）
-    items.append(
-        ui.PopupMenuItem(
-            content="打开",
+    # 菜单项统一走 _menu_items 工厂（32px 行高 / 16 图标 / 14 号字 / 危险色），
+    # 与标签右键菜单（cs-ui AdvancedTabs）同一套比例，不再逐项手写 PopupMenuItem。
+    items: list[ui.PopupMenuItem] = [
+        # 打开：文件用 OPEN_IN_NEW，文件夹用 FOLDER_OPEN（区分语义）
+        menu_item(
+            "打开",
             icon=ui.Icons.FOLDER_OPEN if is_dir else ui.Icons.OPEN_IN_NEW,
             on_click=lambda e, p=path: on_action("open", p),
         )
-    )
+    ]
 
     if not is_dir:
         # 文件比较：选择以进行比较 / 与已选项目进行比较（VSCode 风格）
         items.append(
-            ui.PopupMenuItem(
-                content="选择以进行比较", icon=ui.Icons.DIFFERENCE,
+            menu_item(
+                "选择以进行比较",
+                icon=ui.Icons.DIFFERENCE,
                 on_click=lambda e, p=path: on_action("select_for_compare", p),
             )
         )
         if compare_source and os.path.abspath(compare_source) != os.path.abspath(path):
             items.append(
-                ui.PopupMenuItem(
-                    content="与已选项目进行比较", icon=ui.Icons.COMPARE_ARROWS,
+                menu_item(
+                    "与已选项目进行比较",
+                    icon=ui.Icons.COMPARE_ARROWS,
                     on_click=lambda e, p=path: on_action("compare_with_selected", p),
                 )
             )
-    items.append(ui.PopupMenuItem())  # 分隔
+    items.append(menu_separator())
 
     # 新建文件/文件夹
-    items.append(
-        ui.PopupMenuItem(
-            content="新建文件", icon=ui.Icons.NOTE_ADD,
-            on_click=lambda e, p=path: on_action("new_file", p),
-        )
+    items.extend(
+        [
+            menu_item(
+                "新建文件", icon=ui.Icons.NOTE_ADD,
+                on_click=lambda e, p=path: on_action("new_file", p),
+            ),
+            menu_item(
+                "新建文件夹", icon=ui.Icons.CREATE_NEW_FOLDER,
+                on_click=lambda e, p=path: on_action("new_folder", p),
+            ),
+            menu_separator(),
+            # 路径操作
+            menu_item(
+                "复制路径", icon=ui.Icons.CONTENT_COPY,
+                on_click=lambda e, p=path: on_action("copy_path", p),
+            ),
+            menu_item(
+                "打开文件位置", icon=ui.Icons.FOLDER_OPEN,
+                on_click=lambda e, p=path: on_action("reveal", p),
+            ),
+            menu_separator(),
+        ]
     )
-    items.append(
-        ui.PopupMenuItem(
-            content="新建文件夹", icon=ui.Icons.CREATE_NEW_FOLDER,
-            on_click=lambda e, p=path: on_action("new_folder", p),
-        )
-    )
-    items.append(ui.PopupMenuItem())  # 分隔
-
-    # 路径操作
-    items.append(
-        ui.PopupMenuItem(
-            content="复制路径", icon=ui.Icons.CONTENT_COPY,
-            on_click=lambda e, p=path: on_action("copy_path", p),
-        )
-    )
-    items.append(
-        ui.PopupMenuItem(
-            content="打开文件位置", icon=ui.Icons.FOLDER_OPEN,
-            on_click=lambda e, p=path: on_action("reveal", p),
-        )
-    )
-    items.append(ui.PopupMenuItem())  # 分隔
 
     # Git：单文件专属修改历史（对齐 VS Code 资源管理器的「File History」，仅文件）
     if not is_dir:
-        items.append(
-            ui.PopupMenuItem(
-                content="查看文件历史", icon=ui.Icons.HISTORY,
-                on_click=lambda e, p=path: on_action("git_history", p),
-            )
+        items.extend(
+            [
+                menu_item(
+                    "查看文件历史", icon=ui.Icons.HISTORY,
+                    on_click=lambda e, p=path: on_action("git_history", p),
+                ),
+                menu_separator(),
+            ]
         )
-        items.append(ui.PopupMenuItem())  # 分隔
 
-    # 文件操作
+    # 文件操作：删除是危险动作（红字红图标），不该与普通项长得一样
     items.append(
-        ui.PopupMenuItem(
-            content="重命名", icon=ui.Icons.DRIVE_FILE_RENAME_OUTLINE,
+        menu_item(
+            "重命名", icon=ui.Icons.DRIVE_FILE_RENAME_OUTLINE,
             on_click=lambda e, p=path: on_action("rename", p),
         )
     )
     if not is_dir:
         items.append(
-            ui.PopupMenuItem(
-                content="创建副本", icon=ui.Icons.FILE_COPY_OUTLINED,
+            menu_item(
+                "创建副本", icon=ui.Icons.FILE_COPY_OUTLINED,
                 on_click=lambda e, p=path: on_action("duplicate", p),
             )
         )
     items.append(
-        ui.PopupMenuItem(
-            content="删除", icon=ui.Icons.DELETE_OUTLINE,
+        menu_item(
+            "删除", icon=ui.Icons.DELETE_OUTLINE,
             on_click=lambda e, p=path: on_action("delete", p),
+            danger=True,
         )
     )
 
@@ -199,21 +200,21 @@ def _wrap_blank_context_menu(
     置位后此处跳过；行菜单 on_dismiss/on_select 复位，无残留）。
     """
     items: list[ui.PopupMenuItem] = [
-        ui.PopupMenuItem(
-            content="新建文件", icon=ui.Icons.NOTE_ADD,
+        menu_item(
+            "新建文件", icon=ui.Icons.NOTE_ADD,
             on_click=lambda e, p=root_dir: on_action("new_file", p),
         ),
-        ui.PopupMenuItem(
-            content="新建文件夹", icon=ui.Icons.CREATE_NEW_FOLDER,
+        menu_item(
+            "新建文件夹", icon=ui.Icons.CREATE_NEW_FOLDER,
             on_click=lambda e, p=root_dir: on_action("new_folder", p),
         ),
-        ui.PopupMenuItem(),  # 分隔
-        ui.PopupMenuItem(
-            content="复制路径", icon=ui.Icons.CONTENT_COPY,
+        menu_separator(),
+        menu_item(
+            "复制路径", icon=ui.Icons.CONTENT_COPY,
             on_click=lambda e, p=root_dir: on_action("copy_path", p),
         ),
-        ui.PopupMenuItem(
-            content="打开文件位置", icon=ui.Icons.FOLDER_OPEN,
+        menu_item(
+            "打开文件位置", icon=ui.Icons.FOLDER_OPEN,
             on_click=lambda e, p=root_dir: on_action("reveal", p),
         ),
     ]

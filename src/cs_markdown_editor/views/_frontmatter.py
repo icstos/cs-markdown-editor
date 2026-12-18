@@ -45,6 +45,7 @@ from cs_markdown_editor.styles import (
 )
 from cs_markdown_editor.utils.line_index import LineIndex
 from cs_markdown_editor.views import _block_frame
+from cs_markdown_editor.views._menu_items import menu_item, menu_separator
 
 # 前置元数据属性行拖拽分组（避免与其他 Draggable 冲突）
 _FM_DRAG_GROUP = "frontmatter-rows"
@@ -412,25 +413,26 @@ def render_frontmatter(
     def _row_menu_items(idx: int) -> list[ui.PopupMenuItem]:
         """行操作菜单项：剪切 / 复制 / 粘贴 / 删除（桌面端交互直觉）。"""
         return [
-            ui.PopupMenuItem(
-                content="剪切",
+            menu_item(
+                "剪切",
                 icon=ui.Icons.CONTENT_CUT,
                 on_click=lambda e, i=idx: _cut_row(i),
             ),
-            ui.PopupMenuItem(
-                content="复制",
+            menu_item(
+                "复制",
                 icon=ui.Icons.CONTENT_COPY,
                 on_click=lambda e, i=idx: _copy_row(i),
             ),
-            ui.PopupMenuItem(
-                content="粘贴",
+            menu_item(
+                "粘贴",
                 icon=ui.Icons.CONTENT_PASTE,
                 on_click=lambda e, i=idx: _paste_row(i),
             ),
-            ui.PopupMenuItem(),  # 分隔
-            ui.PopupMenuItem(
-                content="删除",
+            menu_separator(),
+            menu_item(
+                "删除",
                 icon=ui.Icons.DELETE_OUTLINE,
+                danger=True,
                 on_click=lambda e, i=idx: _delete_row(i),
             ),
         ]

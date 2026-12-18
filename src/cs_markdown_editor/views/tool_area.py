@@ -19,6 +19,7 @@ import ui
 
 from cs_markdown_editor.models.document import BlockType
 from cs_markdown_editor.styles import Spacing, get_colors, only_border
+from cs_markdown_editor.views._menu_items import menu_item, menu_separator
 from cs_markdown_editor.views.toolbar import Toolbar, _btn
 from cs_markdown_editor.views.toolbar import _divider as _tb_divider
 
@@ -59,48 +60,26 @@ def ToolArea(
         return ui.Container(height=0)
 
     menu_items = [
-        ui.PopupMenuItem(content="新建", on_click=lambda e: on_new()),
-        ui.PopupMenuItem(content="打开...", on_click=lambda e: on_open()),
-        ui.PopupMenuItem(content="打开文件夹...", on_click=lambda e: on_open_folder()),
-        ui.PopupMenuItem(content="保存", on_click=lambda e: on_save()),
-        ui.PopupMenuItem(),
-        ui.PopupMenuItem(content="设置", on_click=lambda e: on_open_settings()),
+        menu_item("新建", icon=ui.Icons.NOTE_ADD, on_click=lambda e: on_new()),
+        menu_item("打开...", icon=ui.Icons.FILE_OPEN, on_click=lambda e: on_open()),
+        menu_item(
+            "打开文件夹...", icon=ui.Icons.FOLDER_OPEN, on_click=lambda e: on_open_folder()
+        ),
+        menu_item("保存", icon=ui.Icons.SAVE_OUTLINED, on_click=lambda e: on_save()),
+        menu_separator(),
+        menu_item(
+            "设置", icon=ui.Icons.SETTINGS_OUTLINED, on_click=lambda e: on_open_settings()
+        ),
     ]
 
     # 导出菜单：HTML / Word / PDF 三格式分入口
     export_items = [
-        ui.PopupMenuItem(
-            content=ui.Row(
-                controls=[
-                    ui.Icon(ui.Icons.CODE, size=18, color=c.muted),
-                    ui.Text("HTML", size=14),
-                ],
-                spacing=Spacing.SM,
-                vertical_alignment=ui.CrossAxisAlignment.CENTER,
-            ),
-            on_click=lambda e: on_export_html(),
+        menu_item("HTML", icon=ui.Icons.CODE, on_click=lambda e: on_export_html()),
+        menu_item(
+            "Word", icon=ui.Icons.DESCRIPTION, on_click=lambda e: on_export_docx()
         ),
-        ui.PopupMenuItem(
-            content=ui.Row(
-                controls=[
-                    ui.Icon(ui.Icons.DESCRIPTION, size=18, color=c.muted),
-                    ui.Text("Word", size=14),
-                ],
-                spacing=Spacing.SM,
-                vertical_alignment=ui.CrossAxisAlignment.CENTER,
-            ),
-            on_click=lambda e: on_export_docx(),
-        ),
-        ui.PopupMenuItem(
-            content=ui.Row(
-                controls=[
-                    ui.Icon(ui.Icons.PICTURE_AS_PDF, size=18, color=c.muted),
-                    ui.Text("PDF", size=14),
-                ],
-                spacing=Spacing.SM,
-                vertical_alignment=ui.CrossAxisAlignment.CENTER,
-            ),
-            on_click=lambda e: on_export_pdf(),
+        menu_item(
+            "PDF", icon=ui.Icons.PICTURE_AS_PDF, on_click=lambda e: on_export_pdf()
         ),
     ]
 

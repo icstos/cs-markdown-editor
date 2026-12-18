@@ -54,6 +54,7 @@ from cs_markdown_editor.styles import (
     block_edging,
 )
 from cs_markdown_editor.utils.table_helpers import ALIGN_RE, split_row
+from cs_markdown_editor.views._menu_items import menu_item, menu_separator
 from cs_markdown_editor.views.segment_view import segment_to_span
 
 # ---------------------------------------------------------------------------
@@ -622,129 +623,105 @@ def TableView(
         set_edit_cell(None)
 
     # ---- 右键菜单 ----
+    # 统一走 _menu_items 工厂：紧凑行高 / 图标 + 文字同列对齐 / 删除类动作走错误色。
     def _cell_context_items(li: int, ci: int, is_header: bool) -> list:
+        def _op(kind: str, payload: dict):
+            """表格结构操作（未注入 on_table_op 时静默忽略）。"""
+            return lambda e: (
+                on_table_op(kind, payload) if on_table_op is not None else None
+            )
+
         items: list = []
         if not is_header:
             items.extend(
                 [
-                    ui.PopupMenuItem(
-                        content="上方插入行",
-                        on_click=lambda e: (
-                            on_table_op(
-                                "add_row", {"after_li": li - 1, "col_count": col_count}
-                            )
-                            if on_table_op
-                            else None
+                    menu_item(
+                        "上方插入行",
+                        icon=ui.Icons.ARROW_UPWARD,
+                        on_click=_op(
+                            "add_row", {"after_li": li - 1, "col_count": col_count}
                         ),
                     ),
-                    ui.PopupMenuItem(
-                        content="下方插入行",
-                        on_click=lambda e: (
-                            on_table_op(
-                                "add_row", {"after_li": li, "col_count": col_count}
-                            )
-                            if on_table_op
-                            else None
-                        ),
+                    menu_item(
+                        "下方插入行",
+                        icon=ui.Icons.ARROW_DOWNWARD,
+                        on_click=_op("add_row", {"after_li": li, "col_count": col_count}),
                     ),
-                    ui.PopupMenuItem(
-                        content="删除行",
-                        on_click=lambda e: (
-                            on_table_op("delete_row", {"li": li})
-                            if on_table_op
-                            else None
-                        ),
+                    menu_item(
+                        "删除行",
+                        icon=ui.Icons.DELETE_OUTLINE,
+                        danger=True,
+                        on_click=_op("delete_row", {"li": li}),
                     ),
-                    ui.PopupMenuItem(),
+                    menu_separator(),
                 ]
             )
         items.extend(
             [
-                ui.PopupMenuItem(
-                    content="左侧插入列",
-                    on_click=lambda e: (
-                        on_table_op("add_col", {"table_start": line_idx, "col_idx": ci})
-                        if on_table_op
-                        else None
+                menu_item(
+                    "左侧插入列",
+                    icon=ui.Icons.ARROW_BACK,
+                    on_click=_op("add_col", {"table_start": line_idx, "col_idx": ci}),
+                ),
+                menu_item(
+                    "右侧插入列",
+                    icon=ui.Icons.ARROW_FORWARD,
+                    on_click=_op(
+                        "add_col", {"table_start": line_idx, "col_idx": ci + 1}
                     ),
                 ),
-                ui.PopupMenuItem(
-                    content="右侧插入列",
-                    on_click=lambda e: (
-                        on_table_op(
-                            "add_col", {"table_start": line_idx, "col_idx": ci + 1}
-                        )
-                        if on_table_op
-                        else None
+                menu_item(
+                    "删除列",
+                    icon=ui.Icons.DELETE_OUTLINE,
+                    danger=True,
+                    on_click=_op("delete_col", {"table_start": line_idx, "col_idx": ci}),
+                ),
+                menu_separator(),
+                menu_item(
+                    "左对齐",
+                    icon=ui.Icons.FORMAT_ALIGN_LEFT,
+                    on_click=_op(
+                        "set_align",
+                        {
+                            "table_start": line_idx,
+                            "col_idx": ci,
+                            "align": "left",
+                        },
                     ),
                 ),
-                ui.PopupMenuItem(
-                    content="删除列",
-                    on_click=lambda e: (
-                        on_table_op(
-                            "delete_col", {"table_start": line_idx, "col_idx": ci}
-                        )
-                        if on_table_op
-                        else None
+                menu_item(
+                    "居中对齐",
+                    icon=ui.Icons.FORMAT_ALIGN_CENTER,
+                    on_click=_op(
+                        "set_align",
+                        {
+                            "table_start": line_idx,
+                            "col_idx": ci,
+                            "align": "center",
+                        },
                     ),
                 ),
-                ui.PopupMenuItem(),
-                ui.PopupMenuItem(
-                    content="左对齐",
-                    on_click=lambda e: (
-                        on_table_op(
-                            "set_align",
-                            {
-                                "table_start": line_idx,
-                                "col_idx": ci,
-                                "align": "left",
-                            },
-                        )
-                        if on_table_op
-                        else None
+                menu_item(
+                    "右对齐",
+                    icon=ui.Icons.FORMAT_ALIGN_RIGHT,
+                    on_click=_op(
+                        "set_align",
+                        {
+                            "table_start": line_idx,
+                            "col_idx": ci,
+                            "align": "right",
+                        },
                     ),
                 ),
-                ui.PopupMenuItem(
-                    content="居中对齐",
-                    on_click=lambda e: (
-                        on_table_op(
-                            "set_align",
-                            {
-                                "table_start": line_idx,
-                                "col_idx": ci,
-                                "align": "center",
-                            },
-                        )
-                        if on_table_op
-                        else None
-                    ),
-                ),
-                ui.PopupMenuItem(
-                    content="右对齐",
-                    on_click=lambda e: (
-                        on_table_op(
-                            "set_align",
-                            {
-                                "table_start": line_idx,
-                                "col_idx": ci,
-                                "align": "right",
-                            },
-                        )
-                        if on_table_op
-                        else None
-                    ),
-                ),
-                ui.PopupMenuItem(),
+                menu_separator(),
                 # 删除整表：与工具栏的垃圾桶按钮同一入口。放在**最末**并用分隔线
-                # 隔开——它是唯一会一次删掉整块内容的菜单项，不能与"删一行/删一列"
+                # 隔开——它是唯一会一次删掉整块内容的菜单项，不能与"删除一行/一列"
                 # 混在相邻位置（误点代价最大）。
-                ui.PopupMenuItem(
-                    content="删除表格",
-                    on_click=lambda e: (
-                        on_table_op("delete_table", {"table_start": line_idx})
-                        if on_table_op
-                        else None
-                    ),
+                menu_item(
+                    "删除表格",
+                    icon=ui.Icons.DELETE_OUTLINE,
+                    danger=True,
+                    on_click=_op("delete_table", {"table_start": line_idx}),
                 ),
             ]
         )
@@ -993,13 +970,10 @@ def TableView(
             vertical_alignment=ui.CrossAxisAlignment.CENTER,
         ),
         items=[
-            ui.PopupMenuItem(
-                # 压缩项高（默认 48）：三项的菜单不必铺满一屏
-                height=28,
-                content=ui.Text(value=text, size=12),
-                # 勾选当前列的对齐：菜单一打开就能确认状态，无需记忆
-                checked=key == current_align,
-                on_click=lambda e, k=key: _do_set_align(k),
+            # 同样走菜单项工厂：32 行高 + 当前对齐前置主色对勾（未选中行留等宽空位，
+            # 三行文字左缘对齐）；不用 Material 的 checked，它只给选中行加宽前导。
+            menu_item(
+                text, checked=key == current_align, on_click=lambda e, k=key: _do_set_align(k)
             )
             for key, text in (("left", "左对齐"), ("center", "居中"), ("right", "右对齐"))
         ],

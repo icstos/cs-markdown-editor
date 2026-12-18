@@ -4,6 +4,36 @@
 
 ## [未发布]
 
+### 2026-12-18 右键上下文菜单视觉统一（菜单项工厂 · 紧凑比例 · 危险项可辨）
+
+诉求原文：「美化右键上下文菜单视觉效果，保持整体美观、简洁、大气、科学、清晰、具有现代感，操作自然。」
+
+#### 问题（先量再改）
+
+右键菜单此前各处直接构造 `ui.PopupMenuItem`，落到 Flet 默认样式：48px 行高、无统一字号 / 间距、图标尺寸随客户端默认 —— 侧边栏文件菜单十余项 ≈ 700px 高，又高又散；而标签右键菜单（cs-ui `AdvancedTabs`）是 32px 行高的紧凑桌面菜单，两套比例并存、观感割裂。删除等危险动作与普通项长得一模一样；分隔项也走默认高度，把菜单撑得更散。
+
+#### 改动
+
+- **新增 `views/_menu_items.py`（全应用菜单项视觉语言的唯一来源）**
+  - `menu_item(label, *, icon, on_click, danger, disabled, checked)`：行高 32 / 图标 16（`ON_SURFACE_VARIANT`，比文字轻一档）/ 文字 14 号（`FONT_MAIN` + `FONT_MAIN_FALLBACK` 成对，`ON_SURFACE`）/ 图标文字间距 8 / 左右内边距 10 / 悬停手型光标；行内布局自绘 `Row`（不依赖 Flet `icon=` 的客户端排版，比例不随版本漂移）。
+  - 危险动作（`danger=True`）：文字与图标同取 `Colors.ERROR`（删除类一眼可辨，明暗主题自适应）。
+  - 禁用项：退到 `disabled_layer()`、不绑点击、不显手型。
+  - 选项类（`checked=True/False`）：选中行前置主色对勾，未选中行留等宽空位 → 同菜单文字左缘对齐（不用 Material `checked` 字段，那会让选中 / 未选中缩进不一致）。
+  - `menu_separator()`：`content=None` 的 9px 矮分隔项（客户端按 Flet 约定画 `PopupMenuDivider`；默认高度会把菜单撑散）。
+  - `item_label(item)`：取回自绘 `Row` 里的文字（测试 / 断言用；分隔项返回 `""`）。
+- **全部右键 / 弹出菜单统一走工厂**：`_widgets._wrap_context_menu`（文件树 / 最近文件）、`_wrap_blank_context_menu`（工作区空白区）、`rendered_line`（图片右键）、`table_view`（单元格右键 + 工具栏对齐下拉）、`_frontmatter`（属性行菜单）、`git_panel._more_menu`（Git ⋯ 菜单）、`tool_area`（文件 / 导出菜单）。
+- **删除类动作标红**：文件 / 文件夹「删除」、图片「删除图片」、属性行「删除」、表格「删除行 / 删除列 / 删除表格」。
+- **表格右键菜单补齐图标**：上方 / 下方插入行（↑ / ↓）、左 / 右侧插入列（← / →）、左 / 中 / 右对齐（`FORMAT_ALIGN_*`），与其它菜单同构。
+- **表格工具栏对齐下拉**：改用 `menu_item(checked=…)`（32 行高 + 主色对勾槽位），替换原先 28px / 12 号字 + Material `checked` 的另一套样式。
+- 视觉语言与标签右键菜单（cs-ui `AdvancedTabs` 的 `_menu_row`）同档：32 行高 / 16 图标 / 14 号字 / 8 间距；菜单面板底色 / 发丝描边 / 圆角 / 阴影仍由 cs-ui 主题 `popup_menu_theme` 一处决定。
+
+#### 护栏与验收
+
+- 新增 `tests/test_context_menu_style.py`（10 条）：工厂比例（32 / 16 / 14 / 8 / 内边距 / 字体回退链）；危险色；禁用态；勾选槽位对齐；分隔项；侧边栏文件 / 文件夹菜单、空白区菜单、Git ⋯ 菜单真的走了工厂（行高 / 图标 / 文字 / 回调）；**源码级扫描**：`views/` 下除 `_menu_items.py` 外不得再出现裸 `ui.PopupMenuItem(...)`。
+- `tests/test_table_view_native.py` 同步：菜单文字改用 `item_label` 读取；对齐下拉的勾选态断言改为对勾槽位；新增「表格右键菜单项紧凑 + 删除类走错误色」一条。
+- 真机核验（桌面客户端，150% 缩放）：文件菜单项间距实测 48px 物理像素（= 32 逻辑，与工厂比例一致），圆角面板 + 发丝分隔 + 灰阶图标 + 深色文字；截图核对无截断 / 重叠。
+- `ruff check src tests tools` 通过；相关回归：`test_context_menu_style` / `test_table_view_native`（除环境缺 `uv.lock` 的既有失败）/ `test_line_view_render` / `test_frontmatter_header_ui` / `test_tab_bar_advanced` / `test_key_bindings` 等通过。
+
 ### 2026-12-18 标签栏适配 cs-ui `AdvancedTabs`（通用能力改 cs-ui · 应用语义留本项目）
 
 诉求原文：「标签功能适配使用 cs-ui 的 AdvancedTabs 组件。根据应用区分项目级逻辑（改动至该项目）与通用组件逻辑（直接改动 cs-ui）。」

@@ -59,6 +59,7 @@ from cs_markdown_editor.utils.text_layout import (
     resolve_image_src,
 )
 from cs_markdown_editor.views import _line_helpers, _spans
+from cs_markdown_editor.views._menu_items import menu_item, menu_separator
 from cs_markdown_editor.views.pixel_layout import (
     VisualLine,
     _block_padding,
@@ -536,8 +537,9 @@ def RenderedLine(
             url_text = seg.url or ""
             if on_image_action is not None:
                 def _mi(label, icon, action, si=seg_idx, u=url_text, al=alt_text):
-                    return ui.PopupMenuItem(
-                        content=label, icon=icon,
+                    return menu_item(
+                        label,
+                        icon=icon,
                         on_click=lambda e, act=action, idx=si, url=u, alt=al:
                             on_image_action(act, _li(), idx, url, alt),
                     )
@@ -546,8 +548,14 @@ def RenderedLine(
                     _mi("拷贝图片 Markdown", ui.Icons.CONTENT_COPY, "copy_md"),
                     _mi("拷贝图片", ui.Icons.IMAGE_OUTLINED, "copy_image"),
                     _mi("将图像另存为", ui.Icons.SAVE_OUTLINED, "save_as"),
-                    ui.PopupMenuItem(),  # 分隔
-                    _mi("删除图片", ui.Icons.DELETE_OUTLINE, "delete"),
+                    menu_separator(),
+                    menu_item(
+                        "删除图片",
+                        icon=ui.Icons.DELETE_OUTLINE,
+                        danger=True,
+                        on_click=lambda e, idx=seg_idx, url=url_text, alt=alt_text:
+                            on_image_action("delete", _li(), idx, url, alt),
+                    ),
                 ]
                 wrapped = ui.ContextMenu(
                     content=ui.GestureDetector(

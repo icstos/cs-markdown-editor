@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
 from cs_markdown_editor.parser import parse_markdown
 from cs_markdown_editor.views import table_view as tv
+from cs_markdown_editor.views._menu_items import ITEM_HEIGHT, item_label
 from tests.harness import RenderHarness, invoke
 
 CONTENT_WIDTH = 800.0
@@ -185,6 +186,12 @@ def _toolbar(h: RenderHarness) -> ft.Row:
         ):
             return node
     raise AssertionError("未找到表格工具栏（height == _TB_H 的 Row）")
+
+
+def _align_item_checked(item) -> bool:
+    """对齐菜单项的勾选态：前置槽位是主色对勾 Icon 即选中（未选中是等宽空位）。"""
+    first = item.content.controls[0]
+    return isinstance(first, ft.Icon) and first.icon == ft.Icons.CHECK_ROUNDED
 
 
 def _align_button(h: RenderHarness) -> ft.PopupMenuButton:
@@ -468,9 +475,33 @@ def test_context_menu_has_delete_table():
         ]
         for menu in menus:
             items = menu.secondary_items
-            labels = [i.content for i in items if isinstance(i.content, str)]
+            # 菜单项文字在自绘 Row 里（views/_menu_items.menu_item），用工厂的
+            # item_label 取回；分隔项 content=None，item_label 返回 ""。
+            labels = [item_label(i) for i in items if i.content is not None]
             assert labels[-1] == "删除表格", labels
             assert items[-2].content is None, "删除表格前应有分隔线"
+
+
+def test_context_menu_items_are_compact_and_deletes_are_marked_danger():
+    """右键菜单项：32 行高 / 图标 + 文字 / 删除类动作走错误色。"""
+    with _rendered() as (h, _ops):
+        menu = _descend_to_context_menu(_cell(h, 0, 0).content)
+        rows = [i for i in menu.secondary_items if i.content is not None]
+        assert rows
+        for item in rows:
+            assert item.height == ITEM_HEIGHT
+            controls = item.content.controls
+            assert isinstance(controls[0], ft.Icon), item_label(item)
+            assert isinstance(controls[-1], ft.Text)
+
+        labels = [item_label(i) for i in rows]
+        assert labels[0] == "上方插入行" and labels[-1] == "删除表格", labels
+        for item in rows:
+            if item_label(item).startswith("删除"):
+                assert item.content.controls[-1].color == ft.Colors.ERROR
+                assert item.content.controls[0].color == ft.Colors.ERROR
+            else:
+                assert item.content.controls[-1].color == ft.Colors.ON_SURFACE
 
 
 # ---------------------------------------------------------------------------
@@ -537,8 +568,8 @@ def test_align_button_reflects_current_column():
         btn = _align_button(h)
         icon = btn.content.controls[0]
         assert icon.icon == ft.Icons.FORMAT_ALIGN_CENTER, icon.icon
-        checked = [i for i in btn.items if i.checked]
-        assert len(checked) == 1 and "居中" in checked[0].content.value
+        checked = [i for i in btn.items if _align_item_checked(i)]
+        assert len(checked) == 1 and "居中" in item_label(checked[0])
 
         _tap_cell(h, 0, 3)  # 第 3 列是 ---: → right
         btn = _align_button(h)
@@ -550,7 +581,7 @@ def test_align_click_emits_set_align_for_current_column():
     with _rendered() as (h, ops):
         _tap_cell(h, 0, 1)
         btn = _align_button(h)
-        item = next(i for i in btn.items if "右对齐" in i.content.value)
+        item = next(i for i in btn.items if "右对齐" in item_label(i))
         h.interact(invoke, item.on_click, None)
         assert ("set_align", {"table_start": 0, "col_idx": 1, "align": "right"}) in ops
 

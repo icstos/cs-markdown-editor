@@ -33,6 +33,7 @@ from cs_markdown_editor.styles import (
     get_colors,
     git_status_color,
 )
+from cs_markdown_editor.views._menu_items import menu_item, menu_separator
 from cs_markdown_editor.views._widgets import _empty_hint
 from cs_markdown_editor.views.git_widgets import (
     file_row,
@@ -171,16 +172,18 @@ def _more_menu(state: dict, actions: dict, c, on_view_change) -> ui.Control:
     st: GitStatus | None = state.get("status")
     has_repo = bool(state.get("root"))
     items: list[ui.PopupMenuItem] = [
-        ui.PopupMenuItem(
-            content="更改视图" if state.get("view") == VIEW_HISTORY else "历史记录",
-            icon=ui.Icons.HISTORY if state.get("view") == VIEW_CHANGES else ui.Icons.EDIT_NOTE,
+        menu_item(
+            "更改视图" if state.get("view") == VIEW_HISTORY else "历史记录",
+            icon=ui.Icons.HISTORY
+            if state.get("view") == VIEW_CHANGES
+            else ui.Icons.EDIT_NOTE,
             on_click=lambda e: on_view_change(
                 VIEW_CHANGES if state.get("view") == VIEW_HISTORY else VIEW_HISTORY
             ),
         ),
-        ui.PopupMenuItem(),
-        ui.PopupMenuItem(
-            content="撤销上一次提交",
+        menu_separator(),
+        menu_item(
+            "撤销上一次提交",
             icon=ui.Icons.UNDO,
             disabled=not has_repo,
             on_click=lambda e: actions["undo_commit"](),
@@ -188,17 +191,17 @@ def _more_menu(state: dict, actions: dict, c, on_view_change) -> ui.Control:
     ]
     if st is not None and st.in_operation:
         items.append(
-            ui.PopupMenuItem(
-                content=f"中止{GitRepository.operation_label(st.op)}",
+            menu_item(
+                f"中止{GitRepository.operation_label(st.op)}",
                 icon=ui.Icons.CANCEL,
                 on_click=lambda e: actions["abort_operation"](),
             )
         )
     items.extend(
         [
-            ui.PopupMenuItem(),
-            ui.PopupMenuItem(
-                content="刷新状态",
+            menu_separator(),
+            menu_item(
+                "刷新状态",
                 icon=ui.Icons.REFRESH,
                 on_click=lambda e: actions["refresh"](),
             ),
@@ -206,8 +209,8 @@ def _more_menu(state: dict, actions: dict, c, on_view_change) -> ui.Control:
     )
     if state.get("workspace") and not has_repo:
         items.append(
-            ui.PopupMenuItem(
-                content="初始化仓库…",
+            menu_item(
+                "初始化仓库…",
                 icon=ui.Icons.PLAYLIST_ADD,
                 on_click=lambda e: actions["init_repo"](),
             )

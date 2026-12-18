@@ -28,7 +28,14 @@ from collections.abc import Callable
 
 import ui
 
-from cs_markdown_editor.styles import FONT_MAIN, _current_colors
+from cs_markdown_editor.styles import (
+    FONT_BOLD,
+    FONT_MAIN,
+    FONT_MAIN_FALLBACK,
+    FONT_MONO,
+    FONT_MONO_FALLBACK,
+    _current_colors,
+)
 from cs_markdown_editor.utils.text_layout import _FLET_DEFAULT_LETTER_SPACING
 
 
@@ -68,6 +75,8 @@ def cursor_text_field(
     nav_seq: int = 0,
     selection: ui.TextSelection | None = None,
     content_width: float | None = None,
+    font_family: str = FONT_MAIN,
+    font_size: int | None = None,
 ) -> ui.TextField:
     """构造透明光标 TextField（Stack 顶层绝对定位）。
 
@@ -86,6 +95,13 @@ def cursor_text_field(
       field_ref：TextField 引用（editor 端 use_effect 调 focus()）
       nav_seq：撤销/重做/光标移动等强制重建场景递增；同行输入不递增以保持 IME 组合态
       content_width：行内容最大宽度（用于计算 TextField 右边界，IME 友好宽度）
+      font_family / font_size：当前编辑字符在测量层使用的字体族与字号
+        （来自 `_seg_font_metrics`）。**必须与渲染层/测量层一致**：TextField
+        透明文本的宽度由 Flutter 按自身字体计算，caret 落在「left + 该宽度」；
+        标题（粗体）若这里仍用 Regular 族，长英文输入会按 Bold−Regular 的宽度差
+        持续向左漂移（中文两族字宽同为 1em，掩盖了这个差异）；行内代码字号
+        base-1 也需同值，否则同样累积宽度差。因此按当前字符的测量族/字号
+        设置透明文本样式，与底层渲染文本逐像素一致。
 
     key 策略（IME 友好）：
       key = f"cursor-field-line-{line_uid}-seq-{nav_seq}"
@@ -108,6 +124,27 @@ def cursor_text_field(
       五笔/拼音输入法组合文本重复翻倍的 bug。
     """
     c = _current_colors()
+    effective_font_size = font_size if font_size and font_size > 0 else base_size
+    # 透明文本的字体必须与测量层（_seg_font_metrics）同族/同字重：
+    # - FONT_BOLD（标题正文 / 加粗段）：走 cs-ui 字重钩子（BODY + weight bold
+    #   → BOLD_FAMILY + fallback），与渲染层标题样式一致；
+    # - FONT_MONO（行内代码 / 行内公式）：等宽族 + 对应回退链；
+    # - 其余：正文族。
+    if font_family == FONT_BOLD:
+        text_family = FONT_MAIN
+        text_weight: ui.FontWeight | None = ui.FontWeight.BOLD
+        text_fallback = FONT_MAIN_FALLBACK
+        strut_family = FONT_BOLD
+    elif font_family == FONT_MONO:
+        text_family = FONT_MONO
+        text_weight = ui.FontWeight.NORMAL
+        text_fallback = FONT_MONO_FALLBACK
+        strut_family = FONT_MONO
+    else:
+        text_family = FONT_MAIN
+        text_weight = ui.FontWeight.NORMAL
+        text_fallback = FONT_MAIN_FALLBACK
+        strut_family = FONT_MAIN
     # 宽度：从光标位置到行尾，保底 200px 给 IME 组合文本空间。
     # 软换行场景：光标在视觉行末尾时 cursor_px_x ≈ wrap_width，
     # content_width - cursor_px_x ≈ 0，极窄 TextField 会触发 Windows IME
@@ -138,10 +175,13 @@ def cursor_text_field(
         "filled": False,
         "content_padding": ui.Padding.all(0),
         # 文字透明：输入字符不可见，仅光标可见
-        "text_size": base_size,
+        "text_size": effective_font_size,
         "text_style": ui.TextStyle(
-            font_family=FONT_MAIN,
+            font_family=text_family,
+            weight=text_weight,
+            size=effective_font_size,
             color=ui.Colors.TRANSPARENT,
+            font_family_fallback=text_fallback,
             # 字距与测量端（_FLET_DEFAULT_LETTER_SPACING）同值。实测 flet 1.2 下
             # 不显式设置与显式 0.25 的渲染宽度逐位相同（Flutter 端默认仍落到
             # 0.25），故此处属冗余但无害的保险：一旦框架改了默认字距，测量端与
@@ -149,7 +189,7 @@ def cursor_text_field(
             letter_spacing=_FLET_DEFAULT_LETTER_SPACING,
         ),
         # 行高与渲染层共用同一 strut 实例参数
-        "strut_style": make_strut(base_size, line_height, FONT_MAIN),
+        "strut_style": make_strut(base_size, line_height, strut_family),
         # 光标样式：与文字同高，显式颜色保证可见
         "cursor_color": c.text,
         "cursor_width": 2,

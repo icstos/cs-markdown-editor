@@ -38,7 +38,9 @@ from cs_markdown_editor.views.pixel_layout import (
     _block_padding,
     _compute_wrap_width,
     _find_vline_for_raw,
+    _line_family,
     _line_visual_layout,
+    _seg_font_metrics,
     _value_linear_width,
 )
 from cs_markdown_editor.views.rendered_line import RenderedLine
@@ -46,6 +48,44 @@ from cs_markdown_editor.views.rendered_line import RenderedLine
 # 代码块（CODE 围栏岛屿）实现在 views/code_block.py：Flet 原生双态（高亮浏览 +
 # 原生编辑），替代不支持软换行的 flet-code-editor。此处以别名引入，保持
 # `line_view._render_code_block` 调用点与测试契约不变。
+
+
+def _cursor_segment_font(line: Line, base: int, cursor_off: int) -> tuple[str, int]:
+    """返回光标处字符在**测量层**使用的 (字体族, 字号)。
+
+    与 `pixel_layout._line_raw_offsets_x` 的段归属规则保持一致：
+    - 块级前缀段取 `< seg_end`（段末尾即内容起点，归内容段）；
+    - 其余段（含末段）取 `<= seg_end`。
+
+    这个值必须传给透明光标 TextField 的 text_style：TextField 的隐藏文本宽度
+    由 Flutter 按该字体族渲染，caret 位于 left + 隐藏文本宽度；若字体族与
+    测量层不一致，长英文输入会按字宽差累积漂移（标题粗体 vs 正则体差异最明显，
+    中文两族同为 1em 所以看不出来）。
+    """
+    line_family = _line_family(line)
+    segs = line.segments
+    if not segs:
+        return (line_family, base)
+    last_idx = len(segs) - 1
+    acc = 0
+    chosen = None
+    for idx, seg in enumerate(segs):
+        seg_end = acc + len(seg.raw)
+        if idx == last_idx:
+            if acc <= cursor_off <= seg_end:
+                chosen = seg
+                break
+        elif seg.seg_type in PREFIX_SEGTYPES:
+            if acc <= cursor_off < seg_end:
+                chosen = seg
+                break
+        elif acc <= cursor_off <= seg_end:
+            chosen = seg
+            break
+        acc = seg_end
+    if chosen is None:
+        chosen = segs[-1]
+    return _seg_font_metrics(chosen, base, line_family)
 
 
 def _cursor_overlay(
@@ -163,6 +203,9 @@ def _cursor_overlay(
     if wrap_sel_seq > 0 and _eff_value:
         selection = ui.TextSelection(len(_eff_value), len(_eff_value))
 
+    cursor_font_family, cursor_font_size = _cursor_segment_font(
+        line, base, cursor_off
+    )
     return cursor_text_field(
         line_uid=line_uid,
         cursor_px_x=cursor_px_x,
@@ -180,6 +223,8 @@ def _cursor_overlay(
         nav_seq=nav_seq,
         selection=selection,
         content_width=wrap_width,  # vline 内剩余宽度（IME 友好）
+        font_family=cursor_font_family,
+        font_size=cursor_font_size,
     )
 
 

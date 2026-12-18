@@ -159,16 +159,41 @@ def StatusBar(
     """
     c = get_colors(theme_mode)
 
-    # 高频更新状态（仅本组件重渲染）：cursor_pos=(row,col)；counts=None 时从
-    # document 派生初值，tuple 时用命令式更新值。
+    # 高频更新状态（仅本组件重渲染）：cursor_pos=(row,col)；counts 由后台线程
+    # 计算后经 set_counts 送达（初始为 None → 渲染占位符，避免渲染线程做 O(全文)）。
     cursor_pos, set_cursor_pos = ui.use_state((1, 1))
     counts, set_counts = ui.use_state(None)
+    count_token_ref = ui.use_ref(0)
 
-    # document 变化（切标签 / 打开文件）时重置高频状态，从新文档重算初值。
-    # 用 id(document) 作依赖：document 引用变即触发。
+    # document 变化（切标签 / 打开文件）时重置高频状态，并把新文档的初值
+    # 计算丢到后台线程。原实现在 Render 里同步调 _compute_counts（serialize +
+    # 全文正则）：20k 行 52ms / 60k 行 158ms，打开/切换大文档时直接卡住事件循环
+    # （用户体感：切文件「异常卡顿」）。token 防竞态：旧文档算完时若已切走则丢弃。
     def _reset_on_doc_change():
         set_cursor_pos((1, 1))
         set_counts(None)
+        count_token_ref.current += 1
+        my_token = count_token_ref.current
+        page = ui.context.page
+        if page is None:
+            return
+
+        async def _compute_initial_counts():
+            try:
+                result = await asyncio.to_thread(_compute_counts, document)
+            except Exception:
+                log.warning("字数统计初值计算失败（状态栏保持占位）", exc_info=True)
+                return
+            if count_token_ref.current != my_token:
+                return
+            # session 销毁防御（同 _update_counts）：卸载后丢弃结果
+            with contextlib.suppress(RuntimeError):
+                set_counts(result)
+
+        try:
+            page.run_task(_compute_initial_counts)
+        except Exception:
+            log.debug("字数统计初值任务未能提交（页面可能已销毁）", exc_info=True)
 
     ui.use_effect(_reset_on_doc_change, [id(document)])
 
@@ -201,9 +226,9 @@ def StatusBar(
     # 依赖 seq（每次推送 +1）：同文案再次推送也重启计时，文案不变时不重启
     ui.use_effect(_auto_clear_status, [notice_seq])
 
-    # 字数统计初值：counts=None 从 document 算；否则用命令式更新值
+    # 字数统计：后台线程尚未送达时显示占位符（不做同步全文扫描）
     if counts is None:
-        word_count, char_count, para_count, reading_min = _compute_counts(document)
+        word_count = char_count = para_count = reading_min = None
     else:
         word_count, char_count, para_count, reading_min = counts
 
@@ -437,28 +462,33 @@ def StatusBar(
                 ),
                 ui.Container(width=Spacing.LG),
                 ui.Text(
-                    value=f"{para_count} {count_unit}",
+                    value=f"{para_count} {count_unit}" if para_count is not None
+                    else f"— {count_unit}",
                     size=11,
                     color=c.muted,
                     font_family=FONT_MAIN,
                 ),
                 ui.Container(width=Spacing.LG),
                 ui.Text(
-                    value=f"{word_count} 词",
+                    value=f"{word_count} 词" if word_count is not None else "— 词",
                     size=11,
                     color=c.muted,
                     font_family=FONT_MAIN,
                 ),
                 ui.Container(width=Spacing.MD),
                 ui.Text(
-                    value=f"{char_count} 字符",
+                    value=f"{char_count} 字符" if char_count is not None else "— 字符",
                     size=11,
                     color=c.muted,
                     font_family=FONT_MAIN,
                 ),
                 ui.Container(width=Spacing.MD),
                 ui.Text(
-                    value=f"阅读 {reading_min} min" if reading_min > 0 else "阅读 0 min",
+                    value=(
+                        "阅读 — min" if reading_min is None
+                        else f"阅读 {reading_min} min" if reading_min > 0
+                        else "阅读 0 min"
+                    ),
                     size=11,
                     color=c.muted,
                     font_family=FONT_MAIN,

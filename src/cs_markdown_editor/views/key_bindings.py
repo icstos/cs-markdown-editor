@@ -18,6 +18,7 @@
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import Callable
 from datetime import datetime
 
@@ -27,10 +28,12 @@ from cs_markdown_editor.core.actions import EditorActions
 from cs_markdown_editor.models.document import BlockType
 from cs_markdown_editor.services.clipboard_html import get_clipboard_html_async
 from cs_markdown_editor.services.html_to_markdown import html_to_markdown
-from cs_markdown_editor.services.shortcuts import ShortcutManager, matches
+from cs_markdown_editor.services.shortcuts import ShortcutManager, matches, normalize
 from cs_markdown_editor.views._combo import combo as key_combo
 from cs_markdown_editor.views._combo import extract_printable_char
 from cs_markdown_editor.views.native_scope import DOMAIN_FILE_RENAME, DOMAIN_GIT_COMMIT
+
+log = logging.getLogger(__name__)
 
 # 不应触发"打字替换 outward 选区"的按键（修饰/导航/功能键等）
 
@@ -130,6 +133,11 @@ class KeyDispatcher:
         self._arrow_repeat_ref = arrow_repeat_ref
         self._native_input_ref = native_input_ref
         self._doc_search_open_ref = doc_search_open_ref
+        # 全局动作目标缓存：快捷键表在 dispatcher 生命周期内不变（App 每次渲染
+        # 重建 dispatcher），按 (name, default) 缓存归一化键位集合，避免每键
+        # 重复复制 settings dict / normalize。
+        self._global_targets_cache: dict[tuple[str, str], set[str]] = {}
+        self._global_targets_cache_mgr = None
 
     # ---- 上/下键长按自驱动重复 ----
     _REPEAT_DELAY = 0.35
@@ -273,13 +281,23 @@ class KeyDispatcher:
         的 combo 恰好是空串，保留空键位会让动作在每次按修饰键时误触发。
 
         取的是并集而非「编辑层优先」：两层都绑定时两个键都能用，宁可多响应也不静默失败。
+        结果按 (name, default) 缓存（dispatcher 生命周期内 shortcuts 不变），
+        返回值已 normalize，热路径直接做集合成员判断。
         """
-        targets = {
+        if self._global_targets_cache_mgr is not self._shortcut_mgr:
+            self._global_targets_cache.clear()
+            self._global_targets_cache_mgr = self._shortcut_mgr
+        key = (name, default)
+        cached = self._global_targets_cache.get(key)
+        if cached is not None:
+            return cached
+        raw = {
             self._shortcut_mgr.shortcut("browse", name),
             self._shortcut_mgr.shortcut("edit", name),
             default,
         }
-        targets.discard("")
+        targets = {normalize(t) for t in raw if t}
+        self._global_targets_cache[key] = targets
         return targets
 
     def _run_global_action(self, name: str, style: str, cb: dict, actions) -> None:
@@ -317,7 +335,7 @@ class KeyDispatcher:
         Returns:
             ``True`` 表示已消费该按键（调用方直接返回）。
         """
-        browse_sc = self._shortcut_mgr.get("browse")
+        browse_sc = self._shortcut_mgr.raw_layer("browse")
         has_sel = (
             getattr(actions, "has_multi_cursor_selection", None) is not None
             and actions.has_multi_cursor_selection()
@@ -367,7 +385,7 @@ class KeyDispatcher:
         Returns:
             ``True`` 表示该按键已被消费（调用方直接返回）。
         """
-        browse_sc = self._shortcut_mgr.get("browse")
+        browse_sc = self._shortcut_mgr.raw_layer("browse")
         # 行内格式必须早于全局键：否则鼠标选中文本后按 Ctrl+B 会被侧边栏切换等抢先消费。
         inline_map = self._shortcut_mgr.inline_format_combos()
         if combo in inline_map:
@@ -420,8 +438,9 @@ class KeyDispatcher:
 
         # 其余全局窗口级动作：单一动作表驱动，与外部输入域路径共用（避免两处不一致）。
         # 键位匹配用 _global_targets（浏览层 ∪ 编辑层 ∪ 默认），使两层分别自定义都生效。
+        norm_combo = normalize(combo)
         for name, default, style in _GLOBAL_ACTIONS:
-            if any(matches(combo, t) for t in self._global_targets(name, default)):
+            if norm_combo and norm_combo in self._global_targets(name, default):
                 self._run_global_action(name, style, cb, actions)
                 return True
         return False
@@ -588,7 +607,7 @@ class KeyDispatcher:
             and actions.outward_sel is not None
             and not actions.raw_mode
         ):
-            browse_sc = self._shortcut_mgr.get("browse")
+            browse_sc = self._shortcut_mgr.raw_layer("browse")
             # Ctrl+C：复制 outward_sel 选区文本（不删除）
             if matches(combo, browse_sc.get("copy", "ctrl+c")):
                 self._run_on_page(actions.handle_outward_copy)
@@ -661,7 +680,7 @@ class KeyDispatcher:
             return
 
         layer = "edit" if actions is not None and actions.cursor_li is not None else "browse"
-        shortcuts = self._shortcut_mgr.get(layer)
+        shortcuts = self._shortcut_mgr.raw_layer(layer)
 
         if layer == "edit" and actions is not None and self._handle_edit_nav(actions, e, norm):
             # 上/下键编辑态导航成功：启动长按自驱动重复（页面级，不依赖 KeyboardListener）
@@ -745,7 +764,7 @@ class KeyDispatcher:
         视图/导航不依赖文档选区）：新建/打开/保存/另存为/设置、切标签、
         软换行/缩放/拆分/侧边栏/主题、聚焦搜索、替换栏与替换动作。
         """
-        browse_sc = self._shortcut_mgr.get("browse")
+        browse_sc = self._shortcut_mgr.raw_layer("browse")
         # Git 提交框内的提交快捷键：必须早于动作表（原因见 _handle_git_commit_box）
         if self._handle_git_commit_box(combo, cb):
             return
@@ -770,10 +789,19 @@ class KeyDispatcher:
             return
         # 只执行全局窗口级动作表（不触碰文档文本/光标/选区），其余按键交原生输入框。
         # 与编辑器内路径共用 _global_targets，保证两层自定义键位在外部输入域同样生效。
+        norm_combo = normalize(combo)
         for name, default, style in _GLOBAL_ACTIONS:
-            if any(matches(combo, t) for t in self._global_targets(name, default)):
+            if norm_combo and norm_combo in self._global_targets(name, default):
                 self._run_global_action(name, style, cb, None)
                 return
+        # 行内格式快捷键落入外部输入域 = 用户感知的「Ctrl+B 没反应」。留痕：
+        # 若是残留焦点域（弹层关闭未清）可据此定位；真在输入框内打字时也只是
+        # 一条低频 WARNING（仅组合键命中行内格式时触发）。
+        if "+" in combo and combo in self._shortcut_mgr.inline_format_combos():
+            log.warning(
+                "行内格式快捷键被外部输入域跳过：combo=%s 域=%s",
+                combo, self._focused_domain() or "匿名输入框",
+            )
         # 其余按键全部交原生输入框处理（此处不消费、不作用编辑器）
 
     # ---- 编辑态光标导航（home/end/up/down/backspace/delete/tab/越界 arrow）----

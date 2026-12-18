@@ -44,6 +44,8 @@ import enum
 import importlib.util
 import logging
 import os
+import threading
+import time
 from typing import Any
 
 import cs_markdown_editor.parser as parser
@@ -94,6 +96,19 @@ def build_backup_controller(ctx: BackupEnv):
     # 备份循环任务句柄（启动后保存，stop_backup_loop 取消）
     _loop_task_holder: dict[str, Any] = {"task": None}
 
+    # 上一轮已写入备份的文档签名：id(doc) -> (doc 对象, (行数, raw 元组哈希))。
+    # 定时备份每轮只对「内容有变化」的标签序列化 + 写盘：未变文档连整篇拼接与
+    # 磁盘 IO 都不做（空转轮次 ≈ 0 成本，消除 10 分钟一次的周期性卡顿/磁盘抖动）。
+    # 保留 doc 引用做身份校验，防 id 复用误跳过。
+    _backup_sigs: dict[int, tuple[object, tuple[int, int]]] = {}
+    _backup_mutex = threading.Lock()
+
+    def _live_settings() -> dict:
+        """读取最新设置：settings_ref 存在时优先（循环捕获的是首次渲染快照）。"""
+        ref = getattr(ctx, "settings_ref", None)
+        current = getattr(ref, "current", None) if ref is not None else None
+        return current if isinstance(current, dict) else ctx.settings
+
     def _make_autosave_ctx() -> AutosaveContext:
         """构造 AutosaveContext，读取 ctx 最新槽位（避免闭包捕获渲染期快照）。
 
@@ -112,46 +127,87 @@ def build_backup_controller(ctx: BackupEnv):
             save_doc_sync_fn=ctx.save_doc_sync,
         )
 
-    def _backup_all_tabs() -> int:
-        """对所有打开标签生成完整备份（无论是否脏、是否已保存）。
+    def _backup_all_tabs(*, force: bool = False, reason: str = "定时") -> int:
+        """对所有打开标签生成完整备份（只写内容相对上一轮有变化的文档）。
 
-        返回本次成功写入的备份数量。失败静默忽略（备份不打断编辑流程）。
-        空白标签（无文本）跳过，避免无意义空文件堆积。
+        返回本次成功写入的备份数量。单个标签失败只留痕并继续其余标签（不让一份
+        坏文档拖垮整轮备份）。空白标签（无文本）跳过，避免无意义空文件堆积。
+
+        性能设计（避免后台备份拖慢 UI）：
+        - 调用方（定时循环）在 ``asyncio.to_thread`` 里执行；``force=True`` 用于
+          退出/关闭场景的同步兜底（忽略「未变更跳过」）。
+        - 逐文档签名 `(行数, hash(raw 元组))` 命中则跳过整篇拼接与写盘——原先
+          每 10 分钟把每个标签 serialize + 原子写（两次全文 IO）一遍，即使内容
+          完全没变；在 Windows 上就是一次周期性磁盘抖动/卡顿。
+        - 整轮加互斥锁：避免退出钩子与定时线程同时写备份/改签名。
         """
-        if not ctx.settings.get("backup_enabled", True):
+        settings = _live_settings()
+        if not settings.get("backup_enabled", True):
             return 0
         ts = ctx.tabs_ref.current or []
         count = 0
-        seen_docs: set[int] = set()  # 共享同一 document 的多副本只备份一次
-        for tab in ts:
-            # 对比标签两侧各自备份
-            if tab.get("type") == "diff":
-                for side in ("left_doc", "right_doc"):
-                    doc = tab.get(side)
-                    if doc is None:
-                        continue
-                    content = parser.serialize(doc)
-                    if not content.strip():
-                        continue
-                    path = write_backup(ctx.settings, tab, content)
-                    if path:
-                        session_backup_paths.append(path)
-                        count += 1
-                continue
-            # 普通编辑标签
-            doc = tab.get("document")
-            if doc is None:
-                continue
-            if id(doc) in seen_docs:
-                continue  # 同文件另一组副本：共享内容，跳过重复备份
-            seen_docs.add(id(doc))
-            content = parser.serialize(doc)
-            if not content.strip():
-                continue
-            path = write_backup(ctx.settings, tab, content)
-            if path:
-                session_backup_paths.append(path)
-                count += 1
+        skipped = 0
+        failed = 0
+        live_keys: set[int] = set()
+        started = time.perf_counter()
+        with _backup_mutex:
+            seen_docs: set[int] = set()
+
+            def _process(tab, doc) -> None:
+                nonlocal count, skipped, failed
+                if doc is None:
+                    return
+                key = id(doc)
+                if key in seen_docs:
+                    return  # 共享同一 document 的多副本/双侧：只备份一次
+                seen_docs.add(key)
+                live_keys.add(key)
+                try:
+                    raws = tuple(line.raw or "" for line in doc.lines)
+                except Exception:
+                    failed += 1
+                    log.warning("备份跳过：读取文档行失败 doc_id=%s", key, exc_info=True)
+                    return
+                sig = (len(raws), hash(raws))
+                prev = _backup_sigs.get(key)
+                if not force and prev is not None and prev[0] is doc and prev[1] == sig:
+                    skipped += 1
+                    return
+                content = "\n".join(raws)
+                if not content.strip():
+                    skipped += 1
+                    return
+                try:
+                    path = write_backup(settings, tab, content)
+                except Exception:
+                    failed += 1
+                    log.warning("备份写入异常 doc_id=%s", key, exc_info=True)
+                    return
+                if path:
+                    session_backup_paths.append(path)
+                    _backup_sigs[key] = (doc, sig)
+                    count += 1
+                else:
+                    failed += 1
+                    # write_backup 内部已按原因记录 warning（磁盘/权限等）
+                    log.warning("备份未写入（write_backup 返回 None）doc_id=%s", key)
+
+            for tab in ts:
+                # 对比标签两侧各自备份
+                if tab.get("type") == "diff":
+                    for side in ("left_doc", "right_doc"):
+                        _process(tab, tab.get(side))
+                    continue
+                # 普通编辑标签
+                _process(tab, tab.get("document"))
+            # 清理已关闭文档的签名条目（防长会话累积）
+            for stale in [k for k in _backup_sigs if k not in live_keys]:
+                _backup_sigs.pop(stale, None)
+        elapsed = (time.perf_counter() - started) * 1000
+        log.info(
+            "全量备份[%s]：标签=%d 写入=%d 跳过未变更=%d 失败=%d 耗时=%.0fms",
+            reason, len(ts), count, skipped, failed, elapsed,
+        )
         return count
 
     def _effective_backup_interval(content: str | None = None) -> float:
@@ -160,46 +216,64 @@ def build_backup_controller(ctx: BackupEnv):
         - 默认 backup_interval 分钟
         - 大文件优化：单文档 >10MB 时降至 15 分钟
         """
-        interval = int(ctx.settings.get("backup_interval", 10))
+        interval = int(_live_settings().get("backup_interval", 10))
         if content and is_large_content(content):
             interval = max(interval, 15)
         return max(60.0, interval * 60.0)
 
     def _effective_autosave_interval() -> float:
         """计算生效的自动保存间隔（秒）。"""
-        interval = int(ctx.settings.get("auto_save_interval", 5))
+        interval = int(_live_settings().get("auto_save_interval", 5))
         interval = max(1, min(30, interval))
         return max(30.0, interval * 60.0)
 
+    async def _cleanup_expired_async() -> None:
+        """后台线程清理过期备份（永不占用事件循环线程）。"""
+        try:
+            # 测试夹具的最小 settings 不带备份键：跳过真实目录扫描
+            if "backup_enabled" not in _live_settings():
+                return
+            with diagnostics.timed("备份 · 清理过期", inflight=False, slow_ms=1000):
+                removed = await asyncio.to_thread(cleanup_old_backups, ctx.settings)
+            if removed:
+                log.info("过期备份清理完成，删除 %d 份", removed)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.warning("清理过期备份失败（下轮清理会重试）", exc_info=True)
+
     async def _backup_loop():
-        """后台备份循环：每 backup_interval 分钟全量备份所有标签。
+        """后台备份循环：每 backup_interval 分钟备份有变化的标签。
 
         循环独立于自动保存（自动保存关闭时备份仍运行），确保崩溃场景
-        数据可恢复。捕获所有异常避免循环退出（静默继续下一轮）。
+        数据可恢复。捕获所有异常避免循环退出（记录后继续下一轮）。
+
+        过期清理：启动后延迟 2s（让首帧先画完）+ 此后每 6 小时一次，始终在
+        后台线程（原实现每 10 分钟清理一次，在数千份目录上反复扫盘）。
         """
+        log.info("后台备份循环已启动（间隔 %ds）", int(_effective_backup_interval()))
+        cleanup_interval = 6 * 3600
+        # 启动首轮清理：等首帧落地后执行（不阻塞启动）
+        try:
+            await asyncio.sleep(2.0)
+            await _cleanup_expired_async()
+        except asyncio.CancelledError:
+            log.debug("后台备份循环已停止")
+            raise
+        next_cleanup = time.monotonic() + cleanup_interval
         while True:
             try:
                 await asyncio.sleep(_effective_backup_interval())
-                # 全量备份 = 对所有打开标签 serialize + 写盘（O(全部正文)）。它既是
-                # 崩溃恢复的唯一依赖，也是潜在的界面卡顿源——因此**放到后台线程**
-                # 执行并计时留痕：默认每 10 分钟一次，但大文档下单轮可达数百毫秒，
-                # 留在事件循环里就是一次周期性卡顿。等待期间主线程空闲，故
-                # inflight=False（看门狗不会把它误判成「界面卡死」）。
+                # 全量备份（只写内容有变化的文档）——放到后台线程执行并计时留痕。
+                # 等待期间主线程空闲，故 inflight=False（看门狗不会误判卡死）。
                 with diagnostics.timed("定时全量备份", inflight=False, slow_ms=1000):
                     await asyncio.to_thread(_backup_all_tabs)
-                # 过期清理要遍历备份目录里的每一个文件（用户目录实测 4400 份 /
-                # 133MB）。即便改成只读元数据头，也不该占用事件循环线程：
-                # 2026-12-10 两次 17 秒界面假死就是它同步 open 造成的。
-                # 跨 await，故 timed(inflight=False)——等待期间主线程是空闲的。
-                try:
-                    with diagnostics.timed("备份 · 清理过期", inflight=False, slow_ms=1000):
-                        removed = await asyncio.to_thread(cleanup_old_backups, ctx.settings)
-                    if removed:
-                        log.info("过期备份清理完成，删除 %d 份", removed)
-                except Exception:
-                    log.warning("清理过期备份失败（下轮重试）", exc_info=True)
+                if time.monotonic() >= next_cleanup:
+                    next_cleanup = time.monotonic() + cleanup_interval
+                    await _cleanup_expired_async()
             except asyncio.CancelledError:
                 # 正常停止（应用退出）
+                log.debug("后台备份循环已停止")
                 raise
             except Exception:
                 # 异常不退出循环，等下个 tick 重试——但必须留痕：否则「备份一直
@@ -213,12 +287,20 @@ def build_backup_controller(ctx: BackupEnv):
         仅在 auto_save=True 时实际保存；关闭时循环仍运行但 autosave_all_dirty
         内部 early return（零开销）。
         """
+        log.info("后台自动保存循环已启动（间隔 %ds）", int(_effective_autosave_interval()))
         while True:
             try:
                 await asyncio.sleep(_effective_autosave_interval())
+                started = time.perf_counter()
                 with diagnostics.timed("定时自动保存", slow_ms=1000):
-                    autosave_all_dirty(_make_autosave_ctx())
+                    triggered = autosave_all_dirty(_make_autosave_ctx())
+                if triggered:
+                    log.info(
+                        "定时自动保存：触发=%d 个标签 调度耗时=%.0fms",
+                        triggered, (time.perf_counter() - started) * 1000,
+                    )
             except asyncio.CancelledError:
+                log.debug("后台自动保存循环已停止")
                 raise
             except Exception:
                 # 同 _backup_loop：自动保存失败必须留痕，否则用户只会看到
@@ -249,9 +331,11 @@ def build_backup_controller(ctx: BackupEnv):
             has_watchdog = False
         if not has_watchdog:
             # watchdog 不可用 → 回退到 5 秒轮询
+            log.info("外部修改检测：watchdog 不可用，回退到 5 秒轮询")
             await _external_poll_loop()
             return
 
+        log.info("外部修改检测已启动（watchdog 事件驱动）")
         current_paths: frozenset[str] = frozenset()
         watch_task: asyncio.Task | None = None
         stop_event: asyncio.Event | None = None
@@ -279,6 +363,7 @@ def build_backup_controller(ctx: BackupEnv):
                         continue
 
                     # 启动新 watcher 子任务
+                    log.debug("外部修改检测：监听集合变更 files=%d", len(new_paths))
                     watch_task = asyncio.create_task(
                         _run_watcher(new_paths, stop_event)
                     )
@@ -293,6 +378,8 @@ def build_backup_controller(ctx: BackupEnv):
                     watch_task.cancel()
                 raise
             except Exception:
+                # 原先静默吞掉：监视环一旦持续抛错，外部修改检测永久失效却无日志
+                log.warning("外部修改检测循环异常，5s 后重试", exc_info=True)
                 await asyncio.sleep(5.0)
                 continue
 
@@ -304,7 +391,7 @@ def build_backup_controller(ctx: BackupEnv):
         while True:
             try:
                 await asyncio.sleep(5.0)
-                if not ctx.settings.get("detect_external_changes", True):
+                if not _live_settings().get("detect_external_changes", True):
                     continue
                 if ctx.file_dialog is not None:
                     continue
@@ -330,6 +417,7 @@ def build_backup_controller(ctx: BackupEnv):
             except asyncio.CancelledError:
                 raise
             except Exception:
+                log.warning("外部修改轮询检查异常（下轮重试）", exc_info=True)
                 continue
 
     async def _run_watcher(paths: frozenset[str], stop_event: asyncio.Event):
@@ -354,6 +442,7 @@ def build_backup_controller(ctx: BackupEnv):
 
         if not dirs:
             # 目录全部不存在：无物可监控，仅等待退出信号
+            log.debug("外部修改检测：目标目录均不存在，等待退出")
             while not stop_event.is_set():
                 await asyncio.sleep(0.5)
             return
@@ -450,7 +539,7 @@ def build_backup_controller(ctx: BackupEnv):
         需检查文件是否真的被删除——若文件仍存在且 mtime 未变，说明是 os.replace
         的副作用，应忽略。
         """
-        if not ctx.settings.get("detect_external_changes", True):
+        if not _live_settings().get("detect_external_changes", True):
             return
         if ctx.file_dialog is not None:
             return  # 已有对话框打开，不重复弹出
@@ -499,6 +588,7 @@ def build_backup_controller(ctx: BackupEnv):
                     except OSError:
                         pass  # 文件可能已被删除，继续弹出对话框
 
+            log.info("检测到外部修改：%s（类型=%s）", os.path.basename(abs_path), change_type.name)
             _show_external_change_dialog(abs_path, tab_index)
             return  # 一次只弹一个对话框
 
@@ -521,6 +611,7 @@ def build_backup_controller(ctx: BackupEnv):
 
     def _show_external_change_dialog(path: str, tab_index: int):
         """弹出外部修改重载确认对话框。"""
+        log.info("请求确认重载：path=%s tab=%d", path, tab_index)
         ctx.set_file_dialog(
             {
                 "mode": "confirm",
@@ -546,6 +637,10 @@ def build_backup_controller(ctx: BackupEnv):
         page = ctx.page_ref.current
         if page is None:
             return lambda: None
+        # 幂等守卫：严格模式 / 意外重复挂载时避免起两套循环（备份与自动保存翻倍）
+        if _loop_task_holder.get("task"):
+            log.debug("后台循环已启动，跳过重复启动")
+            return lambda: None
 
         async def _runner():
             tasks = [
@@ -554,6 +649,7 @@ def build_backup_controller(ctx: BackupEnv):
                 asyncio.create_task(_external_check_loop()),
             ]
             _loop_task_holder["task"] = tasks
+            log.info("后台循环已启动（自动保存 / 备份 / 外部修改检测）")
             with contextlib.suppress(asyncio.CancelledError):
                 await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -563,6 +659,7 @@ def build_backup_controller(ctx: BackupEnv):
         def _cleanup():
             tasks = _loop_task_holder.get("task")
             if tasks:
+                log.debug("停止后台循环")
                 for t in tasks:
                     with contextlib.suppress(Exception):
                         t.cancel()
@@ -580,9 +677,11 @@ def build_backup_controller(ctx: BackupEnv):
         仅在 auto_save_on_blur=True 时实际执行。扫描所有脏标签写回原文件。
         独立于 auto_save 开关：即使关闭定时自动保存，窗口失焦时仍可保存。
         """
-        if not ctx.settings.get("auto_save_on_blur", True):
+        if not _live_settings().get("auto_save_on_blur", True):
             return
-        autosave_all_dirty(_make_autosave_ctx(), force=True)
+        triggered = autosave_all_dirty(_make_autosave_ctx(), force=True)
+        if triggered:
+            log.info("窗口失焦触发自动保存：%d 个脏标签", triggered)
 
     def autosave_on_exit():
         """程序退出前同步自动保存：所有脏且有路径的标签立即写回原文件。
@@ -596,10 +695,14 @@ def build_backup_controller(ctx: BackupEnv):
         - 未命名文档（无路径）跳过：无法自动写盘，交给备份系统兜底
         - 全程静默：不弹对话框 / 不推状态消息，任何异常吞掉不阻塞退出
         """
-        if not ctx.settings.get("auto_save", False):
+        if not _live_settings().get("auto_save", False):
             return
-        with contextlib.suppress(Exception):
-            autosave_all_dirty_sync(_make_autosave_ctx(), force=True)
+        try:
+            saved = autosave_all_dirty_sync(_make_autosave_ctx(), force=True)
+            if saved:
+                log.info("退出前同步自动保存：%d 个标签", saved)
+        except Exception:
+            log.warning("退出前同步自动保存失败（由备份兜底）", exc_info=True)
 
     def trigger_backup_now():
         """即时触发全量备份（退出 / 关闭前 / 崩溃钩子调用）。
@@ -609,7 +712,7 @@ def build_backup_controller(ctx: BackupEnv):
         """
         try:
             with diagnostics.timed("即时全量备份", slow_ms=1000):
-                _backup_all_tabs()
+                _backup_all_tabs(force=True, reason="即时")
         except Exception:
             log.error("即时全量备份失败（退出/关闭前）", exc_info=True)
 
@@ -621,10 +724,11 @@ def build_backup_controller(ctx: BackupEnv):
         """
         try:
             # 退出前再做一次全量备份，确保最后状态可恢复
-            _backup_all_tabs()
+            _backup_all_tabs(force=True, reason="退出")
             write_last_session_sentinel(ctx.settings, session_backup_paths)
+            log.info("退出哨兵已写入：本次会话备份 %d 份", len(session_backup_paths))
         except Exception:
-            pass
+            log.warning("退出哨兵写入失败（下次启动可能无法提示恢复）", exc_info=True)
 
     def scan_recoverable():
         """启动时扫描可恢复草稿（基于上次会话哨兵）。
@@ -633,7 +737,9 @@ def build_backup_controller(ctx: BackupEnv):
         哨兵读取后即清除（启动提示只触发一次）。
         """
         try:
-            return find_recoverable_on_startup(ctx.settings)
+            infos = find_recoverable_on_startup(ctx.settings)
+            log.info("启动扫描可恢复草稿：发现 %d 份", len(infos))
+            return infos
         except Exception:
             log.error("扫描可恢复草稿失败（恢复面板将不弹出）", exc_info=True)
             return []
@@ -644,7 +750,9 @@ def build_backup_controller(ctx: BackupEnv):
         按文档 ID 去重，每个文档保留最新备份。失败返回空列表。
         """
         try:
-            return find_recent_backups(ctx.settings)
+            found = find_recent_backups(ctx.settings)
+            log.info("手动恢复扫描：返回 %d 份备份", len(found))
+            return found
         except Exception:
             log.error("扫描最近备份失败（手动恢复列表将为空）", exc_info=True)
             return []
@@ -661,6 +769,7 @@ def build_backup_controller(ctx: BackupEnv):
         """
         result = load_backup_document(backup_path)
         if result is None:
+            log.warning("恢复失败：备份文件损坏或不存在 path=%s", backup_path)
             ctx.show_snack("恢复失败：备份文件已损坏或不存在")
             return
         doc, _cursor, _scroll = result
@@ -678,6 +787,7 @@ def build_backup_controller(ctx: BackupEnv):
             }
         )
         ctx.set_recovery_open(False)
+        log.info("已恢复备份草稿：path=%s 行数=%d", backup_path, line_count)
         ctx.show_snack(f"已恢复草稿（共 {line_count} 行），请确认是否保存")
 
     def delete_backup(backup_path: str):
@@ -693,8 +803,11 @@ def build_backup_controller(ctx: BackupEnv):
     def cleanup_expired_backups():
         """清理过期备份（启动时与定时触发）。返回删除数。"""
         try:
-            return cleanup_old_backups(ctx.settings)
+            removed = cleanup_old_backups(ctx.settings)
+            log.info("过期备份清理：删除 %d 份", removed)
+            return removed
         except Exception:
+            log.warning("过期备份清理失败", exc_info=True)
             return 0
 
     return {

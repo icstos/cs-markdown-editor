@@ -90,10 +90,16 @@ class LineLayout:
 
 
 class LineLayoutCache:
-    """整文档像素布局缓存（每次渲染重建，支持软换行 2D 布局）。
+    """整文档像素布局缓存（**逐行按需构建**，支持软换行 2D 布局）。
 
     缓存每行 top/height/visual_lines，供 cursor_field 定位 (left, top) 与
     hit_test 反算 (x, y) → (li, raw_offset)。
+
+    **惰性构建**：构造时不做任何文本测量，`get(li)` / `hit_test` 用到哪行才
+    构建到哪行。原实现构造即遍历全文逐行 `_line_visual_layout`（内含逐字
+    OpenType 整形）：3 千行实测 ~520ms，而它挂在「首次拖选 pan_update」上——
+    鼠标动一下先卡半秒，表现为拖拽选不中文字。按需构建后首次拖选只付命中
+    行（通常 1 行）的成本。滚动组的热路径另有前缀和命中（见 editor/_scroll）。
 
     非激活行所有标记折叠（cursor_raw_offset=None）；激活行由 _cursor_overlay
     单独计算（line_view.py）。content_width 现用于计算 wrap_width 实现软换行。
@@ -116,17 +122,69 @@ class LineLayoutCache:
         于是"从段落后拖选跨过代码块"永远选不上代码块。
         未提供或返回 None 时退回旧的单行占位估算（保持纯文本视图等场景的行为）。
         """
+        self._lines = lines
         self._layouts: list[LineLayout] = []
+        self._next_li = 0
+        self._y_acc = 0.0
         self._line_height = line_height
         self._content_width = content_width
         self._body_font_size = body_font_size
         self._fence_height = fence_height
-        self._build(lines)
+
+    def _ensure_to(self, count: int) -> None:
+        """按顺序补齐到前 count 行（已有结果复用，不重复测量）。"""
+        target = min(count, len(self._lines))
+        while self._next_li < target:
+            self._build_line(self._next_li)
+            self._next_li += 1
+
+    def _build_line(self, li: int) -> LineLayout:
+        """构建单行布局并追加到缓存；Y 坐标为累加值。"""
+        line = self._lines[li]
+        cw = self._content_width
+        y_acc = self._y_acc
+        base = block_text_size(line.block_type, line.level, self._body_font_size)
+        text_h = base * self._line_height
+        pad_top, pad_bottom, left_pad = _block_padding(line)
+        is_fence = line.block_type in FENCE_BLOCK_TYPES
+        wrap_width = _compute_wrap_width(cw, left_pad)
+        if is_fence:
+            # 围栏岛屿：不参与换行，占位单 vline
+            visual_lines = [VisualLine(0, 0, 0, [0.0], 0.0)]
+            num_vlines = 1
+            real_h = self._fence_height(li) if self._fence_height is not None else None
+            total_h = real_h if (real_h is not None and real_h > 0) else (
+                num_vlines * text_h + pad_top + pad_bottom
+            )
+        else:
+            visual_lines = _line_visual_layout(
+                line, base, wrap_width,
+                cursor_raw_offset=None,  # 浏览态：所有标记折叠
+                line_height=self._line_height,
+            )
+            num_vlines = len(visual_lines)
+            total_h = num_vlines * text_h + pad_top + pad_bottom
+        layout = LineLayout(
+            li=li,
+            top=y_acc,
+            height=total_h,
+            text_top=y_acc + pad_top,
+            text_height=text_h,
+            base_size=base,
+            left_pad=left_pad,
+            wrap_width=wrap_width,
+            visual_lines=visual_lines,
+            num_vlines=num_vlines,
+        )
+        self._layouts.append(layout)
+        self._y_acc = y_acc + total_h
+        return layout
 
     def get(self, li: int) -> LineLayout | None:
-        if 0 <= li < len(self._layouts):
-            return self._layouts[li]
-        return None
+        if not (0 <= li < len(self._lines)):
+            return None
+        self._ensure_to(li + 1)
+        return self._layouts[li]
 
     def cursor_px(self, li: int, raw_off: int) -> tuple[float, float, float]:
         """返回 (x, y_in_stack, height)：光标在 Stack 坐标系内的像素位置。
@@ -152,12 +210,23 @@ class LineLayoutCache:
         2D 命中：Y 二分定逻辑行 → vline_idx = int((y - text_top) // text_h)
         定视觉行 → hit_test_line_x_raw(vline.offsets_x, local_x) →
         raw_off = vline.start_raw + local_off。
+
+        按需向下补齐：y 落在未构建区时逐行构建直到覆盖 y；实际拖选的
+        热路径走 editor/_scroll 的前缀和命中，不经过这里。
         """
-        if not self._layouts:
+        n = len(self._lines)
+        if n <= 0:
             return None
+        if not self._layouts:
+            self._ensure_to(1)
         first = self._layouts[0]
         if y < first.top:
             return (first.li, 0)
+        while self._next_li < n:
+            last = self._layouts[-1]
+            if y < last.top + last.height:
+                break
+            self._ensure_to(self._next_li + 1)
         last = self._layouts[-1]
         if y >= last.top + last.height:
             return (last.li, _layout_last_raw_off(last))
@@ -175,10 +244,10 @@ class LineLayoutCache:
                 break
         layout = self._layouts[lo]
         # 围栏岛屿在块内是**原子命中目标**：一律折算到该行行首，与 X 无关。
-        # 这不需要特判分支 —— `_build` 给围栏行的占位是单视觉行、offsets_x=[0.0]
+        # 这不需要特判分支 —— `_build_line` 给围栏行的占位是单视觉行、offsets_x=[0.0]
         # （`hit_test_line_x_raw` 对任何 x 都会落到唯一起点），行为天然如此。
-        # 为什么围栏块不该做行内命中：它的 raw 是 ```` ```lang\ncode\n``` ```` 这种
-        # 围栏文本，与屏幕上的代码列不是同一套坐标（行号列、软折行、头部工具栏
+        # 为什么围栏块不该做行内命中：它的 raw 是围栏语法（```lang 起始行 +
+        # code + ``` 结束行），与屏幕上的代码列不是同一套坐标（行号列、软折行、头部工具栏
         # 都不在 raw 里），反算出来的偏移没有意义；选区语义上围栏块本来就按整块
         # 参与（见 views/_editor_helpers._build_highlight_map 与 parser.selection）。
         # 该不变量由 tests/test_code_block_selection.py::test_fence_hit_ignores_x 守。
@@ -194,53 +263,6 @@ class LineLayoutCache:
         local_off = hit_test_line_x_raw(vline.offsets_x, local_x)
         raw_off = vline.start_raw + local_off
         return (layout.li, raw_off)
-
-    def _build(self, lines: list[Line]) -> None:
-        """逐行累加 Y + 计算视觉行布局（浏览态：标记折叠）。
-
-        变量高度：num_vlines * text_h + pad_top + pad_bottom。
-        围栏块短路：占位单 vline，**高度优先用外部给的真实高度**（见 __init__ 的
-        `fence_height`）；拿不到时才退回 text_h + padding 的单行估算。
-        """
-        y_acc = 0.0
-        cw = self._content_width
-        for li, line in enumerate(lines):
-            base = block_text_size(line.block_type, line.level, self._body_font_size)
-            text_h = base * self._line_height
-            pad_top, pad_bottom, left_pad = _block_padding(line)
-            is_fence = line.block_type in FENCE_BLOCK_TYPES
-            if is_fence:
-                # 围栏岛屿：不参与换行，占位单 vline
-                visual_lines = [VisualLine(0, 0, 0, [0.0], 0.0)]
-                num_vlines = 1
-                real_h = self._fence_height(li) if self._fence_height is not None else None
-                total_h = real_h if (real_h is not None and real_h > 0) else (
-                    num_vlines * text_h + pad_top + pad_bottom
-                )
-            else:
-                wrap_width = _compute_wrap_width(cw, left_pad)
-                visual_lines = _line_visual_layout(
-                    line, base, wrap_width,
-                    cursor_raw_offset=None,  # 浏览态：所有标记折叠
-                    line_height=self._line_height,
-                )
-                num_vlines = len(visual_lines)
-                total_h = num_vlines * text_h + pad_top + pad_bottom
-            self._layouts.append(
-                LineLayout(
-                    li=li,
-                    top=y_acc,
-                    height=total_h,
-                    text_top=y_acc + pad_top,
-                    text_height=text_h,
-                    base_size=base,
-                    left_pad=left_pad,
-                    wrap_width=_compute_wrap_width(cw, left_pad),
-                    visual_lines=visual_lines,
-                    num_vlines=num_vlines,
-                )
-            )
-            y_acc += total_h
 
 
 def _block_padding(line: Line) -> tuple[float, float, float]:

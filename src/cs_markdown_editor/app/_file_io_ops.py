@@ -59,18 +59,36 @@ _MAX_FILE_BYTES = 100 * 1024 * 1024  # 100 MB
 log = logging.getLogger(__name__)
 
 
-def _text_for_write(doc) -> str:
-    """写盘文本：模型层是 "\\n"，纯文本文档按原文件换行风格还原。
+def _capture_write_snapshot(doc) -> tuple[tuple[str, ...], str]:
+    """在**调用线程**抓写盘快照：``(各行 raw 元组, 换行符)``。
 
-    为什么必须还原：代码块内部按 "\\n" 切行（行号 / 光标 / 折行都依赖它），
-    但用户磁盘上的 .py / .txt 很可能是 CRLF。直接写 "\n" 会把整个文件的换行
-    风格改掉 —— 对 git 仓库来说是"全文件重写"，diff 全红，而内容其实没变。
+    只做指针级快照（tuple 拷贝 line.raw 引用，O(行数) 且不做字符串拼接），
+    随后把 join + 换行还原 + 编码/哈希/写盘整段交给后台线程。原实现在事件
+    循环上直接 ``parser.serialize`` 拼出整篇文本，大文档保存会同步阻塞 UI
+    （自动保存路径尤其明显）。
     """
-    text = parser.serialize(doc)
+    raws = tuple(line.raw for line in doc.lines)
     eol = getattr(doc, "eol", "\n") if getattr(doc, "plain", False) else "\n"
+    return raws, eol
+
+
+def _text_from_snapshot(snapshot: tuple[tuple[str, ...], str]) -> str:
+    """把写盘快照拼回文本（可在后台线程执行）。"""
+    raws, eol = snapshot
+    text = "\n".join(raws)
     if eol and eol != "\n":
         text = text.replace("\n", eol)
     return text
+
+
+def _text_for_write(doc) -> str:
+    """写盘文本（同步路径用）：模型层是 "\n"，纯文本按原文件换行风格还原。
+
+    为什么必须还原：代码块内部按 "\n" 切行（行号 / 光标 / 折行都依赖它），
+    但用户磁盘上的 .py / .txt 很可能是 CRLF。直接写 "\n" 会把整个文件的换行
+    风格改掉 —— 对 git 仓库来说是"全文件重写"，diff 全红，而内容其实没变。
+    """
+    return _text_from_snapshot(_capture_write_snapshot(doc))
 
 
 def _is_plain(doc) -> bool:
@@ -100,10 +118,10 @@ def _save_dialog_exts(doc, path: str | None) -> list[str]:
 
 def _persist_document(
     path: str,
-    text: str,
+    text_or_snapshot: str | tuple[tuple[str, ...], str],
     encoding: str,
     backup: tuple[dict, dict] | None = None,
-) -> None:
+) -> str:
     """同步落盘：覆盖前历史备份 → 原子写入目标文件。**只在后台线程调用**。
 
     两次写盘都是 O(全文) 的磁盘 IO（大文档数十毫秒），留在事件循环里会让保存
@@ -111,8 +129,14 @@ def _persist_document(
     备份部分沿用原 ``_backup_before_overwrite`` 语义：仅原文件存在时做、
     尽力而为、失败只留痕不阻断保存（读原文件同样是一次全文 IO）。
 
-    参数全为快照值（str / dict），不读 observable 对象，线程安全。
+    text_or_snapshot 接收 ``(raws, eol)`` 快照时，整篇拼接与换行还原也在本
+    线程完成（保存路径不再在事件循环拼全文）。参数全为快照值（tuple / str /
+    dict），不读 observable 对象，线程安全。返回最终写盘文本供失败兜底复用。
     """
+    if isinstance(text_or_snapshot, str):
+        text = text_or_snapshot
+    else:
+        text = _text_from_snapshot(text_or_snapshot)
     if backup is not None:
         settings, tab_data = backup
         try:
@@ -123,7 +147,7 @@ def _persist_document(
         except Exception:
             log.warning("覆盖前备份失败 path=%s", path, exc_info=True)
     write_text_atomic(path, text, encoding=encoding)
-
+    return text
 
 def build_file_io_ops(ctx: FileIoEnv):
     """构造文件 IO 控制器闭包组。
@@ -542,19 +566,21 @@ def build_file_io_ops(ctx: FileIoEnv):
                     "target_tab_index": tab_index,
                 })
                 return False
-        text = _text_for_write(doc)
-        # 写盘（覆盖前备份 + 原子写入）整个搬进后台线程：两次写都是 O(全文)
-        # 磁盘 IO，留在事件循环里会让「保存大文档」当场停摆。
+        snapshot = _capture_write_snapshot(doc)
+        # 写盘（拼接 / 换行还原 / 覆盖前备份 / 原子写入）整段搬进后台线程：
+        # 都是 O(全文) 的 CPU 与磁盘工作，留在事件循环会让「保存大文档」停摆。
         try:
             await asyncio.to_thread(
                 _persist_document,
                 path,
-                text,
+                snapshot,
                 _encoding_for_write(doc),
                 None if _is_new_file else (ctx.settings, tab),
             )
         except Exception as e:
+            log.warning("保存失败 path=%s", path, exc_info=True)
             # 写入失败兜底：将当前内容写入备份目录，确保数据不丢失
+            text = await asyncio.to_thread(_text_from_snapshot, snapshot)
             await asyncio.to_thread(write_backup, ctx.settings, tab, text)
             set_status_message(f"保存失败：{e}", "error")
             # 弹「强制保存」对话框：用户可选择跳过原子校验，直接以当前内容写入
@@ -697,16 +723,19 @@ def build_file_io_ops(ctx: FileIoEnv):
 
         side="left" / "right"，用于错误提示；tab_index 供失败弹窗定位标签。
         """
-        text = _text_for_write(doc)
-        # 覆盖前备份 + 原子写入均放后台线程（同 save_doc：全文磁盘 IO 不阻塞 UI）
+        snapshot = _capture_write_snapshot(doc)
+        # 覆盖前备份 + 原子写入均放后台线程（同 save_doc：全文处理不阻塞 UI）
         try:
             await asyncio.to_thread(
-                _persist_document, path, text, _encoding_for_write(doc), (ctx.settings, tab_data)
+                _persist_document, path, snapshot, _encoding_for_write(doc),
+                (ctx.settings, tab_data),
             )
             doc.dirty = False
             return True
         except Exception as e:
+            log.warning("对比标签保存失败 path=%s side=%s", path, side, exc_info=True)
             # 写入失败兜底
+            text = await asyncio.to_thread(_text_from_snapshot, snapshot)
             await asyncio.to_thread(write_backup, ctx.settings, tab_data, text)
             side_label = "左侧" if side == "left" else "右侧"
             set_status_message(f"{side_label}保存失败：{e}", "error")
@@ -864,17 +893,19 @@ def build_file_io_ops(ctx: FileIoEnv):
         if not _plain and not new_path.lower().endswith(".md"):
             new_path += ".md"
         # 如果与原路径不同且新路径已存在，先做覆盖前备份（与写入一起放后台线程）
-        text = _text_for_write(doc)
+        snapshot = _capture_write_snapshot(doc)
         try:
             await asyncio.to_thread(
                 _persist_document,
                 new_path,
-                text,
+                snapshot,
                 _encoding_for_write(doc),
                 (ctx.settings, tab) if (new_path != cur_path and os.path.isfile(new_path)) else None,
             )
         except Exception as e:
+            log.warning("另存失败 path=%s", new_path, exc_info=True)
             # 写入失败兜底备份
+            text = await asyncio.to_thread(_text_from_snapshot, snapshot)
             await asyncio.to_thread(write_backup, ctx.settings, tab, text)
             set_status_message(f"另存失败：{e}", "error")
             ctx.show_snack(f"另存失败：{e}")

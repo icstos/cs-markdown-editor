@@ -236,7 +236,7 @@ class InlineFormatEnv(Protocol):
     mark_dirty: Callable[..., None]
     nav_seq: int
     outward_sel_ref: ui.Ref
-    push_history: Callable[..., Any]
+    push_line_edit: Callable[..., Any]
     set_cursor: Callable[..., None]
     set_nav_seq: Callable[..., None]
     set_outward_sel: Callable[..., None]

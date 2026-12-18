@@ -615,6 +615,9 @@ def App():
         set_doc_search_open(False)
         set_doc_search_active(-1)
         doc_search_active_ref.current = -1
+        # 搜索浮层输入框卸载可能不发 on_blur：清外部输入域 token，焦点交还编辑器
+        if ctx.native_input_ref is not None:
+            ctx.native_input_ref.current = None
         nav = ctx.get_active_nav()
         if nav is not None and nav.current is not None:
             fn = getattr(nav.current, "focus_document", None)
@@ -1102,7 +1105,8 @@ def App():
 
     # 启动扫描可恢复草稿：仅在首次挂载时执行一次（backup_started_ref 防严格模式重复）。
     # 扫描上次会话哨兵，若存在未保存文档则弹出恢复面板（非阻塞）。
-    # 同时清理过期备份（低频，启动时一次）。
+    # 过期备份清理不再放在这里同步执行（启动首屏卡顿源）：扫码只读哨兵清单
+    # （通常个位数文件）保持同步；清理交给后台备份循环首轮延迟 2s 在后台线程做。
     def _startup_scan_recoverable():
         if backup_started_ref.current:
             return
@@ -1110,13 +1114,10 @@ def App():
 
         def _do_scan():
             # 说明：此处刻意保持同步执行（而非 asyncio.to_thread）——页面 run_task
-            # 在测试夹具的短生命周期事件循环里会留下 pending 线程任务，且备份扫描
-            # 只读哨兵清单（通常个位数文件），阻塞量可忽略。
+            # 在测试夹具的短生命周期事件循环里会留下 pending 线程任务，且哨兵扫描
+            # 只读清单（通常个位数文件），阻塞量可忽略。过期清理由 _backup_loop
+            # 在后台线程完成（见 app/_backup_controller._cleanup_expired_async）。
             with diagnostics.timed("启动 · 扫描可恢复草稿", slow_ms=1000):
-                try:
-                    ctx.cleanup_expired_backups()
-                except Exception:
-                    log.warning("启动清理过期备份失败", exc_info=True)
                 infos = ctx.scan_recoverable()
                 if infos:
                     log.info("发现 %d 份可恢复草稿，弹出恢复面板", len(infos))

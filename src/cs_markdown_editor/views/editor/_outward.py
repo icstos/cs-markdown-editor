@@ -29,6 +29,7 @@ handle_outward_cut / handle_outward_copy / select_all
 import contextlib
 
 import cs_markdown_editor.parser as parser
+from cs_markdown_editor.utils import diagnostics
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_markdown_editor.views._editor_helpers import (
@@ -293,6 +294,7 @@ def build_outward(ctx: OutwardEnv):
         if not (0 <= target_li < len(ctx.document.lines)):
             return
         target_off = max(0, min(target_off, len(ctx.document.lines[target_li].raw or "")))
+        diagnostics.mark("开始拖选", 行=target_li, 偏移=target_off)
         # 抑制 on_blur：TextField 失焦时不触发副作用（on_blur 非抑制分支本就空操作，保险）
         ctx.suppress_blur.current = True
         # 只设 outward_sel：以命中点同时作为 anchor 和 target 构造零长度选区，

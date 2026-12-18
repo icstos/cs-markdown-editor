@@ -37,6 +37,7 @@ from cs_markdown_editor.app._contracts import FileDialogsEnv
 from cs_markdown_editor.app._tab_helpers import tab_group, tab_paths
 from cs_markdown_editor.services import file_ops, shortcut
 from cs_markdown_editor.services.document_loader import load_document
+from cs_markdown_editor.views.native_scope import clear_native_focus
 
 # 对话框实例计数器：每次弹窗递增。作为 FileActionDialog 的 key 触发重挂载，
 # 使输入框 use_state 重新以 input_value 初始化（新建文件/文件夹不再保留上次
@@ -135,6 +136,9 @@ def build_file_dialogs(ctx: FileDialogsEnv):
         action = state["action"]
         target = state.get("target")
         ctx.set_file_dialog(None)  # 先关闭对话框
+        # 输入框随对话框卸载不一定补发 on_blur：显式清焦点域 token，防止
+        # 残留的「外部输入域」把后续 Ctrl+B 等编辑器快捷键吞掉
+        clear_native_focus(getattr(ctx, "native_input_ref", None))
 
         if action == "new_file":
             try:
@@ -242,6 +246,7 @@ def build_file_dialogs(ctx: FileDialogsEnv):
             return
         action = state.get("action")
         ctx.set_file_dialog(None)  # 先关闭对话框
+        clear_native_focus(getattr(ctx, "native_input_ref", None))
 
         if action == "reload_external":
             # 用户选择保留本地版本 → 强制保存覆盖外部修改

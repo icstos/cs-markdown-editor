@@ -14,6 +14,7 @@ FILE_ICON_MAP。
 
 import asyncio
 import contextlib
+import logging
 import os
 from collections.abc import Callable
 
@@ -21,6 +22,8 @@ import ui
 
 from cs_markdown_editor.services import shortcut
 from cs_markdown_editor.utils import text_formats
+
+log = logging.getLogger(__name__)
 
 MAX_DEPTH = 8  # 扫描最大深度（VSCode 风格全类型扫描，8 层覆盖典型项目结构）
 MAX_FILES = 5000  # 单次扫描文件数上限保护（防止 node_modules 拖慢 UI）
@@ -290,6 +293,8 @@ async def watch_fs_changes(
     mods = _watchdog_modules()
     if mods is None:
         # 未安装 watchdog / 平台不支持 → 回退到既有轮询实现（行为不变）
+        log.info("文件树监测：watchdog 不可用，回退轮询 root=%s interval=%.1fs",
+                 root_dir, fallback_interval)
         await poll_fs_changes(root_dir, fallback_interval, base_holder, on_change, should_stop)
         return
     Observer, FileSystemEventHandler = mods
@@ -335,6 +340,7 @@ async def watch_fs_changes(
         observer.start()
     except Exception:
         # 监视失败（权限 / 路径被删 / 平台限制）→ 优雅退化为轮询
+        log.warning("文件树监测：watchdog 启动失败，降级轮询 root=%s", root_dir, exc_info=True)
         with contextlib.suppress(Exception):
             observer.stop()
         await poll_fs_changes(root_dir, fallback_interval, base_holder, on_change, should_stop)

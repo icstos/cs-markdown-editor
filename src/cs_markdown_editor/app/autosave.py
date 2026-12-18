@@ -16,6 +16,7 @@
 - AutosaveContext：依赖注入容器
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -23,6 +24,8 @@ from typing import Any
 import ui
 
 from cs_markdown_editor.app._tab_helpers import Tab, tab_is_dirty, tab_paths
+
+log = logging.getLogger(__name__)
 
 
 def autosave_enabled_for(
@@ -122,6 +125,8 @@ def autosave_all_dirty(ctx: AutosaveContext, *, force: bool = False) -> int:
         triggered += 1
     if triggered and ctx.set_status_fn is not None:
         ctx.set_status_fn("已自动保存", "success")
+    if triggered:
+        log.debug("异步自动保存已调度 %d 个标签", triggered)
     return triggered
 
 
@@ -152,5 +157,7 @@ def autosave_all_dirty_sync(
             if ctx.save_doc_sync_fn(i, force=True):
                 triggered += 1
         except Exception:
-            continue  # 单个标签失败不影响其余标签
+            # 单个标签失败不影响其余标签，但必须留痕（否则「退出没保存」无从查起）
+            log.warning("同步自动保存标签失败 tab_index=%s（继续其余标签）", i, exc_info=True)
+            continue
     return triggered

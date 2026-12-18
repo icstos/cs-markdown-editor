@@ -82,6 +82,9 @@ def build_settings_controller(ctx: SettingsEnv):
 
     def close_settings():
         ctx.set_capturing((None, None))
+        # 设置弹层内的输入框卸载可能不发 on_blur：清焦点域 token，防快捷键误隔离
+        if ctx.native_input_ref is not None:
+            ctx.native_input_ref.current = None
         ctx.set_settings_open(False)
 
     def select_settings_tab(tab: str):

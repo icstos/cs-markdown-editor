@@ -30,6 +30,17 @@ DOMAIN_GIT_COMMIT = "git_commit"
 DOMAIN_FILE_RENAME = "file_rename"
 
 
+def clear_native_focus(ref) -> None:
+    """显式清空外部输入焦点域 token（弹层 / 对话框关闭时调用）。
+
+    Flet 里控件被卸载 / visible=False 时不一定补发 on_blur；若只依赖 on_blur，
+    重命名输入框 / 文件对话框 / 搜索浮层关闭后 token 会残留 → 后续 Ctrl+B 等
+    行内格式快捷键被「外部输入域门控」静默吞掉（用户看到快捷键失效）。
+    """
+    if ref is not None:
+        ref.current = None
+
+
 def native_focus_hooks(
     ref, name: str | None = None
 ) -> tuple[Callable | None, Callable | None]:

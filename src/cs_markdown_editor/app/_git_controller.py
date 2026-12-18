@@ -720,6 +720,11 @@ def build_git_controller(ctx: GitEnv) -> dict:
         refresh_branches()
 
     def close_branch_menu() -> None:
+        # 分支面板输入框（新建分支）卸载可能不发 on_blur：清外部输入域 token，
+        # 否则关闭面板后编辑器快捷键仍被外部域门控吞掉
+        ref = getattr(ctx, "native_input_ref", None)
+        if ref is not None and getattr(ref, "current", None) is not None:
+            ref.current = None
         ctx.set_git_branch_menu_open(False)
 
     def refresh_branches() -> None:
@@ -754,13 +759,13 @@ def build_git_controller(ctx: GitEnv) -> dict:
     def switch_branch(name: str) -> None:
         if not name or _repo() is None or _guard_operation():
             return
-        ctx.set_git_branch_menu_open(False)
+        close_branch_menu()
         _run("切换分支", lambda: _branch_impl("switch_branch", (name,), f"已切换到 {name}"))
 
     def create_branch(name: str) -> None:
         if not name or _repo() is None or _guard_operation():
             return
-        ctx.set_git_branch_menu_open(False)
+        close_branch_menu()
         _run(
             "创建分支",
             lambda: _branch_impl("create_branch", (name,), f"已创建并切换到 {name}"),
@@ -786,7 +791,7 @@ def build_git_controller(ctx: GitEnv) -> dict:
     def merge_branch(name: str) -> None:
         if not name or _repo() is None or _guard_operation():
             return
-        ctx.set_git_branch_menu_open(False)
+        close_branch_menu()
         _run("合并分支", lambda: _branch_impl("merge_branch", (name,), f"已合并 {name}"))
 
     # ==================================================================

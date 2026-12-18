@@ -39,6 +39,7 @@ import logging.handlers
 import os
 import sys
 import threading
+import time
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -72,6 +73,11 @@ _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 _RULE = "=" * 72
 _SUB_RULE = "-" * 72
 
+# 客户端（Flutter）同因错误节流窗口（秒）：一次拖拽卡顿 / 坏控件可能在同一秒
+# 触发数十次 on_error；每次都同步写一份现场（含全线程栈 + 文件裁剪）会把主线程
+# 彻底拖死并刷满 logs/。同一消息在该窗口内只落一份现场，其余合并计数留痕。
+CLIENT_ERROR_THROTTLE_S = 5.0
+
 
 # ---------------------------------------------------------------------------
 # 安装状态
@@ -84,6 +90,14 @@ _atexit_registered = False
 # 安装前的全局钩子：卸载时必须还给宿主（pytest / IDE 都可能装过自己的钩子），
 # 不能想当然地还原成 Python 默认值。
 _saved_hooks: dict[str, Any] = {}
+# 客户端错误节流状态（模块级，首次同因错误落现场，窗口内重复只累计次数）
+_client_err_lock = threading.Lock()
+_client_err_state: dict[str, Any] = {
+    "key": None,
+    "last_ts": 0.0,
+    "suppressed": 0,
+    "total_suppressed": 0,
+}
 
 
 @dataclass
@@ -284,9 +298,16 @@ def _fallback(exc: BaseException) -> None:
         sys.stderr.write(f"[log] 日志系统安装失败，降级为仅 stderr：{exc!r}\n")
 
 
+def _reset_client_error_throttle() -> None:
+    """重置客户端错误节流状态（测试隔离 / 重装日志时调用）。"""
+    with _client_err_lock:
+        _client_err_state.update(key=None, last_ts=0.0, suppressed=0, total_suppressed=0)
+
+
 def _teardown() -> None:
     """拆掉现有 handler（仅供 `force=True` 重装时调用）。"""
     global _handle
+    _reset_client_error_throttle()
     root = logging.getLogger()
     for handler in list(root.handlers):
         root.removeHandler(handler)
@@ -311,6 +332,7 @@ def uninstall() -> None:
     """拆除日志系统（测试隔离 / 运行期换目录用），并还原它装过的全局钩子。"""
     with _lock:
         _teardown()
+        _reset_client_error_throttle()
         if "sys" in _saved_hooks:
             sys.excepthook = _saved_hooks["sys"]
         if "thread" in _saved_hooks:
@@ -526,19 +548,67 @@ def _attach_on_error(page: Any) -> None:
             or getattr(e, "message", None)
             or e
         )
-        logging.getLogger("crash").error("Flet 回调异常：%s", exc)
-        crash_snapshot(
-            "flet-callback",
-            extra=f"来源: Flet 客户端（Flutter 侧错误，无 Python traceback）\n事件: {exc}",
-            title="Flet 回调异常",
-        )
+        exc_text = str(exc)
+        # 尽量把事件对象里所有可读字段都留下（不同版本 flet 字段名不同）
+        detail_lines: list[str] = []
+        for attr in ("error", "message", "data", "stack_trace", "stackTrace", "control_id"):
+            value = getattr(e, attr, None)
+            if value is None:
+                continue
+            text = str(value)
+            if text == exc_text:
+                continue
+            if len(text) > 4000:
+                text = text[:4000] + "…"
+            detail_lines.append(f"{attr}: {text}")
+        extra = "来源: Flet 客户端（Flutter 侧错误，无 Python traceback）\n事件: " + exc_text
+        if detail_lines:
+            extra += "\n" + "\n".join(detail_lines)
+
+        now = time.monotonic()
+        key = exc_text[:300]
+        crasher = logging.getLogger("crash")
+        suppressed_now = 0
+        prev_suppressed = 0
+        with _client_err_lock:
+            same = (
+                _client_err_state["key"] == key
+                and (now - _client_err_state["last_ts"]) < CLIENT_ERROR_THROTTLE_S
+            )
+            if same:
+                _client_err_state["suppressed"] += 1
+                _client_err_state["total_suppressed"] += 1
+                suppressed_now = _client_err_state["suppressed"]
+            else:
+                prev_suppressed = _client_err_state["suppressed"]
+                _client_err_state.update(key=key, last_ts=now, suppressed=0)
+
+        if same:
+            # 同因错误在节流窗口内：不重复写现场（同步写盘会放大卡顿/刷满目录）。
+            # 只在第 1 次与每 50 次时补一条轻量日志，保持可追溯但不刷屏。
+            if suppressed_now == 1 or suppressed_now % 50 == 0:
+                crasher.warning(
+                    "Flet 回调异常重复（节流 %.1fs 内已合并 %d 次）：%s",
+                    CLIENT_ERROR_THROTTLE_S, suppressed_now, exc_text,
+                )
+        else:
+            if prev_suppressed:
+                crasher.warning("上一个 Flet 回调异常在节流窗口内被合并 %d 次", prev_suppressed)
+                extra += f"\n同类重复被合并: {prev_suppressed + suppressed_now} 次"
+            elif suppressed_now:
+                extra += f"\n同类重复被合并: {suppressed_now} 次"
+            crasher.error("Flet 回调异常：%s", exc_text)
+            try:
+                crash_snapshot("flet-callback", extra=extra, title="Flet 回调异常")
+            except Exception:
+                # 现场写盘失败不能反过来把事件回调打崩（会触发新一轮 Flutter 错误）
+                crasher.error("Flet 回调异常现场写盘失败", exc_info=True)
         if callable(prev):
             with contextlib.suppress(Exception):
                 prev(e)
 
     with contextlib.suppress(Exception):
         page.on_error = _on_error
-
 
 def _instrument_run_task(page: Any) -> None:
     """包装 `page.run_task`，为异步任务补现场（幂等）。"""
@@ -648,8 +718,12 @@ def dump_thread_stacks(main_first: bool = True) -> str:
     blocks: list[str] = []
     for ident in idents:
         name = names.get(ident, f"Thread-{ident}")
+        frame = frames.get(ident)
+        if frame is None:
+            # 线程在枚举与抓帧之间退出：跳过，别让现场取证自己抛 KeyError
+            continue
         try:
-            stack = "".join(traceback.format_stack(frames[ident])).rstrip()
+            stack = "".join(traceback.format_stack(frame)).rstrip()
         except Exception as exc:
             stack = f"(栈抓取失败：{exc!r})"
         blocks.append(f"--- 线程 {name} (id={ident}) ---\n{stack}")

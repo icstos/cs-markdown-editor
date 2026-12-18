@@ -311,15 +311,30 @@ class ShortcutManager:
     def __init__(self, settings: dict[str, Any], update_setting: Callable[[str, object], None]):
         self._settings = settings
         self._update_setting = update_setting
+        self._inline_cache_key: tuple[str, ...] | None = None
+        self._inline_cache_val: dict[str, str] = {}
 
     # ---- 读取 ----
+    def raw_layer(self, layer: str) -> dict[str, str]:
+        """内部只读视图：直接返回该层配置字典（**不拷贝**）。
+
+        KeyDispatcher 每个按键都会读当前层键位与全局目标；若走 ``get()`` 每次
+        复制 50 项 dict，每秒几十次按键会平白增加分配/GC 噪声。调用方只读，
+        不得修改返回值（外部需要修改请走 ``get()`` 的副本或 update/reset）。
+        """
+        shortcuts = self._settings.get("shortcuts", DEFAULT_SHORTCUTS)
+        if not isinstance(shortcuts, dict):
+            shortcuts = DEFAULT_SHORTCUTS
+        layer_map = shortcuts.get(layer, {})
+        return layer_map if isinstance(layer_map, dict) else {}
+
     def get(self, layer: str) -> dict[str, str]:
-        """返回某层的 {action_id: combo} 字典。"""
-        return dict(self._settings.get("shortcuts", DEFAULT_SHORTCUTS).get(layer, {}))
+        """返回某层的 {action_id: combo} 字典（副本，外部修改不影响内部）。"""
+        return dict(self.raw_layer(layer))
 
     def shortcut(self, layer: str, action_id: str) -> str:
-        """读取单个动作的当前键位。"""
-        return self.get(layer).get(action_id, "")
+        """读取单个动作的当前键位（不复制整层 dict）。"""
+        return self.raw_layer(layer).get(action_id, "")
 
     def action_def(self, action_id: str) -> ActionDef | None:
         for a in ACTION_REGISTRY:
@@ -340,13 +355,20 @@ class ShortcutManager:
         format_bold 等键位后，此处读取最新配置，行内格式快捷键随之生效。
         fmt_name = action_id[len("format_"):]（如 "format_bold" → "bold"），
         与 EditorActions.apply_inline_format 入参一致。未绑定的动作不包含在结果中。
+
+        缓存：KeyDispatcher 每个按键都会查一次；按 7 个行内动作的键位元组做
+        指纹缓存（不拷贝整层 dict），按键热路径零分配。设置变更后指纹变化即重建。
         """
-        edit = self.get("edit")
+        edit = self.raw_layer("edit")
+        raw = tuple(edit.get(action_id, "") for action_id in _INLINE_FORMAT_ACTIONS)
+        if raw == self._inline_cache_key:
+            return self._inline_cache_val
         result: dict[str, str] = {}
-        for action_id in _INLINE_FORMAT_ACTIONS:
-            combo = edit.get(action_id, "")
+        for action_id, combo in zip(_INLINE_FORMAT_ACTIONS, raw, strict=True):
             if combo:
                 result[normalize(combo)] = action_id[len("format_"):]
+        self._inline_cache_key = raw
+        self._inline_cache_val = result
         return result
 
     # ---- 修改 ----

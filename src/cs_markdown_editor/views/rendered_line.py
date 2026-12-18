@@ -210,9 +210,11 @@ def RenderedLine(
         """
         if pos is None:
             return (_li(), 0)
-        # 行内多视觉行：用内部 vlayout 精确命中（避免 cache 一致性问题）
+        # 行内命中：用内部 vlayout（与渲染层同一份）精确命中。单视觉行同样
+        # 走这里——原实现 `len(vlines) > 1` 才走本地，单行拖拽每次 pan_update
+        # 都要绕跨行命中路径重算，拖拽热路径白白多付一次布局成本。
         _, vlines = _get_vlayout()
-        if len(vlines) > 1:
+        if vlines:
             text_h = base * line_height
             if text_h > 0 and 0 <= pos.y < len(vlines) * text_h:
                 vline_idx = min(int(pos.y // text_h), len(vlines) - 1)

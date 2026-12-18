@@ -20,6 +20,7 @@
 
 import cs_markdown_editor.parser as parser
 from cs_markdown_editor.models.document import Line, SegType
+from cs_markdown_editor.utils import diagnostics
 from cs_markdown_editor.utils.segment_helpers import WRAP_SYNTAX
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
@@ -131,8 +132,12 @@ def build_inline_format(ctx: InlineFormatEnv):
             return
         raw = _line_raw(line)
         off = max(0, min(off, len(raw)))
-        ctx.push_history()
+        # 单行行内格式用行级快照：原 push_history() 每次 Ctrl+B 都要整篇
+        # parser.serialize + 入栈全文（大文档同步阻塞事件循环，表现为快捷键
+        # 「没反应」）；LineEditSnapshot 只存该行 raw，撤销语义等价。
         ctx.undo_push_pending.current = True
+        ctx.push_line_edit(li, raw)
+        ctx.undo_push_pending.current = True  # 保持既有语义：下一次编辑再入栈
         if fmt == "link":
             # 插入空链接骨架 []()，光标在 [] 内（text 位置）。
             # Tab 在 text/url/段尾间字段跳转（见 navigation.link_tab_jump），
@@ -165,12 +170,15 @@ def build_inline_format(ctx: InlineFormatEnv):
         """
         # 优先处理 outward 选区（无论浏览态还是编辑态）：toggle 包裹/取消
         if ctx.outward_sel_ref.current is not None:
+            diagnostics.mark("行内格式", 格式=fmt, 模式="选区")
             _apply_outward_wrap(fmt)
             return
         cur = editable_line(ctx)
         if cur is None:
+            diagnostics.mark("行内格式跳过", 格式=fmt, 原因="无可用行")
             return
         off = ctx.cursor_base(len(cur.raw))  # IME 实时光标，避免输入后立即 Ctrl+B 位置错位
+        diagnostics.mark("行内格式", 格式=fmt, 模式="光标", 行=cur.li, 偏移=off)
         insert_inline_at(fmt, cur.li, off)
 
     def _apply_outward_wrap(fmt: str):
@@ -201,8 +209,10 @@ def build_inline_format(ctx: InlineFormatEnv):
         if not selected:
             return  # 空选区不操作
 
-        ctx.push_history()
+        # 行级快照（只改本行 raw）：避免整篇序列化阻塞快捷键响应
         ctx.undo_push_pending.current = True
+        ctx.push_line_edit(a_li, raw)
+        ctx.undo_push_pending.current = True  # 保持既有语义：下一次编辑再入栈
 
         if fmt == "link":
             # 包裹为 [selected]()，光标定位到 URL 位置（]( 与 ) 之间）。
@@ -213,9 +223,9 @@ def build_inline_format(ctx: InlineFormatEnv):
             # 处理，仅移动光标无状态机。
             new_raw = raw[:a_off] + f"[{selected}]()" + raw[b_off:]
             _reparse_atomic(line, new_raw)
-            new_lines = list(ctx.document.lines)
-            new_lines[a_li] = line
-            ctx.document.lines = new_lines
+            # 原地重解析后由 set_outward_sel / set_cursor 触发的编辑器重渲染
+            # 刷新行（line_raw_version prop 变化）；不再复制整份 lines 列表
+            # （O(N) 列表拷贝 + 完整 document 通知，大文档下是格式化快捷键卡顿源）。
             ctx.mark_dirty()
             ctx.set_outward_sel(None)
             # URL 起点 = a_off + 1([) + len(selected)(text) + 2(])
@@ -243,9 +253,7 @@ def build_inline_format(ctx: InlineFormatEnv):
         new_sel = (a_li, new_sel[1], a_li, new_sel[3])
 
         _reparse_atomic(line, new_raw)
-        new_lines = list(ctx.document.lines)
-        new_lines[a_li] = line
-        ctx.document.lines = new_lines
+        # 同 link 分支：原地更新 + set_outward_sel/set_nav_seq 驱动刷新，不重造 lines
         ctx.mark_dirty()
         ctx.set_outward_sel(new_sel)
         ctx.set_nav_seq(ctx.nav_seq + 1)
@@ -278,13 +286,11 @@ def build_inline_format(ctx: InlineFormatEnv):
         if a_off == b_off:
             return  # 零宽选区不操作
 
-        ctx.push_history()
         ctx.undo_push_pending.current = True
+        ctx.push_line_edit(a_li, raw)
+        ctx.undo_push_pending.current = True  # 保持既有语义：下一次编辑再入栈
         new_raw = raw[:a_off] + char + raw[b_off:]
         _reparse_atomic(line, new_raw)
-        new_lines = list(ctx.document.lines)
-        new_lines[a_li] = line
-        ctx.document.lines = new_lines
         ctx.mark_dirty()
         # 清选区 + 切换到编辑态（光标在插入字符后）
         ctx.set_outward_sel(None)

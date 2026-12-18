@@ -376,7 +376,14 @@ def write_backup(
         write_text_atomic(backup_path, full_content)
         return backup_path
     except Exception:
-        # 备份失败不抛异常，避免打断编辑流程；上层可记录日志或提示
+        # 备份失败不抛异常（避免打断编辑流程），但必须留痕：否则「没有备份」
+        # 在用户侧没有任何可查线索。调用方（定时循环）另有汇总日志。
+        log.warning(
+            "写入备份失败 path=%s original=%s",
+            locals().get("backup_path"),
+            locals().get("original_path"),
+            exc_info=True,
+        )
         return None
 
 

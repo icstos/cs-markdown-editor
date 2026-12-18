@@ -55,6 +55,7 @@ from cs_markdown_editor.views.pixel_layout import (
     _block_padding,
     _compute_wrap_width,
     _line_visual_layout,
+    hit_test_line_x_raw,
 )
 from cs_markdown_editor.views.table_view import _DATA_ROW_H, _HEAD_ROW_H, _TB_H
 
@@ -499,27 +500,85 @@ def build_scroll(ctx: ScrollEnv):
         return ctx.layout_cache_ref.current
 
     def _hit_test_xy(anchor_li: int, x: float, y: float) -> tuple[int, int] | None:
-        """跨行拖拽精确命中：LineLayoutCache.hit_test 透传。
+        """跨行拖拽精确命中：从 anchor 行出发按行高逐行走位 + 仅目标行行内布局。
 
         anchor_li：拖拽起始行（pan 事件来源行的 line_idx）
         x/y：GestureDetector 局部坐标（相对 anchor_li 行内容左上角）
 
-        坐标系换算：
-        - LineLayoutCache 的 Y 是整文档坐标（top=0 = 文档第一行顶）
-        - GestureDetector 局部 Y 是相对 anchor_li 行内容顶
-        - 加上 anchor_li 的 layout.text_top 即得到整文档 Y
-        - 同理 X 加上 anchor_li 的 left_pad 得到整文档 X
+        为什么这样实现（性能根治，避免拖拽卡死）：
+        - 旧实现首次 pan 就整册构建 LineLayoutCache（逐行 _line_visual_layout，
+          3 千行 ~520ms），每次 pan_update 都慢；`_offset_prefix` 同样首次 O(N)
+          逐行整形（3 千行 ~600ms）。
+        - 拖拽手势的 y 是**相对 anchor 行**的：只需从 anchor 行向上/向下累加
+          行高直到覆盖 y。可见行的高度多已由 on_size_change 实测缓存，typical
+          只算几行；每次 pan_update 成本 O(跨过的行数 + 目标行长度)，与文档规模
+          无关。
+        - 缓存对象 `_get_layout_cache()` 仍惰性创建（测试/诊断契约），不触发
+          全文构建。
 
-        返回 (target_li, target_raw_off) | None（cache 未就绪或越界）
+        返回 (target_li, target_raw_off) | None（越界）
         """
-        cache = _get_layout_cache()
-        layout = cache.get(anchor_li)
-        if layout is None:
+        # 保留缓存对象（惰性缓存构造本身零成本，不做文本测量）
+        _get_layout_cache()
+        n_lines = len(ctx.document.lines)
+        if not (0 <= anchor_li < n_lines):
             return None
-        # GestureDetector 局部坐标 → 整文档坐标
-        doc_x = x + layout.left_pad
-        doc_y = y + layout.text_top
-        return cache.hit_test(doc_x, doc_y)
+        anchor_line = ctx.document.lines[anchor_li]
+        anchor_pad_top, _anchor_pad_bottom, anchor_left_pad = _block_padding(anchor_line)
+
+        # 指针相对 anchor 行**块顶**的 Y 偏移（GestureDetector 局部 y 相对内容顶）
+        rel_y = anchor_pad_top + y
+
+        # ---- 逐行走位：相对 anchor 行块顶累加/回退 ----
+        if rel_y < 0:
+            li = anchor_li - 1
+            while li >= 0:
+                h = _estimate_line_height(li)
+                rel_y += h
+                if rel_y >= 0:
+                    break
+                li -= 1
+            if li < 0:
+                return (0, 0)
+        else:
+            li = anchor_li
+            while True:
+                h = _estimate_line_height(li)
+                if rel_y < h:
+                    break
+                rel_y -= h
+                if li >= n_lines - 1:
+                    # 指针超出文档末尾：落到末行行尾 / 围栏行首
+                    last_li = n_lines - 1
+                    last_line = ctx.document.lines[last_li]
+                    if _is_fence(last_line):
+                        return (last_li, 0)
+                    return (last_li, len(last_line.raw or ""))
+                li += 1
+        target_li = li
+        line = ctx.document.lines[target_li]
+        # 围栏岛屿：块内任意点都折算到该行行首（原子命中目标，理由见 pixel_layout）
+        if _is_fence(line):
+            return (target_li, 0)
+        base = block_text_size(line.block_type, line.level, ctx.body_font_size)
+        pad_top, _pad_bottom, left_pad = _block_padding(line)
+        text_h = base * ctx.line_height
+        cw = ctx.content_width if ctx.content_width is not None else float("inf")
+        wrap_width = _compute_wrap_width(cw, left_pad)
+        visual_lines = _line_visual_layout(
+            line, base, wrap_width,
+            cursor_raw_offset=None,  # 浏览态：所有标记折叠
+            line_height=ctx.line_height,
+        )
+        local_y = rel_y - pad_top
+        if text_h <= 0 or len(visual_lines) <= 1:
+            vline_idx = 0
+        else:
+            vline_idx = max(0, min(int(local_y // text_h), len(visual_lines) - 1))
+        vline = visual_lines[vline_idx]
+        local_x = x + anchor_left_pad - left_pad
+        local_off = hit_test_line_x_raw(vline.offsets_x, local_x)
+        return (target_li, vline.start_raw + local_off)
 
     def _page_vlines() -> int:
         """每页视觉行数：视口高度 / 单视觉行高（软换行按视觉行翻页）。"""

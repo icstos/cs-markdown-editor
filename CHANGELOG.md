@@ -4,6 +4,39 @@
 
 ## [未发布]
 
+### 2026-12-18 修复：YAML 前置元数据完全采用 cs-ui 的字体配置
+
+诉求原文：「修复：YAML 前置元数据的字体未能完全采用 cs-ui 的字体配置（需要使用 cs-ui 的字体配置）」。
+
+#### 根因（两条）
+
+cs-ui 的字体配置包括两部分：**族名**（`ui.BODY_FAMILY` / `ui.monospace_family()`）与
+**平台回退链**（`ui.body_font_fallback()` / `ui.monospace_font_fallback()`），且随包等宽族
+JetBrains Mono **不含 CJK 字形**。属性卡里手写了 `font_family=FONT_MONO` / `FONT_MAIN`，等于绕过
+cs-ui 的主题默认字体，问题有二：
+
+1. **中文被放到系统字体**：「类型 / 标签 / 系列 / 创建时间…」等中文键名、计数徽标「9 项」、
+   折叠摘要「类型: [技术]」、拖拽预览都是等宽族，中文只能回退到系统字体（微软雅黑 / 苹方），
+   而不是 cs-ui 随包的普惠体——属性卡看起来和整页「两套字」；中文数组值（如 `[技术, 生活]`
+   在无预置回退为文本框时）同理；
+2. **回退链缺失**：显式写了族名的文本 / 输入框 `text_style` / `hint_style` 没有 `font_family_fallback`；
+   拖拽预览的分隔符 `": "` 根本没写字族。
+
+#### 修复
+
+| 位置 | 改动 |
+| --- | --- |
+| `styles.py` | 新增 `FONT_MAIN_FALLBACK` / `FONT_MONO_FALLBACK`（取自 `ui.body_font_fallback()` / `ui.monospace_font_fallback()`），与族名常量成对 |
+| `views/_frontmatter.py` | 新增 `_face(family)`：把 cs-ui 字体配置拆成 `font_family` + `font_family_fallback`；卡片内全部文本 / 键值与占位样式 / 表头 / 拖拽预览 / 折叠摘要统一走它。**中文一律用 cs-ui 正文族（普惠体）**：键名字段、计数徽标、折叠摘要、拖拽预览全部改用 `FONT_MAIN`；`_value_style` 只对纯 ASCII 的结构化值（数字 / 布尔 / 英文数组）用等宽族，含中文的值用正文族 |
+| `tests/test_frontmatter_header_ui.py` | 扩展 `test_frontmatter_uses_cs_ui_font_config_everywhere`：显式族名必属 cs-ui 三族、回退链与 cs-ui 配置完全相等，**且含中文的文本/输入框/占位不得用等宽族**（纯 ASCII 数值仍用等宽） |
+
+#### 验收
+
+```
+python -m pytest tests/test_frontmatter_header_ui.py -q   # 12 passed
+python -m ruff check src tests --output-format=concise   # All checks passed
+```
+
 ### 2026-12-17 功能：格式化时添加 / 更新文档头文件（可在设置中开关）
 
 诉求原文：「配置功能（可在设置中配置是否开启）：格式化时添加、更新头文件；未存在头文件时添加，

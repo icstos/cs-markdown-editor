@@ -34,6 +34,11 @@ from cs_markdown_editor.models.document import (
 FONT_MAIN = ui.BODY_FAMILY
 FONT_MONO = ui.monospace_family()
 FONT_BOLD = ui.family_for_weight(ui.FontWeight.BOLD, FONT_MAIN)
+# 回退链（与族名成对）：cs-ui 的字体配置 = 族名 + 平台回退链。等宽族（JetBrains Mono）
+# 不含 CJK 字形，显式写了 font_family 的控件必须同时带上对应回退链，中文才会落到
+# cs-ui 配置的系统字体，而不是 Flutter 自己的默认兔底。
+FONT_MAIN_FALLBACK = ui.body_font_fallback()
+FONT_MONO_FALLBACK = ui.monospace_font_fallback()
 
 # 顶栏行高（逻辑像素）：标签行与大纲头部共用同一高度，使两列顶栏连成**同一条水平带**
 # ——底边线重合、下方内容区（编辑区 / 大纲列表）顶部齐平。

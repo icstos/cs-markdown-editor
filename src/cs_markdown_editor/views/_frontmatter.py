@@ -31,7 +31,9 @@ from cs_markdown_editor.services.frontmatter import (
 )
 from cs_markdown_editor.styles import (
     FONT_MAIN,
+    FONT_MAIN_FALLBACK,
     FONT_MONO,
+    FONT_MONO_FALLBACK,
     Radius,
     Spacing,
     _current_colors,
@@ -43,6 +45,22 @@ from cs_markdown_editor.views import _block_frame
 
 # 前置元数据属性行拖拽分组（避免与其他 Draggable 冲突）
 _FM_DRAG_GROUP = "frontmatter-rows"
+
+# cs-ui 字体配置 = 族名 + 回退链（FONT_*_FALLBACK 取自 ui.core.fonts）。
+# 卡片里显式写了 font_family 的文本/输入框/样式一律成对带上回退链。
+# 另：cs-ui 的等宽族（JetBrains Mono）**不含 CJK 字形**，中文会走系统回退（微软雅黑/
+# 苹方），而不是 cs-ui 随包的普惠体——属性卡的键名/值大部分是中文，因此中文文本一律用
+# cs-ui 正文字体族（FONT_MAIN），只有纯 ASCII 的结构化值（数字/布尔/英文数组）才用等宽。
+_FACE_FALLBACK: dict[str, list[str]] = {
+    FONT_MAIN: FONT_MAIN_FALLBACK,
+    FONT_MONO: FONT_MONO_FALLBACK,
+}
+
+
+def _face(family: str) -> dict:
+    """cs-ui 字体配置 → 文本控件 / TextStyle 关键字（font_family + fallback）。"""
+    return {"font_family": family, "font_family_fallback": _FACE_FALLBACK.get(family)}
+
 
 # 类型/标签/系列 多选下拉框宽度（属性值列内左对齐）
 _PRESET_SELECT_WIDTH = 280
@@ -216,8 +234,8 @@ def render_frontmatter(
                 value="YAML 前置元数据",
                 size=11,
                 color=_key_color,
-                font_family=FONT_MAIN,
                 weight=ui.FontWeight.W_600,
+                **_face(FONT_MAIN),
             ),
             ui.Container(expand=True),
             ui.Container(
@@ -225,7 +243,7 @@ def render_frontmatter(
                     value=f"{len(pairs)} 项" if pairs else "空",
                     size=10,
                     color=c.muted,
-                    font_family=FONT_MONO,
+                    **_face(FONT_MAIN),
                 ),
                 bgcolor=ui.Colors.with_opacity(0.06, c.text),
                 padding=ui.Padding.symmetric(horizontal=Spacing.SM, vertical=2),
@@ -265,20 +283,24 @@ def render_frontmatter(
 
         语义化数据类型着色：
         布尔值 → 蓝；数字 → 绿；日期 → 橙；列表/字典 → 紫；空 → 灰；字符串 → 主文本色。
-        等宽字体用于布尔/数字/列表（结构化数据），正常字体用于日期/字符串（自然语言）。
+        字体一律取自 cs-ui：含中文的值用正文字体族（普惠体），只有纯 ASCII 的结构化
+        值（数字/布尔/英文数组）才用等宽族（JetBrains Mono 无 CJK 字形）。
         """
         if not val:
             return _type_colors["null"], FONT_MAIN
+        # 字体按内容选：纯 ASCII 的结构化值才用等宽族；含中文一律正文字体族
+        # （JetBrains Mono 无 CJK 字形，用它会回退到系统字体而非 cs-ui 普惠体）。
+        ascii_font = FONT_MONO if val.isascii() else FONT_MAIN
         vl = val.lower()
         if vl in ("true", "false", "yes", "no", "null", "~", "none"):
-            return _type_colors["bool"], FONT_MONO
+            return _type_colors["bool"], ascii_font
         stripped = val.replace(".", "").replace("-", "")
         if stripped.isdigit():
-            return _type_colors["number"], FONT_MONO
+            return _type_colors["number"], ascii_font
         if re.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}", val):
             return _type_colors["date"], FONT_MAIN
         if val.startswith("[") or val.startswith("{"):
-            return _type_colors["array"], FONT_MONO
+            return _type_colors["array"], ascii_font
         return _type_colors["string"], FONT_MAIN
 
     def _commit_pairs(new_pairs: list[list[str]]) -> None:
@@ -433,17 +455,17 @@ def render_frontmatter(
                         p[0] or "新属性",
                         size=base - 6,
                         color=_key_color,
-                        font_family=FONT_MONO,
                         weight=ui.FontWeight.W_500,
+                        **_face(FONT_MAIN),
                     ),
-                    ui.Text(": ", size=base - 6, color=c.muted),
+                    ui.Text(": ", size=base - 6, color=c.muted, **_face(FONT_MAIN)),
                     ui.Text(
                         p[1],
                         size=base - 6,
                         color=c.text,
-                        font_family=FONT_MAIN,
                         max_lines=1,
                         overflow=ui.TextOverflow.ELLIPSIS,
+                        **_face(FONT_MAIN),
                     ),
                 ],
                 spacing=Spacing.XS,
@@ -476,7 +498,7 @@ def render_frontmatter(
             value=val_val,
             text_size=base - 5,
             color=val_color,
-            text_style=ui.TextStyle(font_family=val_font),
+            text_style=ui.TextStyle(**_face(val_font)),
             border=ui.NoInputBorder(),
             fill_color=ui.Colors.TRANSPARENT,
             dense=True,
@@ -485,6 +507,7 @@ def render_frontmatter(
             hint_style=ui.TextStyle(
                 size=base - 5,
                 color=ui.Colors.with_opacity(0.35, c.muted),
+                **_face(FONT_MAIN),
             ),
             on_change=lambda e, i=idx: _on_value_change(i, e.control.value or ""),
             on_focus=lambda e: (
@@ -525,8 +548,8 @@ def render_frontmatter(
                             value="属性",
                             size=base - 7,
                             color=c.muted,
-                            font_family=FONT_MAIN,
                             weight=ui.FontWeight.W_600,
+                            **_face(FONT_MAIN),
                         ),
                         width=_KEY_COL_WIDTH,
                         padding=ui.Padding.only(left=Spacing.SM, right=Spacing.SM),
@@ -535,9 +558,9 @@ def render_frontmatter(
                         value="值",
                         size=base - 7,
                         color=c.muted,
-                        font_family=FONT_MAIN,
                         weight=ui.FontWeight.W_600,
                         expand=True,
+                        **_face(FONT_MAIN),
                     ),
                     ui.Container(width=_MORE_BTN_WIDTH + _DEL_BTN_WIDTH),  # 操作列占位
                 ],
@@ -559,13 +582,14 @@ def render_frontmatter(
             val_val = pair[1] if len(pair) > 1 else ""
             row_bg = zebra_bg if idx % 2 == 1 else None
 
-            # 键 TextField：品牌蓝色突出属性标识，等宽字体（紧凑高度）
+            # 键 TextField：品牌蓝色突出属性标识（cs-ui 正文字体族：键名多为中文，
+            # 等宽族无 CJK 字形会回退到系统字体）
             key_field = ui.TextField(
                 value=key_val,
                 text_size=base - 6,
                 color=_key_color,
                 text_style=ui.TextStyle(
-                    font_family=FONT_MONO, weight=ui.FontWeight.W_500
+                    weight=ui.FontWeight.W_500, **_face(FONT_MAIN)
                 ),
                 border=ui.NoInputBorder(),
                 fill_color=ui.Colors.TRANSPARENT,
@@ -575,7 +599,7 @@ def render_frontmatter(
                 hint_style=ui.TextStyle(
                     size=base - 6,
                     color=ui.Colors.with_opacity(0.35, c.muted),
-                    font_family=FONT_MONO,
+                    **_face(FONT_MAIN),
                 ),
                 on_change=lambda e, i=idx: _on_key_change(i, e.control.value or ""),
                 on_focus=lambda e: (
@@ -686,8 +710,8 @@ def render_frontmatter(
                         value="添加属性",
                         size=base - 6,
                         color=_key_color,
-                        font_family=FONT_MAIN,
                         weight=ui.FontWeight.W_500,
+                        **_face(FONT_MAIN),
                     ),
                 ],
                 spacing=Spacing.XS,
@@ -725,16 +749,16 @@ def render_frontmatter(
                     value=(pairs[0][0] + ": " + pairs[0][1]) if pairs else "(空)",
                     size=base - 6,
                     color=c.muted,
-                    font_family=FONT_MONO,
                     max_lines=1,
                     overflow=ui.TextOverflow.ELLIPSIS,
                     expand=True,
+                    **_face(FONT_MAIN),
                 ),
                 ui.Text(
                     value=f"{len(pairs)} 项",
                     size=10,
                     color=c.muted,
-                    font_family=FONT_MONO,
+                    **_face(FONT_MAIN),
                 ),
             ],
             spacing=Spacing.MD,

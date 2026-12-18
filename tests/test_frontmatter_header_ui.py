@@ -385,6 +385,116 @@ def test_settings_delete_preset_value():
         harness.dispose()
 
 
+# ---------------------------------------------------------------------------
+# 4. 字体：完全采用 cs-ui 的字体配置（族名 + 回退链）
+# ---------------------------------------------------------------------------
+
+
+def _has_cjk(text: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+
+def test_frontmatter_uses_cs_ui_font_config_everywhere():
+    """属性卡里每一处字体声明都与 cs-ui 的字体配置一致。
+
+    cs-ui 的字体配置是「族名 + 平台回退链」两部分（ui.body_font_fallback /
+    ui.monospace_font_fallback），且等宽族（JetBrains Mono）**不含 CJK 字形**：
+    中文必须落到 cs-ui 正文族（普惠体），不能靠等宽族回退到系统字体（微软雅黑）。
+    本用例把属性卡的文本 / 输入框文本样式 / 占位样式 / 表格标题 / 折叠摘要逐项比对。
+    """
+    import ui
+
+    body = ui.BODY_FAMILY
+    bold = ui.family_for_weight(ui.FontWeight.BOLD)
+    mono = ui.monospace_family()
+    body_fb = ui.body_font_fallback()
+    mono_fb = ui.monospace_font_fallback()
+    expected_fb = {body: body_fb, bold: body_fb, mono: mono_fb}
+    body_side = {body, bold}
+
+    # 额外加两个自定义键：数值（纯 ASCII，等宽分支）+ 中文数组（不得用等宽族）
+    line, index = _frontmatter_line()
+    doc_text = _HEADER_MD.replace("---\n正文", "计数: 42\n别名: [技术, 生活]\n---\n正文")
+    line = parse_markdown(doc_text).lines[0]
+    harness = RenderHarness()
+    cjk_fields = 0
+    try:
+        tree = harness.render(
+            lambda: LineView(
+                line,
+                index,
+                content_width=800.0,
+                theme_mode=ft.ThemeMode.LIGHT,
+                on_change_code=lambda li, text: None,
+                frontmatter_presets=_PRESETS,
+            )
+        )
+        checked = 0
+        for node in walk(tree):
+            if isinstance(node, ft.Text):
+                family = getattr(node, "font_family", None)
+                if family is None:  # 未显式指定：由 cs-ui 主题默认字体接管
+                    continue
+                checked += 1
+                assert family in expected_fb, f"非 cs-ui 字体族：{family}"
+                assert node.font_family_fallback == expected_fb[family], (
+                    f"文本 {node.value!r} 缺 cs-ui 回退链：{node.font_family_fallback}"
+                )
+                if isinstance(node.value, str) and _has_cjk(node.value):
+                    cjk_fields += 1
+                    assert family in body_side, (
+                        f"含中文的文本 {node.value!r} 用了等宽族（无 CJK 字形）：{family}"
+                    )
+            elif isinstance(node, ft.TextField):
+                for style in (node.text_style, node.hint_style):
+                    if style is None:
+                        continue
+                    checked += 1
+                    assert style.font_family in expected_fb, style.font_family
+                    assert style.font_family_fallback == expected_fb[style.font_family], (
+                        f"输入框 {node.value!r} 的样式缺 cs-ui 回退链"
+                    )
+                value = node.value if isinstance(node.value, str) else ""
+                if _has_cjk(value):
+                    ts = node.text_style
+                    assert ts is not None and ts.font_family in body_side, (
+                        f"中文输入内容 {value!r} 用了等宽族（无 CJK 字形）"
+                    )
+                    cjk_fields += 1
+                if node.hint_text and _has_cjk(node.hint_text):
+                    hs = node.hint_style
+                    assert hs is not None and hs.font_family in body_side, (
+                        f"中文占位 {node.hint_text!r} 用了等宽族"
+                    )
+                    cjk_fields += 1
+        assert checked >= 15, f"只检查到 {checked} 处字体声明（属性卡应有更多）"
+        assert cjk_fields >= 9, f"含中文的字体声明只有 {cjk_fields} 处（键名/标签应全部覆盖）"
+        # 纯 ASCII 的数值字段仍走等宽族（结构化数据）+ cs-ui 等宽回退链
+        numeric_field = next(
+            n for n in walk(tree)
+            if isinstance(n, ft.TextField) and n.value == "42"
+        )
+        assert numeric_field.text_style.font_family == mono
+        # 中文数组不得走等宽族
+        cjk_array = next(
+            n for n in walk(tree)
+            if isinstance(n, ft.TextField) and n.value == "[技术, 生活]"
+        )
+        assert cjk_array.text_style.font_family in body_side
+        # 折叠态摘要同样采用 cs-ui 字体配置（含中文→正文字体族）
+        collapse = next(
+            n for n in walk(tree) if getattr(n, "tooltip", None) == "折叠"
+        )
+        harness.interact(invoke, collapse.on_click, types.SimpleNamespace())
+        for node in walk(harness.render_tree()):
+            if isinstance(node, ft.Text) and getattr(node, "font_family", None):
+                assert node.font_family_fallback == expected_fb[node.font_family]
+                if isinstance(node.value, str) and _has_cjk(node.value):
+                    assert node.font_family in body_side
+    finally:
+        harness.dispose()
+
+
 if __name__ == "__main__":
     import pytest
 

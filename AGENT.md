@@ -149,7 +149,7 @@
 - 禁止拆散 `views/editor/_cursor.py`（光标/IME 输入核心组为紧耦合设计），后果：跨文件状态同步引入光标跳动类回归。
 - 禁止改动 `utils/font_shaper.py` 的整形语义（cmap / hmtx / GSUB liga·calt / GPOS kern）与 `utils/text_layout.py`、`views/pixel_layout.py` 的 letter_spacing=0.25/字形补偿、CJK 字体回退切分逻辑（回退片段按整字宽 1em 累加），后果：光标 X 与渲染层 TextSpan 像素级对齐失效，偏移随字符数线性累积。
 - 禁止重新引入 Pillow / uharfbuzz 等图像与字体第三方库，或改动 `utils/image_size.py` 的尺寸口径（取图像自身像素宽高、不套 EXIF 旋转、认不出的格式返回 None），后果：依赖回到带 C 扩展的库，且「量出尺寸却渲染不出来」的图片会出现错配占位；解析器由 `tests/test_image_size.py` 守护。
-- 禁止在项目内重新引入字体文件、字体文件路径、`page.fonts` 赋值或写死的字体族名（含 "Alibaba" / "NotoSansMonoCJKsc"），后果：渲染侧与测量侧两份清单开始漂移，“界面一半用新字体”且光标宽度失准；字体只从 `ui` 取（`ui.apply_fonts` / `FONT_MAIN` / `FONT_MONO` / `FONT_BOLD`），由 `tests/test_font_source.py` 守护。
+- 禁止在项目内重新引入字体文件、字体文件路径、`page.fonts` 赋值或写死的字体族名（含 "Alibaba" / "NotoSansMonoCJKsc"），后果：渲染侧与测量侧两份清单开始漂移，“界面一半用新字体”且光标宽度失准；字体只从 `ui` 取（`ui.apply_fonts` / `FONT_MAIN` / `FONT_MONO` / `FONT_BOLD`），由 `tests/test_font_source.py` 守护。显式写 `font_family` 的文本/输入框必须同时带上对应回退链（`FONT_MAIN_FALLBACK` / `FONT_MONO_FALLBACK`，取自 `ui.body_font_fallback()` / `ui.monospace_font_fallback()`）；含中文的内容不得用等宽族（JetBrains Mono 无 CJK 字形，会回退到系统字体而非 cs-ui 随包普惠体）。参考写法：`views/_frontmatter.py` 的 `_face()` 与 `_value_style()`。
 - 禁止在渲染层与光标层使用不同的断行算法：两者必须共用 `_line_visual_layout`（软换行），后果：换行点不一致导致光标 Y 定位与渲染文本错位。
 - 禁止在高频编辑路径用 `reparse_line` 替代 `reparse_line_atomic`，后果：单次编辑触发 2-7 次 observable 通知，大文档输入卡顿。
 - 禁止原地修改 `lines[i].raw`（或任何 observable 集合元素字段）后直接 `document.lines = lines` 而不创建新 `Line`/`Segment` 对象，后果：observable 浅比较判定未变化，UI 不重渲染（表格 `add_col`/`set_align` 等结构操作已踩过此坑）。

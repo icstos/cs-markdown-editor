@@ -26,6 +26,9 @@ from collections.abc import Callable
 #: Git 面板提交框的焦点域名（KeyDispatcher 据此放行 Ctrl+Enter 提交）
 DOMAIN_GIT_COMMIT = "git_commit"
 
+#: 文件树行内重命名输入框的焦点域名（KeyDispatcher 据此把 Esc 路由为「取消重命名」）
+DOMAIN_FILE_RENAME = "file_rename"
+
 
 def native_focus_hooks(
     ref, name: str | None = None

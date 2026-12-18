@@ -246,6 +246,9 @@ def build_render(ctx) -> ui.Control:
         on_jump_to_line=ctx.jump_to_line,
         on_width_change=ctx.change_sidebar_width,
         on_file_context_action=ctx.on_sidebar_context_action,
+        # 文件树原位重命名（F2 / 右键重命名）提交：成功返回新路径
+        on_rename_item=ctx.rename_sidebar_item,
+        file_actions_ref=ctx.sidebar_tree_ref,
         # VSCode 风格文件树拖拽：文件/文件夹移动到目标文件夹
         on_file_drop=ctx.move_fs_item,
         on_close_folder=lambda: ctx.update_setting("workspace_folder", None),
@@ -336,6 +339,8 @@ def build_render(ctx) -> ui.Control:
                 on_content_change=ctx.schedule_status_count_update,
                 # 光标离开编辑器 → 即时自动保存（auto_save_on_blur 开关）
                 on_editor_blur=ctx.trigger_autosave_now,
+                # 编辑器获得焦点 → 清除侧边栏文件树焦点行（焦点不在文件/文件夹上）
+                on_editor_focus=ctx.clear_sidebar_focus,
                 search_hits=_ed_sp,
                 search_hits_version=_ed_ver,
                 **_editor_common,
@@ -764,7 +769,10 @@ def _build_diff_area(ctx, sidebar_open: bool, pane_cursor_cb, pane_content_cb) -
                             # 纯文本文档的差异因此落在代码行上而不是整块（见编辑器侧
                             # _plain_diff 的分流）。
                             diff_side=0,
-                            on_editor_focus=lambda: ctx.set_diff_active_pane(0),
+                            on_editor_focus=lambda: (
+                                ctx.set_diff_active_pane(0),
+                                ctx.clear_sidebar_focus(),
+                            ),
                             on_editor_blur=ctx.trigger_autosave_now,
                             on_dirty_change=lambda d: ctx.on_diff_dirty_change(0, d),
                             on_save=lambda: ctx.page_ref.current.run_task(ctx.save_doc),
@@ -789,7 +797,10 @@ def _build_diff_area(ctx, sidebar_open: bool, pane_cursor_cb, pane_content_cb) -
                             diff_gaps=gaps_right,
                             diff_ranges=ranges_right,
                             diff_side=1,
-                            on_editor_focus=lambda: ctx.set_diff_active_pane(1),
+                            on_editor_focus=lambda: (
+                                ctx.set_diff_active_pane(1),
+                                ctx.clear_sidebar_focus(),
+                            ),
                             on_editor_blur=ctx.trigger_autosave_now,
                             on_dirty_change=lambda d: ctx.on_diff_dirty_change(1, d),
                             on_save=lambda: ctx.page_ref.current.run_task(ctx.save_doc),
@@ -842,7 +853,10 @@ def _build_split_area(ctx, editor_common: dict, group_tab_fn, pane_cursor_cb, pa
                     # 重建：不带上锚点，用户"读到一半按 Ctrl+\"会看到自己正在读的
                     # 那一侧跳回文档首行（本功能要修的正是这个症状）。
                     initial_scroll_line=_anchor_line(ctx.split_scroll, ctx.session_left),
-                    on_editor_focus=lambda: ctx.set_active_pane(0),
+                    on_editor_focus=lambda: (
+                        ctx.set_active_pane(0),
+                        ctx.clear_sidebar_focus(),
+                    ),
                     on_editor_blur=ctx.trigger_autosave_now,
                     on_dirty_change=lambda d: ctx.on_dirty_change_pane(0, d),
                     on_cursor_move=pane_cursor_cb(ctx.active_pane == 0),
@@ -864,7 +878,10 @@ def _build_split_area(ctx, editor_common: dict, group_tab_fn, pane_cursor_cb, pa
                     # 新视口继承源视口的浏览位置（拆分瞬间左视口顶部那一行），
                     # 而不是停在文档首行。锚点与 session_right 绑定，换标签即失效。
                     initial_scroll_line=_anchor_line(ctx.split_scroll, ctx.session_right),
-                    on_editor_focus=lambda: ctx.set_active_pane(1),
+                    on_editor_focus=lambda: (
+                        ctx.set_active_pane(1),
+                        ctx.clear_sidebar_focus(),
+                    ),
                     on_editor_blur=ctx.trigger_autosave_now,
                     keyboard_autofocus=False,
                     on_dirty_change=lambda d: ctx.on_dirty_change_pane(1, d),

@@ -98,6 +98,7 @@ class FileDialogsEnv(Protocol):
     open_file_by_path: Callable[..., Any]
     page_ref: ui.Ref
     request_close: Callable[..., Any]
+    request_sidebar_rename: Callable[..., Any]
     save_doc: Callable[..., Any]
     select_for_compare: Callable[..., Any]
     select_tab: Callable[..., Any]
@@ -296,6 +297,7 @@ class KeyboardEnv(Protocol):
     clipboard_holder: Any
     close_doc_search: Callable[..., Any]
     close_tab: Callable[..., Any]
+    cancel_sidebar_rename: Callable[..., Any]
     cycle_tab: Callable[..., Any]
     diff_active_pane: int
     diff_nav_left: Any
@@ -324,6 +326,7 @@ class KeyboardEnv(Protocol):
     page_ref: ui.Ref
     paste_old_draft: Any
     reopen_closed_tab: Callable[..., Any]
+    rename_focused_item: Callable[..., Any]
     replace_all: Callable[..., Any]
     replace_current: Callable[..., Any]
     save_as_doc: Callable[..., Any]

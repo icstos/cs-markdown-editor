@@ -50,7 +50,14 @@ from cs_markdown_editor.services.search import (
     replace_in_file_text,
     search_in_file,
 )
-from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO, Radius, Spacing, _current_colors
+from cs_markdown_editor.styles import (
+    FONT_MAIN,
+    FONT_MAIN_FALLBACK,
+    FONT_MONO,
+    Radius,
+    Spacing,
+    _current_colors,
+)
 from cs_markdown_editor.utils import text_formats
 from cs_markdown_editor.views._row_cache import RowCache
 from cs_markdown_editor.views._widgets import (
@@ -65,6 +72,10 @@ from cs_markdown_editor.views._widgets import (
     _wrap_draggable,
     _wrap_drop_target,
     _wrap_row_gesture,
+)
+from cs_markdown_editor.views.native_scope import (
+    DOMAIN_FILE_RENAME,
+    native_focus_hooks,
 )
 
 # 跨文件搜索性能保护：见 services.search 的 MAX_* 常量。
@@ -83,6 +94,15 @@ def _click_with_path(handler: Callable[[str], None], path: str) -> Callable[[obj
     return on_click
 
 
+def _display_file_name(name: str) -> str:
+    """文件树常态显示名：Markdown 文档隐藏扩展名（.md / .markdown），改名时显示全名。"""
+    lower = name.lower()
+    for ext in text_formats.MARKDOWN_EXTS:
+        if lower.endswith(ext) and len(name) > len(ext):
+            return name[: -len(ext)]
+    return name
+
+
 def _file_row(
     name: str,
     name_tooltip: str,
@@ -92,28 +112,37 @@ def _file_row(
     indent: int,
     c,
     on_click: Callable | None,
+    *,
+    focused: bool = False,
+    rename_field: ui.Control | None = None,
 ) -> ui.Container:
-    """文件行：chevron 占位 + 图标 + 名称。
+    """文件行：chevron 占位 + 图标 + 名称（或原位重命名输入框）。
 
     .lnk 一律 SHORTCUT 图标，与 .md 文档图标一眼可分；当前文档用 link 主题色提示。
     参数全部显式传入（不在循环里闭包捕获），同一行可安全构造两次（行本体 + 拖拽占位）。
     """
+    editing = rename_field is not None
+    name_control: ui.Control = rename_field if rename_field is not None else ui.Text(
+        name,
+        size=12,
+        color=c.text,
+        font_family=FONT_MAIN,
+        weight=ui.FontWeight.W_600 if (is_active or focused) else ui.FontWeight.NORMAL,
+        max_lines=1,
+        overflow=ui.TextOverflow.ELLIPSIS,
+        expand=True,
+        tooltip=name_tooltip,
+    )
     return _list_item(
         ui.Row(
             controls=[
                 ui.Container(width=14),  # chevron 占位，与文件夹行对齐
-                ui.Icon(icon_name, size=13, color=c.link if is_active else icon_color),
-                ui.Text(
-                    name,
-                    size=12,
-                    color=c.text,
-                    font_family=FONT_MAIN,
-                    weight=ui.FontWeight.W_600 if is_active else ui.FontWeight.NORMAL,
-                    max_lines=1,
-                    overflow=ui.TextOverflow.ELLIPSIS,
-                    expand=True,
-                    tooltip=name_tooltip,
+                ui.Icon(
+                    icon_name,
+                    size=13,
+                    color=c.link if (is_active or focused) else icon_color,
                 ),
+                name_control,
             ],
             spacing=Spacing.MD,
         ),
@@ -121,6 +150,8 @@ def _file_row(
         on_click=on_click,
         indent=indent,
         active=is_active,
+        focused=focused,
+        editing=editing,
     )
 
 
@@ -131,30 +162,99 @@ def _dir_row(
     indent: int,
     c,
     on_click: Callable | None,
+    *,
+    focused: bool = False,
+    rename_field: ui.Control | None = None,
 ) -> ui.Container:
     """文件夹行：chevron（▸折叠 / ▾展开）+ 动态 folder icon + 整行点击 toggle。"""
+    editing = rename_field is not None
+    name_control: ui.Control = rename_field if rename_field is not None else ui.Text(
+        name,
+        size=12,
+        color=c.text,
+        font_family=FONT_MAIN,
+        weight=ui.FontWeight.W_600,
+        max_lines=1,
+        overflow=ui.TextOverflow.ELLIPSIS,
+        expand=True,
+    )
+    icon_color = c.link if focused else c.muted
     return _list_item(
         ui.Row(
             controls=[
-                ui.Icon(chevron_icon, size=14, color=c.muted),
-                ui.Icon(folder_icon, size=13, color=c.muted),
-                ui.Text(
-                    name,
-                    size=12,
-                    color=c.text,
-                    font_family=FONT_MAIN,
-                    weight=ui.FontWeight.W_600,
-                    max_lines=1,
-                    overflow=ui.TextOverflow.ELLIPSIS,
-                    expand=True,
-                ),
+                ui.Icon(chevron_icon, size=14, color=icon_color),
+                ui.Icon(folder_icon, size=13, color=icon_color),
+                name_control,
             ],
             spacing=Spacing.MD,
         ),
         c,
         on_click=on_click,
         indent=indent,
+        focused=focused,
+        editing=editing,
     )
+
+
+def _inline_name_field(
+    seed: str,
+    c,
+    native_ref: ui.Ref | None,
+    on_change: Callable[[str], None] | None,
+    on_commit: Callable[[str | None], None] | None,
+) -> ui.Control:
+    """文件名原位编辑框：预填原名并全选，回车 / 失焦提交，Esc 由分发器取消。
+
+    不用受控 state 逐键回写（每次击键重渲染会重建 TextField 丢焦点）：输入文本只记
+    入 ref，回调在提交时读取；只有进入 / 退出编辑才变更 state。
+    """
+    focus_h, _blur_h = native_focus_hooks(native_ref, DOMAIN_FILE_RENAME)
+
+    def _on_change(e):
+        if on_change is not None:
+            on_change(e.control.value)
+
+    def _on_submit(e):
+        if on_commit is not None:
+            on_commit(e.control.value)
+
+    def _on_blur(e):
+        # 不在此处清焦点域 token：由「当前重命名行」的提交 / 取消路径统一清（带路径
+        # 校验），否则旧输入框卸载时的 blur 可能误清新输入框的 token / 误提交新目标。
+        if on_commit is not None:
+            on_commit(None)
+
+    def _on_focus(e=None):
+        if focus_h is not None:
+            focus_h(e)
+
+    return ui.TextField(
+        value=seed,
+        autofocus=True,
+        # 进入即全选原名：直接输入新名而是不改地追加（资源管理器 / VSCode 直觉）
+        selection=ui.TextSelection(0, len(seed)),
+        dense=True,
+        border=ui.NoInputBorder(),
+        filled=False,
+        bgcolor=ui.Colors.TRANSPARENT,
+        content_padding=ui.Padding.symmetric(horizontal=0, vertical=0),
+        text_size=12,
+        text_style=ui.TextStyle(
+            font_family=FONT_MAIN,
+            font_family_fallback=FONT_MAIN_FALLBACK,
+            size=12,
+            color=c.text,
+            weight=ui.FontWeight.W_500,
+        ),
+        cursor_color=c.link,
+        selection_color=ui.Colors.with_opacity(0.28, c.link),
+        on_change=_on_change,
+        on_submit=_on_submit,
+        on_blur=_on_blur,
+        on_focus=_on_focus,
+        expand=True,
+    )
+
 
 
 def _build_preview_spans(
@@ -249,7 +349,7 @@ def _render_files_panel(
     # 拖拽悬停高亮（状态驱动）：当前悬停目标文件夹路径 + setter
     highlight_dir: str | None = None,
     set_highlight_dir: Callable[[str | None], None] | None = None,
-    # 外部输入焦点域 ref：文件过滤输入框挂 on_focus/on_blur 跟踪
+    # 外部输入焦点域 ref：文件过滤输入框 / 行内重命名输入框挂 on_focus/on_blur 跟踪
     native_ref: ui.Ref | None = None,
     # 行控件复用缓存（views._row_cache.RowCache，Sidebar 用 use_ref 持有）：
     # 行的渲染 props 与上一版全等 → 复用同一个控件对象（flet 差分短路）。
@@ -259,6 +359,14 @@ def _render_files_panel(
     # 必须跨渲染稳定：缓存下来的行控件闭包捕获的是这两个字典对象本身。
     menu_state: dict | None = None,
     drag_registry: dict | None = None,
+    # 文件 / 文件夹行的「焦点」与「原位重命名」态（F2 触发；见 Sidebar）
+    focused_path: str | None = None,
+    renaming_path: str | None = None,
+    rename_seed: str = "",
+    on_focus_item: Callable[[str | None], None] | None = None,
+    on_rename_change: Callable[[str], None] | None = None,
+    on_rename_commit: Callable[[str | None], None] | None = None,
+    on_filter_focus: Callable[[], None] | None = None,
 ) -> ui.Control:
     """文件面板：有根目录显示文件树+过滤；否则显示最近文件列表。
 
@@ -285,6 +393,11 @@ def _render_files_panel(
     若无缓存就要把整棵树的行全部重建（30 行 ≈ 600 个控件、实测 ~100ms，且随
     文件夹里文件数线性增长）；有了缓存，切标签真正变的只有「当前文件高亮」
     的旧行与新行两行。
+
+    焦点与重命名：``focused_path`` 是当前聚焦行（获得焦点时描主题色细线）；
+    ``renaming_path`` 是正在原位改名的行（名称控件换成预填且全选的输入框），
+    输入过程中不逐键回写 state，仅通过 ``on_rename_change`` 记入 ref，
+    回车 / 失焦由 ``on_rename_commit`` 提交，Esc 由分发器取消。
     """
 
     def _cached(key: str, props: dict, make: Callable[[], ui.Control]) -> ui.Control:
@@ -298,6 +411,52 @@ def _render_files_panel(
             return make()
         return row_cache.get(key, props, make)
 
+    # 路径比对统一 normcase(abspath)：Windows 上盘符 / 大小写差异也能命中聚焦行
+    def _path_nc(path: str | None) -> str | None:
+        return os.path.normcase(os.path.abspath(path)) if path else None
+
+    focused_nc = _path_nc(focused_path)
+    renaming_nc = _path_nc(renaming_path)
+
+    def _is_focused(path: str | None) -> bool:
+        return focused_nc is not None and _path_nc(path) == focused_nc
+
+    def _is_renaming(path: str | None) -> bool:
+        return renaming_nc is not None and _path_nc(path) == renaming_nc
+
+    def _row_click(path: str | None, handler: Callable | None):
+        """点击行：先置焦点（F2 的作用对象），再执行原动作。"""
+        if on_focus_item is None:
+            return handler
+
+        def _on_click(e, _p=path, _h=handler):
+            on_focus_item(_p)
+            if _h is not None:
+                _h(e)
+
+        return _on_click
+
+    def _name_field(path: str | None) -> ui.Control | None:
+        """正在重命名的行：名称控件换成预填全选输入框；其余行为 None。
+
+        输入框回调都携带「本字段对应行路径」：旧字段卸载延迟送达的事件若与新
+        重命名目标无关则直接忽略。
+        """
+        if not _is_renaming(path):
+            return None
+        _p = path
+        on_change = (
+            (lambda v, _p=_p: on_rename_change(_p, v))
+            if on_rename_change is not None
+            else None
+        )
+        on_commit = (
+            (lambda v, _p=_p: on_rename_commit(_p, v))
+            if on_rename_commit is not None
+            else None
+        )
+        return _inline_name_field(rename_seed, c, native_ref, on_change, on_commit)
+
     # 无根目录：最近文件列表
     if not root_dir:
         existing = [p for p in recent_files if os.path.exists(p)]
@@ -310,35 +469,62 @@ def _render_files_panel(
             icon_name, icon_color, tooltip = file_row_icon_data(
                 os.path.basename(p), p, c
             )
+            is_focused = _is_focused(p)
+            is_renaming = _is_renaming(p)
+            rename_field = _name_field(p)
+            display_name = _display_file_name(os.path.basename(p))
+            click = None if is_renaming else _row_click(
+                p, lambda e, p=p: on_open_file(p)
+            )
 
             def _make_recent(p=p, icon_name=icon_name, icon_color=icon_color,
-                             tooltip=tooltip):
+                             tooltip=tooltip, is_focused=is_focused,
+                             rename_field=rename_field, click=click,
+                             display_name=display_name):
+                editing = rename_field is not None
+                name_control: ui.Control = (
+                    rename_field
+                    if rename_field is not None
+                    else ui.Text(
+                        display_name,
+                        size=12,
+                        color=c.text,
+                        font_family=FONT_MAIN,
+                        weight=ui.FontWeight.W_600 if is_focused else ui.FontWeight.NORMAL,
+                        max_lines=1,
+                        overflow=ui.TextOverflow.ELLIPSIS,
+                        expand=True,
+                        tooltip=tooltip,
+                    )
+                )
                 return _wrap_context_menu(
                     _list_item(
                         ui.Row(
                             controls=[
-                                ui.Icon(icon_name, size=14, color=icon_color),
-                                ui.Text(
-                                    os.path.basename(p),
-                                    size=12,
-                                    color=c.text,
-                                    font_family=FONT_MAIN,
-                                    max_lines=1,
-                                    overflow=ui.TextOverflow.ELLIPSIS,
-                                    expand=True,
-                                    tooltip=tooltip,
+                                ui.Icon(
+                                    icon_name,
+                                    size=14,
+                                    color=c.link if is_focused else icon_color,
                                 ),
+                                name_control,
                             ],
                             spacing=Spacing.MD,
                         ),
                         c,
-                        on_click=lambda e, p=p: on_open_file(p),
+                        on_click=click,
+                        focused=is_focused,
+                        editing=editing,
                     ),
                     p,
                     is_dir=False,
                     on_action=on_file_context_action,
                     compare_source=compare_source,
                     key=f"recent-{p}",
+                    on_focus=(
+                        (lambda p=p: on_focus_item(p))
+                        if on_focus_item is not None
+                        else None
+                    ),
                 )
 
             items.append(
@@ -348,11 +534,15 @@ def _render_files_panel(
                         "kind": "recent",
                         "path": p,
                         "name": os.path.basename(p),
+                        "display": display_name,
                         "icon": icon_name,
                         "icon_color": icon_color,
                         "tooltip": tooltip,
                         "theme": c,
                         "compare": compare_source,
+                        "focused": is_focused,
+                        "renaming": is_renaming,
+                        "rename_seed": rename_seed if is_renaming else "",
                     },
                     _make_recent,
                 )
@@ -451,16 +641,27 @@ def _render_files_panel(
                 name_tooltip = (
                     f"→ {lnk_target}" if lnk_target is not None else name
                 )
+                # 常态隐藏 Markdown 后缀（.md/.markdown）；改名时输入框显示全名并全选
+                display_name = _display_file_name(name)
                 # 点击分流：文本类 / 指向文本的快捷方式 → 编辑器打开（open_file_by_path
-                # 内部解析 .lnk）；图片/压缩包/可执行文件等 → 系统默认程序
+                # 内部解析 .lnk）；图片/压缩包/可执行文件等 → 系统默认程序。
+                # 正在原位重命名的行不响应行点击（避免抢走输入框的点击）。
+                is_focused = _is_focused(abspath)
+                is_renaming = _is_renaming(abspath)
+                rename_field = _name_field(abspath)
                 _file_click: Callable | None = None
-                if is_openable:
-                    _file_click = _click_with_path(on_open_file, abspath)
-                elif on_open_external is not None:
-                    _file_click = _click_with_path(on_open_external, abspath)
+                if is_renaming:
+                    _file_click = None
+                else:
+                    if is_openable:
+                        _file_click = _click_with_path(on_open_file, abspath)
+                    elif on_open_external is not None:
+                        _file_click = _click_with_path(on_open_external, abspath)
+                    _file_click = _row_click(abspath, _file_click)
+                drag_enabled = can_drag and bool(abspath) and not is_renaming
 
                 row_args = {
-                    "name": name,
+                    "name": display_name,
                     "name_tooltip": name_tooltip,
                     "icon_name": icon_name,
                     "icon_color": icon_color,
@@ -468,6 +669,8 @@ def _render_files_panel(
                     "indent": indent,
                     "c": c,
                     "on_click": _file_click,
+                    "focused": is_focused,
+                    "rename_field": rename_field,
                 }
                 # 行控件的「外观输入表」：决定这一行长什么样、点了走哪条路。
                 # 与上一版逐项相等 → _cached 复用上一版控件对象（flet 差分短路）；
@@ -476,6 +679,7 @@ def _render_files_panel(
                 _row_props = {
                     "kind": "file",
                     "name": name,
+                    "display": display_name,
                     "abspath": abspath,
                     "indent": indent,
                     "is_active": is_active,
@@ -485,15 +689,20 @@ def _render_files_panel(
                     "tooltip": name_tooltip,
                     "theme": c,
                     "compare": compare_source,
-                    "drag": can_drag and bool(abspath),
+                    "drag": drag_enabled,
+                    "focused": is_focused,
+                    "renaming": is_renaming,
+                    "rename_seed": rename_seed if is_renaming else "",
                 }
 
                 def _make_file_row(
                     row_args=row_args,
                     abspath=abspath,
                     name=name,
+                    display_name=display_name,
                     icon_name=icon_name,
                     icon_color=icon_color,
+                    drag_enabled=drag_enabled,
                 ) -> ui.Control:
                     inner = _wrap_context_menu(
                         _file_row(**row_args),
@@ -501,10 +710,15 @@ def _render_files_panel(
                         is_dir=False,
                         on_action=on_file_context_action,
                         compare_source=compare_source,
-                        key=f"tree-{abspath}" if not can_drag else None,
+                        key=f"tree-{abspath}" if not drag_enabled else None,
                         menu_state=menu_state,
+                        on_focus=(
+                            (lambda p=abspath: on_focus_item(p))
+                            if on_focus_item is not None and abspath
+                            else None
+                        ),
                     )
-                    if can_drag and abspath:
+                    if drag_enabled and abspath:
                         # 拖拽模式：行包 Draggable（原位半透明占位 + 指针跟随预览），
                         # 再包「拒绝型」DragTarget（dst_dir=None：文件行不是合法放置
                         # 目标）——占位目标把命中挡在行内，防止穿透到外层根目录
@@ -516,7 +730,7 @@ def _render_files_panel(
                                 _wrap_draggable(
                                     inner,
                                     ui.Container(opacity=0.35, content=_file_row(**row_args)),
-                                    _drag_feedback(name, icon_name, icon_color, c),
+                                    _drag_feedback(display_name, icon_name, icon_color, c),
                                     drag_registry,
                                     abspath,
                                 ),
@@ -537,12 +751,19 @@ def _render_files_panel(
                 is_expanded = bool(abspath and abspath in expanded_dirs)
                 chevron_icon = ui.Icons.EXPAND_MORE if is_expanded else ui.Icons.CHEVRON_RIGHT
                 folder_icon = ui.Icons.FOLDER_OPEN_OUTLINED if is_expanded else ui.Icons.FOLDER_OUTLINED
+                is_focused = _is_focused(abspath)
+                is_renaming = _is_renaming(abspath)
                 _dir_click: Callable | None = None
-                if on_toggle_dir is not None:
-                    _dir_click = _click_with_path(on_toggle_dir, abspath)
+                if is_renaming:
+                    _dir_click = None
+                else:
+                    if on_toggle_dir is not None:
+                        _dir_click = _click_with_path(on_toggle_dir, abspath)
+                    _dir_click = _row_click(abspath, _dir_click)
                 # 拖拽悬停高亮（状态驱动）：构建期按 highlight_dir 计算背景，
                 # 事件回调经 set_highlight_dir 触发重渲染刷新（控件冻结禁 update）
                 _highlighted = bool(can_drag and abspath == highlight_dir)
+                drag_enabled = can_drag and bool(abspath) and not is_renaming
 
                 dir_args = {
                     "name": name,
@@ -551,6 +772,8 @@ def _render_files_panel(
                     "indent": indent,
                     "c": c,
                     "on_click": _dir_click,
+                    "focused": is_focused,
+                    "rename_field": _name_field(abspath),
                 }
                 _dir_props = {
                     "kind": "dir",
@@ -560,7 +783,10 @@ def _render_files_panel(
                     "expanded": is_expanded,
                     "highlight": _highlighted,
                     "theme": c,
-                    "drag": can_drag and bool(abspath),
+                    "drag": drag_enabled,
+                    "focused": is_focused,
+                    "renaming": is_renaming,
+                    "rename_seed": rename_seed if is_renaming else "",
                 }
 
                 def _make_dir_row(
@@ -569,6 +795,7 @@ def _render_files_panel(
                     name=name,
                     folder_icon=folder_icon,
                     highlighted=_highlighted,
+                    drag_enabled=drag_enabled,
                 ) -> ui.Control:
                     dir_row = _dir_row(**dir_args)
                     if highlighted:
@@ -578,10 +805,15 @@ def _render_files_panel(
                         abspath or "",
                         is_dir=True,
                         on_action=on_file_context_action,
-                        key=f"tree-{abspath}" if not can_drag else None,
+                        key=f"tree-{abspath}" if not drag_enabled else None,
                         menu_state=menu_state,
+                        on_focus=(
+                            (lambda p=abspath: on_focus_item(p))
+                            if on_focus_item is not None and abspath
+                            else None
+                        ),
                     )
-                    if can_drag and abspath:
+                    if drag_enabled and abspath:
                         # 拖拽模式：行包 Draggable，再包 DragTarget（文件夹 = 放置目标），
                         # 最外层「竞技场占位 GD」同文件行（见 _wrap_row_gesture）
                         draggable = _wrap_draggable(
@@ -683,7 +915,12 @@ def _render_files_panel(
             ui.Container(
                 padding=ui.Padding.symmetric(horizontal=Spacing.LG, vertical=Spacing.SM),
                 content=_search_box(
-                    file_filter, set_file_filter, "过滤文件…", c, native_ref=native_ref
+                    file_filter,
+                    set_file_filter,
+                    "过滤文件…",
+                    c,
+                    native_ref=native_ref,
+                    on_field_focus=on_filter_focus,
                 ),
             ),
             body,
@@ -1172,6 +1409,11 @@ def Sidebar(
     # （面板需要 App 持有的仓库状态，且与差异视图 / 状态栏共享同一份数据，
     # 故不在 Sidebar 内部构造）。None 时该面板不可用。
     git_panel: ui.Control | None = None,
+    # 文件/文件夹重命名提交：(path, new_name) -> new_path | None（成功返回新路径）
+    on_rename_item: Callable[[str, str], str | None] | None = None,
+    # 供 KeyDispatcher / App 稳定闭包桥接：Sidebar 渲染期写入
+    # {request_rename, rename_focused, cancel_rename, clear_focus} 四个回调
+    file_actions_ref: ui.Ref | None = None,
 ):
     """左侧管理面板（横向四列布局第二列）：文件 / 搜索面板由功能栏（第一列）切换，右侧可拖拽调宽。
 
@@ -1242,6 +1484,93 @@ def Sidebar(
     replace_text, set_replace_text = ui.use_state("")
     current_match_idx, set_current_match_idx = ui.use_state(0)
     pending_jump_idx, set_pending_jump_idx = ui.use_state(-1)  # -1 = 无待跳转
+    # 文件树「焦点行」（F2 的作用对象）与行内重命名状态：
+    # focused_path 是最近点击的文件 / 文件夹行；renaming_path 正在原位改名。
+    # 焦点 / 重命名只在 files 面板生效；输入过程不逐键写 state（见 _inline_name_field）。
+    focused_path, set_focused_path = ui.use_state(None)
+    renaming_path, set_renaming_path = ui.use_state(None)
+    rename_seed, set_rename_seed = ui.use_state("")
+    focused_path_ref = ui.use_ref(None)
+    renaming_active_ref = ui.use_ref(None)
+    rename_draft_ref = ui.use_ref("")
+    focused_path_ref.current = focused_path
+
+    def _set_focus(path: str | None) -> None:
+        """设置焦点行：ref 先同步（同一事件内后续回调可立即读到），再写 state。
+
+        焦点落到某行时清掉其他原生输入框的焦点域 token（例如刚在过滤框里打过字，
+        鼠标再点行：逻辑焦点已不在输入框，F2 应重命名该行）。
+        """
+        if (
+            path is not None
+            and native_input_ref is not None
+            and getattr(native_input_ref, "current", None) not in (
+                None,
+                DOMAIN_FILE_RENAME,
+            )
+        ):
+            native_input_ref.current = None
+        if focused_path_ref.current == path:
+            return
+        focused_path_ref.current = path
+        set_focused_path(path)
+
+    def _clear_rename_token() -> None:
+        """退出重命名时清掉本输入框的焦点域 token（防卸载后焦点域残留）。"""
+        if (
+            native_input_ref is not None
+            and getattr(native_input_ref, "current", None) == DOMAIN_FILE_RENAME
+        ):
+            native_input_ref.current = None
+
+    def _focus_item(path: str | None) -> None:
+        """行点击 / 过滤框聚焦时切换焦点；正在改名就先提交再离开（点击其他行
+        或过滤框即提交，符合资源管理器 / VSCode 直觉）。"""
+        active = renaming_active_ref.current
+        if path != active:
+            if active is not None:
+                _commit_inline_rename()
+            _set_focus(path)
+
+    def _on_rename_change(path: str | None, value: str) -> None:
+        """行内输入变更：只记入 ref（不写 state，避免逐键重渲染丢焦点）。"""
+        if not _path_is_same(path, renaming_active_ref.current):
+            return
+        rename_draft_ref.current = value or ""
+
+    def _cancel_inline_rename() -> None:
+        if renaming_active_ref.current is None:
+            return
+        renaming_active_ref.current = None
+        _clear_rename_token()
+        set_renaming_path(None)
+
+    def _commit_inline_rename(
+        path: str | None = None, value: str | None = None
+    ) -> None:
+        """回车 / 失焦提交：空名或未改名视为取消，其余调 on_rename_item。
+
+        path 非空时校验它仍是当前正在重命名的行（过滤旧输入框的延迟 blur）。
+        """
+        active = renaming_active_ref.current
+        if active is None:
+            return
+        if path is not None and not _path_is_same(path, active):
+            return
+        if value is not None:
+            rename_draft_ref.current = value
+        draft = (rename_draft_ref.current or "").strip()
+        old_name = os.path.basename(active)
+        renaming_active_ref.current = None
+        _clear_rename_token()
+        set_renaming_path(None)
+        if not draft or draft == old_name:
+            return
+        new_path = None
+        if on_rename_item is not None:
+            new_path = on_rename_item(active, draft)
+        if new_path:
+            _set_focus(new_path)
 
     # 派生数据
     recent_files = settings.get("recent_files", [])
@@ -1726,6 +2055,90 @@ def Sidebar(
         [filtered, root_dir, expanded_dirs, _has_filter],
     )
 
+    # ---- 文件树焦点 / 原位重命名（F2）----
+    def _is_visible_path(path: str | None) -> bool:
+        """该路径当前是否在文件面板可见行里（树模式查 flat，无根查最近文件）。"""
+        if not path:
+            return False
+        target = os.path.normcase(os.path.abspath(path))
+        if root_dir:
+            return any(
+                ab and os.path.normcase(os.path.abspath(ab)) == target
+                for _k, _n, ab, _d in flat
+            )
+        return any(
+            os.path.normcase(os.path.abspath(p)) == target
+            for p in recent_files
+            if os.path.exists(p)
+        )
+
+    def _path_is_same(a: str | None, b: str | None) -> bool:
+        if not a or not b:
+            return False
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(
+            os.path.abspath(b)
+        )
+
+    def _request_rename_path(path: str | None = None) -> bool:
+        """让指定行（缺省 = 当前焦点行）进入原位重命名；不可重命名时返回 False。"""
+        target = path or focused_path_ref.current
+        if not target or not sidebar_open or active_panel != "files":
+            return False
+        active = renaming_active_ref.current
+        if active is not None:
+            if _path_is_same(active, target):
+                return False
+            _commit_inline_rename()  # 先提交上一个，再改目标行
+        # 键盘焦点在别的原生输入框（搜索 / 对话框等）时不得误触：仅允许无焦点域
+        # 或本重命名输入框自身的 token。
+        if (
+            native_input_ref is not None
+            and getattr(native_input_ref, "current", None) not in (
+                None,
+                DOMAIN_FILE_RENAME,
+            )
+        ):
+            return False
+        if not _is_visible_path(target) or not os.path.exists(target):
+            return False
+        _set_focus(target)
+        seed = os.path.basename(target)
+        renaming_active_ref.current = target
+        rename_draft_ref.current = seed
+        set_rename_seed(seed)
+        set_renaming_path(target)
+        return True
+
+    def _rename_focused() -> None:
+        _request_rename_path(None)
+
+    def _clear_focus() -> None:
+        if renaming_active_ref.current is not None:
+            _commit_inline_rename()
+        _set_focus(None)
+
+    if file_actions_ref is not None:
+        file_actions_ref.current = {
+            "request_rename": _request_rename_path,
+            "rename_focused": _rename_focused,
+            "cancel_rename": _cancel_inline_rename,
+            "clear_focus": _clear_focus,
+        }
+
+    def _reconcile_file_focus() -> None:
+        """面板不可见 / 重命名行被隐藏时收敛焦点与重命名态（状态一致性）。"""
+        if active_panel != "files" or not sidebar_open:
+            _cancel_inline_rename()
+            _set_focus(None)
+            return
+        p = renaming_active_ref.current
+        if p is not None and not _is_visible_path(p):
+            _cancel_inline_rename()
+
+    ui.use_effect(
+        _reconcile_file_focus, [flat, root_dir, active_panel, sidebar_open]
+    )
+
     # ---- 拖拽调宽手柄：use_memo 提取（仅主题变化重建）----
     def _on_pan_start(e: ui.DragStartEvent):
         set_dragging(True)
@@ -1786,11 +2199,16 @@ def Sidebar(
         "on_open_external": on_open_external,
         "on_file_drop": on_file_drop,
         "set_highlight_dir": set_drop_hover_dir,
+        "on_focus_item": _focus_item,
+        "on_rename_change": _on_rename_change,
+        "on_rename_commit": _commit_inline_rename,
+        "on_filter_focus": _clear_focus,
     }
     _PANEL_CB_KEYS = (
         "set_file_filter", "on_open_file", "on_file_context_action",
         "on_close_folder", "on_toggle_dir", "on_open_external",
-        "on_file_drop", "set_highlight_dir",
+        "on_file_drop", "set_highlight_dir", "on_focus_item",
+        "on_rename_change", "on_rename_commit", "on_filter_focus",
     )
 
     def _make_panel_cbs():
@@ -1844,6 +2262,13 @@ def Sidebar(
             row_cache=_file_rows_cache.current,
             menu_state=_panel_session["menu_state"],
             drag_registry=_panel_session["drag_registry"],
+            focused_path=focused_path,
+            renaming_path=renaming_path,
+            rename_seed=rename_seed,
+            on_focus_item=_panel_cbs["on_focus_item"],
+            on_rename_change=_panel_cbs["on_rename_change"],
+            on_rename_commit=_panel_cbs["on_rename_commit"],
+            on_filter_focus=_panel_cbs["on_filter_focus"],
         )
     elif active_panel == "git" and git_panel is not None:
         # 源代码管理：控件树由 App 构造（状态与差异视图 / 状态栏共享），

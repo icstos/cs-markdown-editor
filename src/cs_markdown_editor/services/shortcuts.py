@@ -59,6 +59,7 @@ DEFAULT_SHORTCUTS: dict[str, dict[str, str]] = {
         "zoom_reset": "ctrl+shift+0",
         # 源代码管理面板（VSCode workbench.view.scm 的默认键位；两层均生效）
         "git_panel": "ctrl+shift+g",
+        "rename": "f2",
     },
     "edit": {
         "save": "ctrl+s",
@@ -101,6 +102,7 @@ DEFAULT_SHORTCUTS: dict[str, dict[str, str]] = {
         "zoom_out": "ctrl+shift+-",
         "zoom_reset": "ctrl+shift+0",
         "git_panel": "ctrl+shift+g",
+        "rename": "f2",
     },
 }
 
@@ -243,6 +245,11 @@ ACTION_REGISTRY: list[ActionDef] = [
     ActionDef("git_commit_all", "提交所有更改", "both", "Git",
               "提交所有更改，含未暂存（提交框内默认 Ctrl+Shift+Enter）。",
               {}),
+    # 文件树行（焦点在文件 / 文件夹上）原位重命名（VSCode 风格 F2）：
+    # 不弹对话框，直接在原行把名称改成全选输入框。
+    ActionDef("rename", "重命名", "both", "文件",
+              "重命名侧边栏中聚焦的文件或文件夹（F2，原位编辑并全选原名）。",
+              {"browse": "f2", "edit": "f2"}),
 ]
 
 _LAYERS = ("browse", "edit")

@@ -703,7 +703,7 @@ def test_sidebar_click_opens_plain_text_in_editor():
     tree = _render_file_panel(flat, opened, external)
 
     for name, path in (
-        ("note.md", "/ws/note.md"),
+        ("note", "/ws/note.md"),
         ("main.py", "/ws/main.py"),
         ("readme.txt", "/ws/readme.txt"),
     ):

@@ -197,6 +197,14 @@ class AppContext:
     update_tab_for_renamed_file: Callable = field(default=lambda *a: None)
     close_tabs_for_path: Callable = field(default=lambda *a: None)
     on_sidebar_context_action: Callable = field(default=lambda *a: None)
+    # 侧边栏文件/文件夹原位重命名提交：(path, new_name) -> new_path | None
+    rename_sidebar_item: Callable = field(default=lambda *a: None)
+    # 桥接 Sidebar 文件树动作（F2 / 右键重命名 / Esc 取消 / 编辑器聚焦清焦点）
+    sidebar_tree_ref: Any = field(default=None)
+    rename_focused_item: Callable = field(default=lambda: None)
+    request_sidebar_rename: Callable = field(default=lambda *a: False)
+    cancel_sidebar_rename: Callable = field(default=lambda: None)
+    clear_sidebar_focus: Callable = field(default=lambda: None)
     # 侧边栏拖拽移动文件/文件夹：(src_path, dst_dir) -> None
     move_fs_item: Callable = field(default=lambda *a: None)
     # 强制以当前编辑器内容保存（保存失败弹窗「强制保存」）：tab_index -> bool

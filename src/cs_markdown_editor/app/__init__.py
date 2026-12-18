@@ -240,6 +240,10 @@ def App():
     # 搜索/替换快捷键桥接 ref：Sidebar 渲染期写入 {replace_current, replace_all}，
     # App 稳定闭包通过此 ref 调用 Sidebar 最新回调（类似 nav_ref 模式）。
     sidebar_replace_ref = ui.use_ref({})
+    # 文件树动作桥接 ref：Sidebar 渲染期写入
+    # {request_rename, rename_focused, cancel_rename, clear_focus}，供
+    # F2 重命名 / 右键原位重命名 / Esc 取消 / 编辑器聚焦清焦点调用。
+    sidebar_tree_ref = ui.use_ref({})
     # settings_ref：供 use_memo([]) 稳定闭包读取最新设置（避免闭包捕获渲染期快照）
     settings_ref = ui.use_ref(settings)
     settings_ref.current = settings
@@ -506,6 +510,7 @@ def App():
         arrow_repeat_ref=arrow_repeat_ref,
         status_ref=status_ref,
         sidebar_replace_ref=sidebar_replace_ref,
+        sidebar_tree_ref=sidebar_tree_ref,
         # 自动备份 / 崩溃恢复 / 状态消息 UI 状态
         recovery_open=recovery_open,
         set_recovery_open=set_recovery_open,
@@ -828,10 +833,48 @@ def App():
                 fn()
         return _replace
 
+    # ---- 文件树动作桥接（F2 重命名 / 右键原位重命名 / Esc 取消 / 清焦点）----
+    def _make_rename_focused_item():
+        def _rename():
+            actions = sidebar_tree_ref.current
+            fn = actions.get("rename_focused") if actions else None
+            if fn is not None:
+                fn()
+        return _rename
+
+    def _make_request_sidebar_rename():
+        def _request(path):
+            actions = sidebar_tree_ref.current
+            fn = actions.get("request_rename") if actions else None
+            if fn is None:
+                return False
+            return bool(fn(path))
+        return _request
+
+    def _make_cancel_sidebar_rename():
+        def _cancel():
+            actions = sidebar_tree_ref.current
+            fn = actions.get("cancel_rename") if actions else None
+            if fn is not None:
+                fn()
+        return _cancel
+
+    def _make_clear_sidebar_focus():
+        def _clear():
+            actions = sidebar_tree_ref.current
+            fn = actions.get("clear_focus") if actions else None
+            if fn is not None:
+                fn()
+        return _clear
+
     ctx.focus_search = ui.use_memo(_make_focus_search, [])
     ctx.toggle_replace_bar = ui.use_memo(_make_toggle_replace_bar, [])
     ctx.replace_current = ui.use_memo(_make_replace_current, [])
     ctx.replace_all = ui.use_memo(_make_replace_all, [])
+    ctx.rename_focused_item = ui.use_memo(_make_rename_focused_item, [])
+    ctx.request_sidebar_rename = ui.use_memo(_make_request_sidebar_rename, [])
+    ctx.cancel_sidebar_rename = ui.use_memo(_make_cancel_sidebar_rename, [])
+    ctx.clear_sidebar_focus = ui.use_memo(_make_clear_sidebar_focus, [])
 
     keyboard_cbs = build_keyboard(ctx)
     # keyboard 组输出（dispatcher 由渲染期写入 dispatcher_ref，不落 ctx）

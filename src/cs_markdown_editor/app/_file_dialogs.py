@@ -153,9 +153,7 @@ def build_file_dialogs(ctx: FileDialogsEnv):
                 show_snack(f"创建失败：{e}")
         elif action == "rename":
             try:
-                new_path = file_ops.rename_path(target, value)
-                update_tab_for_renamed_file(target, new_path)
-                ctx.bump_fs_version()  # 刷新侧边栏文件树
+                new_path = rename_and_sync(target, value)
                 show_snack(f"已重命名为：{os.path.basename(new_path)}")
             except Exception as e:
                 show_snack(f"重命名失败：{e}")
@@ -461,6 +459,30 @@ def build_file_dialogs(ctx: FileDialogsEnv):
         else:
             show_snack(f"已移动：{new_name}")
 
+    def rename_and_sync(target: str, value: str) -> str:
+        """磁盘重命名 + 同步引用该路径的标签（文件 / 文件夹通用）+ 刷新文件树。
+
+        文件夹重命名走前缀替换（update_tabs_for_moved_path），其内已打开的子文件
+        标签也能随新路径更新；文件重命名与旧的精确替换等价。
+        失败时抛异常（由调用方转成提示）。
+        """
+        new_path = file_ops.rename_path(target, value)
+        update_tabs_for_moved_path(target, new_path)
+        ctx.bump_fs_version()  # 刷新侧边栏文件树
+        return new_path
+
+    def rename_sidebar_item(path: str, new_name: str) -> str | None:
+        """侧边栏原位重命名提交：成功返回新路径，失败 / 源不存在时返回 None。"""
+        if not path or not os.path.exists(path):
+            return None
+        try:
+            new_path = rename_and_sync(path, new_name)
+        except Exception as e:
+            show_snack(f"重命名失败：{e}")
+            return None
+        show_snack(f"已重命名为：{os.path.basename(new_path)}")
+        return new_path
+
     def on_sidebar_context_action(action: str, path: str):
         """侧边栏文件/文件夹右键菜单回调。
 
@@ -535,6 +557,10 @@ def build_file_dialogs(ctx: FileDialogsEnv):
             except Exception as e:
                 show_snack(f"打开失败：{e}")
         elif action == "rename":
+            # 优先原位重命名（原行变输入框、全选原名）；侧边栏不可用（未渲染 /
+            # 面板不可见）时回退对话框，保证右键「重命名」始终可用。
+            if path and ctx.request_sidebar_rename(path):
+                return
             dir_path = os.path.dirname(path)
             open_input_dialog(
                 "rename", "重命名", ui.Icons.DRIVE_FILE_RENAME_OUTLINE,
@@ -565,4 +591,5 @@ def build_file_dialogs(ctx: FileDialogsEnv):
         "open_delete_dialog": open_delete_dialog,
         "on_tab_context_action": on_tab_context_action,
         "on_sidebar_context_action": on_sidebar_context_action,
+        "rename_sidebar_item": rename_sidebar_item,
     }

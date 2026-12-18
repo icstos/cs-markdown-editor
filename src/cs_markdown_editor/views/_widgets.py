@@ -24,6 +24,7 @@ def _wrap_context_menu(
     compare_source: str | None = None,
     key: str | None = None,
     menu_state: dict | None = None,
+    on_focus: Callable[[], None] | None = None,
 ) -> ui.ContextMenu:
     """将列表项包裹在右键菜单中。
 
@@ -130,9 +131,16 @@ def _wrap_context_menu(
     )
 
     if menu_state is None:
-        # 最近文件列表模式：无外层空白菜单，保持默认自动触发即可
+        # 最近文件列表模式：无外层空白菜单，保持默认自动触发即可（
+        # 可选 on_focus：右键按下时先把焦点落到该行，随后 F2 才有作用对象）。
+        content_ctl = content
+        if on_focus is not None:
+            content_ctl = ui.GestureDetector(
+                content=content,
+                on_secondary_tap_down=lambda _e: on_focus(),
+            )
         return ui.ContextMenu(
-            content=content,
+            content=content_ctl,
             secondary_items=items,
             key=key,
         )
@@ -143,6 +151,8 @@ def _wrap_context_menu(
     # 回调仅置标志位，不消费事件，不影响左键点击与列表滚动。
     def _on_inner_secondary(_e):
         menu_state["inner_active"] = True
+        if on_focus is not None:
+            on_focus()
 
     def _on_inner_close(_e):
         menu_state["inner_active"] = False
@@ -460,6 +470,7 @@ def _search_box(
     icon: str | None = ui.Icons.SEARCH,
     height: int = 30,
     on_submit: Callable[[], None] | None = None,
+    on_field_focus: Callable[[], None] | None = None,
 ) -> ui.Control:
     """侧边栏搜索 / 过滤 / 替换输入框（全应用同一语言）。
 
@@ -473,8 +484,18 @@ def _search_box(
     icon：左侧前置图标；替换框传 None（不需要放大镜，图标会误导为"再搜一次"）。
     height：外壳高度。替换框与搜索框同高（30），保持同一个面板里的两条输入对齐。
     on_submit：回车回调（Git 面板的「回车生效」筛选需要）。
+    on_field_focus：输入框聚焦时的通知（不替代焦点域钩子，例如文件过滤框聚焦时
+    清除文件树的焦点行）。
     """
-    focus_h, blur_h = native_focus_hooks(native_ref)
+    focus_hook, blur_h = native_focus_hooks(native_ref)
+    if on_field_focus is not None:
+
+        def focus_h(e=None):
+            if focus_hook is not None:
+                focus_hook(e)
+            on_field_focus()
+    else:
+        focus_h = focus_hook
     return ui.SearchField(
         value=value,
         on_change=on_change,
@@ -525,6 +546,8 @@ def _list_item(
     on_click: Callable | None = None,
     indent: int = Spacing.XL,
     active: bool = False,
+    focused: bool = False,
+    editing: bool = False,
     key: str | None = None,
     height: int | None = None,
 ) -> ui.Control:
@@ -532,18 +555,47 @@ def _list_item(
 
     active=True 时以主题色半透明背景高亮（用于标记当前打开的文件 / 大纲当前章节）
     ——全站「列表当前项」只有这一套皮肤，面板之间不必各调一版。
+    focused=True 是键盘焦点的「聚焦完成态」：稍深的主题色底 + 1px 主题色描边
+    （描边用 foreground_decoration 叠加，不参与布局，不会让行高在获得焦点时跳动）。
+    editing=True 是行内编辑态（重命名）：切换为**实底输入框**皮肤——surface 底 +
+    主题色实线描边 + 聚焦环，与普通行 / 聚焦行明显区分（对齐 cs-ui 搜索框的
+    聚焦态视觉，让人一眼看出当前正在输入）。
     key 透传至 Container，供 ListView 按唯一标识复用项实例。
     height 非空时行高锁定（含内边距），内容垂直居中（否则单行文字会贴顶、
     在行底留下一道无形的填空）；定长行还能让 ListView 用 item_extent 精确算
     滚动范围（大纲的滚动跟随依赖它，见 views/toc.py）。
     """
+    if editing:
+        bgcolor = c.surface
+        outline = ui.BoxDecoration(
+            border=ui.Border.all(1, c.link),
+            border_radius=ui.BorderRadius.all(Radius.LG),
+        )
+        shadow = focus_ring(c.link)
+    elif focused:
+        bgcolor = ui.Colors.with_opacity(0.14 if active else 0.10, c.link)
+        outline = ui.BoxDecoration(
+            border=ui.Border.all(1, ui.Colors.with_opacity(0.65, c.link)),
+            border_radius=ui.BorderRadius.all(Radius.LG),
+        )
+        shadow = None
+    elif active:
+        bgcolor = ui.Colors.with_opacity(0.12, c.link)
+        outline = None
+        shadow = None
+    else:
+        bgcolor = None
+        outline = None
+        shadow = None
     return ui.Container(
         content=content,
         padding=ui.Padding.only(left=indent, top=Spacing.SM, bottom=Spacing.SM, right=Spacing.LG),
         on_click=on_click,
         ink=True,
-        bgcolor=ui.Colors.with_opacity(0.12, c.link) if active else None,
+        bgcolor=bgcolor,
         border_radius=Radius.LG,
+        foreground_decoration=outline,
+        shadow=shadow,
         height=height,
         # 不定高时容器贴孩子尺寸，对齐没意义；定高时才把内容居中
         alignment=ui.Alignment.CENTER_LEFT,

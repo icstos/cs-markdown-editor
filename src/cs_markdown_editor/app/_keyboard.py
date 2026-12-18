@@ -60,6 +60,7 @@ def build_keyboard(ctx: KeyboardEnv):
             "save": ctx.save_doc,
             "save_as": ctx.save_as_doc,
             "new": ctx.new_doc,
+            "rename": ctx.rename_focused_item,
             "open": ctx.open_doc,
             "open_folder": ctx.open_folder,
             "toggle_sidebar": ctx.toggle_sidebar,
@@ -95,6 +96,9 @@ def build_keyboard(ctx: KeyboardEnv):
             "git_panel": ctx.git_open_panel,
             "git_commit": lambda: ctx.git_commit(False),
             "git_commit_all": lambda: ctx.git_commit(True),
+            # 行内重命名输入框里按 Esc：取消重命名（由焦点域名 DOMAIN_FILE_RENAME 门控，
+            # 只在重命名输入框聚焦时生效，不影响其他原生输入框）
+            "file_rename_cancel": ctx.cancel_sidebar_rename,
             # Escape 关闭 Git 覆盖层（差异视图 / 分支面板）。返回 True 表示已消费，
             # 分发器据此在常规分发之前拦截（覆盖层才是当前"前台"）。
             "git_escape": ctx.git_escape,

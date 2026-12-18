@@ -30,7 +30,7 @@ from cs_markdown_editor.services.html_to_markdown import html_to_markdown
 from cs_markdown_editor.services.shortcuts import ShortcutManager, matches
 from cs_markdown_editor.views._combo import combo as key_combo
 from cs_markdown_editor.views._combo import extract_printable_char
-from cs_markdown_editor.views.native_scope import DOMAIN_GIT_COMMIT
+from cs_markdown_editor.views.native_scope import DOMAIN_FILE_RENAME, DOMAIN_GIT_COMMIT
 
 # 不应触发"打字替换 outward 选区"的按键（修饰/导航/功能键等）
 
@@ -58,6 +58,8 @@ _GLOBAL_ACTIONS: tuple[tuple[str, str, str], ...] = (
     ("save", "ctrl+s", "task"),
     ("save_as", "ctrl+shift+s", "task"),
     ("new", "ctrl+n", "cb"),
+    # 侧边栏文件 / 文件夹焦点行原位重命名（VSCode 风格 F2）
+    ("rename", "f2", "cb"),
     ("open_settings", "ctrl+comma", "cb"),
     ("toggle_word_wrap", "alt+z", "cb"),
     ("zoom_in", "ctrl+shift+=", "cb"),
@@ -746,6 +748,12 @@ class KeyDispatcher:
         browse_sc = self._shortcut_mgr.get("browse")
         # Git 提交框内的提交快捷键：必须早于动作表（原因见 _handle_git_commit_box）
         if self._handle_git_commit_box(combo, cb):
+            return
+        # 文件树行内重命名输入框：Esc 取消（不提交），其余按键交输入框 / 全局表。
+        if self._focused_domain() == DOMAIN_FILE_RENAME and combo == "esc":
+            fn = cb.get("file_rename_cancel")
+            if fn is not None:
+                fn()
             return
         # Ctrl+F / Ctrl+Shift+F 的浮层优先分支：必须早于动作表，否则会被表内
         # focus_search 抢先命中。浮层自身的输入框也在外来输入域内，

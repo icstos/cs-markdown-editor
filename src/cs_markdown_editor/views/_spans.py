@@ -19,7 +19,39 @@ from cs_markdown_editor.utils.segment_helpers import (
     split_seg_for_display,
 )
 from cs_markdown_editor.views.pixel_layout import VisualLine
-from cs_markdown_editor.views.segment_view import raw_to_visible_spans
+from cs_markdown_editor.views.segment_view import raw_to_visible_spans, selection_highlight_bg
+
+
+def blank_line_spans(
+    raw: str,
+    style: ui.TextStyle,
+    outward_range: tuple[int, int] | None,
+) -> list[ui.TextSpan]:
+    """空白行文本 spans：空行占位单空格；仅空格行按原始空格渲染并支持字符级选区。
+
+    - raw 为空：返回单个空格占位 span（保持行盒高度，可承载光标）；
+    - raw 仅空格：按原始空格输出，宽度与光标偏移测量（raw 偏移）对齐；
+      落入 outward_range 的空格字符铺选区底色（与正文同一取色口），
+      未选中的前后部分保持原样式。
+    行尾换行符的选中色块由渲染层单独叠加，不占文本宽度。
+    """
+    if not raw:
+        return [ui.TextSpan(" ", style=style)]
+    if outward_range is None:
+        return [ui.TextSpan(raw, style=style)]
+    n = len(raw)
+    s = max(0, min(outward_range[0], n))
+    e = max(0, min(outward_range[1], n))
+    if e <= s:
+        return [ui.TextSpan(raw, style=style)]
+    selected_style = replace(style, bgcolor=selection_highlight_bg())
+    spans: list[ui.TextSpan] = []
+    if s > 0:
+        spans.append(ui.TextSpan(raw[:s], style=style))
+    spans.append(ui.TextSpan(raw[s:e], style=selected_style))
+    if e < n:
+        spans.append(ui.TextSpan(raw[e:], style=style))
+    return spans
 
 
 def spans_with_highlight(

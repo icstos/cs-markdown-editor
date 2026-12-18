@@ -263,6 +263,46 @@ def range_hits_fence(lines: list[Line], li_a: int, li_b: int) -> bool:
     return any(is_fence(lines[i]) for i in range(lo, hi + 1))
 
 
+def _blank_line_selected(
+    li: int, a_li: int, a_off: int, b_li: int, b_off: int,
+) -> bool:
+    """空白行（空 / 仅空格）是否参与选区（纯判定，供高亮映射使用）。
+
+    空白行没有可见字符，必须把「被选区跨过」与「选区终点恰在行首」区分开：
+    - 单行选区：首尾偏移不同才算有选区；
+    - 选区从本行向下跨出：本行属于选区（含空行锚点 a_off == 0）；
+    - 选区在本行结束：终点在行首（b_off == 0）不含本行，落在行内才含；
+    - 严格介于首尾之间的行：整行被跨过，必选中。
+
+    仅空格行内的空格按真实选区范围做字符级高亮；行尾换行符是否选中是另一
+    维度，由 `_outward_eol_selected` 单独判定。
+    """
+    if a_li == b_li:
+        return a_off != b_off
+    if li == a_li:
+        return True
+    if li == b_li:
+        return b_off > 0
+    return a_li < li < b_li
+
+
+def _outward_eol_selected(
+    li: int, outward_sel: tuple[int, int, int, int] | None,
+) -> bool:
+    """本行行尾的换行符是否在选区内（纯判定）。
+
+    换行符位于行 li 末尾、行 li+1 开头；选区（自动归一化）跨到后续行
+    即 b_li > li 时，该换行符才被选中。单行选区、选区终点行的换行符
+    都不在内；锚点行的换行符随向下跨越被选中。
+    """
+    if outward_sel is None:
+        return False
+    a_li, a_off, b_li, b_off = outward_sel
+    if (a_li, a_off) > (b_li, b_off):
+        a_li, a_off, b_li, b_off = b_li, b_off, a_li, a_off
+    return a_li <= li < b_li
+
+
 def _build_highlight_map(
     lines: list[Line], outward_sel: tuple[int, int, int, int] | None,
 ) -> dict[int, tuple[int, int]]:
@@ -280,6 +320,12 @@ def _build_highlight_map(
       若照抄边界规则，块会得到 (0, 0) 这种零长度区间 —— 整块渲染不出任何选中态，
       而它明明是选区的一部分。
     整块参与后，`outward_range` 非空即"本块被选中"，渲染层据此整块着色。
+
+    **空白行（空 / 仅空格）同样以「出现即选中」表达**：空白行没有字符可铺
+    字形底色，渲染层看到 outward_range 非空就在行尾画一个代表换行符的
+    「空字符」选中色块。因此映射只为真正被选区覆盖的空白行写入条目
+    （规则见 `_blank_line_selected`），终点在行首的空白行与零长度选区不写入
+    ——否则一拖过行首就会多亮一行。
     """
     if outward_sel is None:
         return {}
@@ -291,10 +337,23 @@ def _build_highlight_map(
     hi = min(b_li, n - 1)
     result: dict[int, tuple[int, int]] = {}
     for li in range(lo, hi + 1):
-        line_raw_len = len(line_raw(lines[li]))
+        raw = line_raw(lines[li])
+        line_raw_len = len(raw)
         if is_fence(lines[li]):
             # 围栏块：整块原子参与（见 docstring）
             result[li] = (0, line_raw_len)
+        elif not raw.strip():
+            # 空白行：只写入确实参与选区的行（见 docstring），并保留真实字符级
+            # 范围（仅空格行选中部分空格时只铺那一截）；空行 raw_len=0 恒为 (0,0)。
+            if _blank_line_selected(li, a_li, a_off, b_li, b_off):
+                if li == a_li and li == b_li:
+                    result[li] = (a_off, b_off)
+                elif li == a_li:
+                    result[li] = (a_off, line_raw_len)
+                elif li == b_li:
+                    result[li] = (0, b_off)
+                else:
+                    result[li] = (0, line_raw_len)
         elif li == a_li and li == b_li:
             result[li] = (a_off, b_off)
         elif li == a_li:

@@ -426,6 +426,8 @@ def LineView(
     on_line_size_change: Callable[[int, float], None] | None = None,
     # 向外选区
     outward_range: tuple[int, int] | None = None,
+    # 本行行尾换行符是否在选区内（空白行用空字符色块表示换行符选中）
+    outward_eol_selected: bool = False,
     on_extend_outward: Callable[[int, int], None] | None = None,
     on_clear_outward: Callable[[], None] | None = None,
     shift_pressed_ref: ui.Ref | None = None,
@@ -809,6 +811,7 @@ def LineView(
         on_pan_update=on_pan_update,
         on_toggle_task=on_toggle_task,
         outward_range=outward_range,
+        outward_eol_selected=outward_eol_selected,
         on_extend_outward=on_extend_outward,
         on_clear_outward=on_clear_outward,
         shift_pressed_ref=shift_pressed_ref,

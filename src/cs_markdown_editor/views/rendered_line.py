@@ -67,6 +67,7 @@ from cs_markdown_editor.views.pixel_layout import (
     _line_visual_layout,
     hit_test_line_x_raw,
 )
+from cs_markdown_editor.views.segment_view import selection_highlight_bg
 
 
 def RenderedLine(
@@ -87,6 +88,8 @@ def RenderedLine(
     on_toggle_task: Callable[[int], None] | None = None,
     # 向外选区
     outward_range: tuple[int, int] | None = None,
+    # 本行行尾换行符是否在选区内（空白行用空字符色块表示换行符选中）
+    outward_eol_selected: bool = False,
     on_extend_outward: Callable[[int, int], None] | None = None,
     on_clear_outward: Callable[[], None] | None = None,
     shift_pressed_ref: ui.Ref | None = None,
@@ -348,11 +351,40 @@ def RenderedLine(
 
     # ============ 空行 ============
     if line.block_type == BlockType.BLANK or not _line_helpers._has_visible_text(line):
-        spans = [ui.TextSpan(" ", style=style)]
+        raw = line.raw or ""
+        # 空行 = 单空格占位；仅空格行 = 真实空格文本（选区按字符级铺色）
+        spans = _spans.blank_line_spans(raw, style, outward_range)
         ww, vlines = _get_vlayout()
         r2f = _spans.build_raw_to_flat_map(line, cursor_off, outward_range)
         content = _spans.maybe_stack_multi(spans, r2f, vlines, cursor_overlay,
                                      base, line_height, ww, style)
+        if outward_eol_selected:
+            # 行尾换行符被选中：以「空字符」窄色块表达（不铺满整行）。位置取
+            # 末视觉行行尾（空行 raw="" 时 x=0；仅空格行 x=空格实际宽度，
+            # 与光标行尾对齐）；宽度为一个空格的字符格宽。
+            last_vline = vlines[-1] if vlines else None
+            marker_x = (
+                last_vline.offsets_x[-1]
+                if last_vline is not None and last_vline.offsets_x
+                else 0.0
+            )
+            marker_y = (last_vline.vline_idx * base * line_height) if last_vline else 0.0
+            cell_w = max(measure_text_width(" ", FONT_MAIN, base), 2.0)
+            stack_h = max(1, len(vlines)) * base * line_height
+            content = ui.Stack(
+                controls=[
+                    content,
+                    ui.Container(
+                        left=marker_x,
+                        top=marker_y,
+                        width=cell_w,
+                        height=base * line_height,
+                        bgcolor=selection_highlight_bg(),
+                    ),
+                ],
+                width=float("inf"),
+                height=stack_h,
+            )
         return ui.GestureDetector(
             content=content, on_tap=_on_tap,
             on_pan_start=_on_pan_start, on_pan_update=_on_pan_update,

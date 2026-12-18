@@ -65,6 +65,7 @@ from typing import Any
 from cs_markdown_editor.models.document import BlockType
 from cs_markdown_editor.services.frontmatter import presets_from_settings
 from cs_markdown_editor.views._block_frame import line_key
+from cs_markdown_editor.views._editor_helpers import _outward_eol_selected
 from cs_markdown_editor.views.editor._helpers import _build_diff_gap
 from cs_markdown_editor.views.line_view import LineView
 from cs_markdown_editor.views.table_view import TableView
@@ -205,6 +206,7 @@ def build_line_controls(
     code_diff_gaps = ctx.code_diff_gaps
     code_diff_ranges = ctx.code_diff_ranges
     diff_side = ctx.diff_side
+    outward_sel = ctx.outward_sel
     # 行控件复用（props 全等的行直接复用上一版对象，见 views/_row_cache.py）
     row_cache = ctx.line_rows
     # 文档头预置值：frontmatter 属性卡的类型/标签/系列多选选项（一份供所有行）
@@ -329,6 +331,7 @@ def build_line_controls(
                 "on_jump_to": stable_cbs["on_jump_to"],
                 "on_line_size_change": stable_cbs["on_line_size_change"],
                 "outward_range": highlight_map.get(i),
+                "outward_eol_selected": _outward_eol_selected(i, outward_sel),
                 "on_extend_outward": stable_cbs["on_extend_outward"],
                 "on_clear_outward": stable_cbs["on_clear_outward"],
                 "shift_pressed_ref": shift_pressed_ref,

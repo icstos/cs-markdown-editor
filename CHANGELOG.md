@@ -4,6 +4,31 @@
 
 ## [未发布]
 
+### 2026-12-18 修复：拖拽多行选区跨过空行 / 仅空格行时显示行尾换行符选中色块
+
+诉求原文：「鼠标拖拽选中多行时，若行为空（或仅有空格）、仍需显示对应选中视觉效果。」
+修正口径：「不是渲染整行，而是以选中空字符形式选中行尾的换行符。」
+补充口径：「空行中的空格也需要有正常的选中效果并验证换行符选中效果。」
+
+#### 根因
+
+空白行（空 / 仅空格）走 `RenderedLine` 的空白行分支，只渲染一个空格占位、完全忽略 `outward_range`；
+且 `_build_highlight_map` 对空行给出的 `(0, 0)` 与「选区终点恰在行首」无法区分，不能直接拿
+`outward_range is not None` 当选中判据。
+
+#### 修复
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/_editor_helpers.py` | 新增纯判定 `_blank_line_selected`（空白行是否参与选区）与 `_outward_eol_selected`（本行行尾换行符是否被跨行选区选中，仅 `b_li > li` 为真）；`_build_highlight_map` 对空白行保留真实字符级范围（仅空格行只铺选中那段空格），空行恒 `(0,0)` |
+| `views/_spans.py` | 新增 `blank_line_spans(raw, style, outward_range)`：空行单空格占位；仅空格行按原始空格渲染（宽度与光标 raw 偏移一致）并对落入选区范围的空间字符铺常规选区底色（`selection_highlight_bg`） |
+| `views/rendered_line.py` + `line_view.py` + `editor/_render.py` | 下发 `outward_eol_selected` prop；空白行分支在换行符真被选中时，于行尾（末视觉行实际行尾 x）叠一个空字符窄色块：宽 = 一个空格字符宽（保底 2px）、高 = `base*line_height`，不铺满整行 |
+| `tests/test_blank_line_selection.py` | 新增覆盖：选区/换行符判定规则表、映射中间空行 / 锚点 / 终点行首 / 零长度 / 仅空格局部与端点范围、真实 `LineView` 渲染中空格字符级选中与换行符色块位置/宽度/高度/选中色，以及未选中无装饰 |
+
+#### 验收
+
+- `tests/test_blank_line_selection.py`（11 项）全部通过；`tests/test_editor_helpers.py`、`tests/test_code_block_selection.py`、`tests/test_line_view_render.py` 既有用例无回归；`ruff check` 通过。
+
 ### 2026-12-18 调整：头部文案缩写为「元数据」+ 收起态单行摘要替代头部
 
 诉求原文：「1、{}YAML前置元数据 在界面上的描述缩写为元数据。2、元数据收起状态时，直接把内容行替代 “{}YAML前置元数据”（即收起时只有一行）」

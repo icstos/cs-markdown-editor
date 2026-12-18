@@ -26,6 +26,7 @@ import ui
 from cs_markdown_editor.models.document import Document
 from cs_markdown_editor.services import shortcut
 from cs_markdown_editor.services.file_io import read_text_auto, read_text_detailed
+from cs_markdown_editor.services.file_ops import unique_new_name
 from cs_markdown_editor.services.file_tree import (
     collect_text_paths,
     file_icon,
@@ -202,11 +203,16 @@ def _inline_name_field(
     native_ref: ui.Ref | None,
     on_change: Callable[[str], None] | None,
     on_commit: Callable[[str | None], None] | None,
+    field_ref: ui.Ref | None = None,
 ) -> ui.Control:
     """文件名原位编辑框：预填原名并全选，回车 / 失焦提交，Esc 由分发器取消。
 
     不用受控 state 逐键回写（每次击键重渲染会重建 TextField 丢焦点）：输入文本只记
     入 ref，回调在提交时读取；只有进入 / 退出编辑才变更 state。
+
+    field_ref：输入框引用。Flutter 的 ``autofocus`` 只在焦点域里没有别的焦点时
+    才生效（编辑器光标常已持有焦点）→ 由 Sidebar 的 effect 经此 ref 主动
+    ``focus()``，进入修改态时把键盘焦点放在输入框并激活编辑光标。
     """
     focus_h, _blur_h = native_focus_hooks(native_ref, DOMAIN_FILE_RENAME)
 
@@ -252,6 +258,7 @@ def _inline_name_field(
         on_submit=_on_submit,
         on_blur=_on_blur,
         on_focus=_on_focus,
+        ref=field_ref,
         expand=True,
     )
 
@@ -366,6 +373,12 @@ def _render_files_panel(
     on_focus_item: Callable[[str | None], None] | None = None,
     on_rename_change: Callable[[str], None] | None = None,
     on_rename_commit: Callable[[str | None], None] | None = None,
+    # 行内新建（新建文件 / 新建文件夹）：状态 + 输入回调（同重命名，不逐键回写 state）
+    creating: dict | None = None,
+    on_create_change: Callable[[str], None] | None = None,
+    on_create_commit: Callable[[str | None], None] | None = None,
+    # 行内输入框（重命名 / 新建共用）的控件引用：Sidebar 的 effect 据此主动聚焦
+    inline_field_ref: ui.Ref | None = None,
     on_filter_focus: Callable[[], None] | None = None,
 ) -> ui.Control:
     """文件面板：有根目录显示文件树+过滤；否则显示最近文件列表。
@@ -398,6 +411,8 @@ def _render_files_panel(
     ``renaming_path`` 是正在原位改名的行（名称控件换成预填且全选的输入框），
     输入过程中不逐键回写 state，仅通过 ``on_rename_change`` 记入 ref，
     回车 / 失焦由 ``on_rename_commit`` 提交，Esc 由分发器取消。
+    ``creating`` 是行内新建的虚拟行（不落盘就显示在目标文件夹下）：名称同样
+    换成预填全选的输入框，回车 / 失焦由 ``on_create_commit`` 生成创建。
     """
 
     def _cached(key: str, props: dict, make: Callable[[], ui.Control]) -> ui.Control:
@@ -455,7 +470,41 @@ def _render_files_panel(
             if on_rename_commit is not None
             else None
         )
-        return _inline_name_field(rename_seed, c, native_ref, on_change, on_commit)
+        return _inline_name_field(
+            rename_seed, c, native_ref, on_change, on_commit, inline_field_ref
+        )
+
+    def _pending_row(indent: int) -> ui.Control:
+        """行内新建的虚拟行：与普通行同构，只是名称换成输入框。
+
+        不进右键菜单 / 拖拽（尚未落盘的文件没有右键对象）。
+        """
+        seed = (creating or {}).get("seed") or ""
+        field = _inline_name_field(
+            seed, c, native_ref, on_create_change, on_create_commit,
+            inline_field_ref,
+        )
+        if (creating or {}).get("kind") == "folder":
+            return _dir_row(
+                name=seed,
+                chevron_icon=ui.Icons.CHEVRON_RIGHT,
+                folder_icon=ui.Icons.CREATE_NEW_FOLDER,
+                indent=indent,
+                c=c,
+                on_click=None,
+                rename_field=field,
+            )
+        return _file_row(
+            name=seed,
+            name_tooltip=seed,
+            icon_name=ui.Icons.NOTE_ADD,
+            icon_color=c.muted,
+            is_active=False,
+            indent=indent,
+            c=c,
+            on_click=None,
+            rename_field=field,
+        )
 
     # 无根目录：最近文件列表
     if not root_dir:
@@ -590,7 +639,45 @@ def _render_files_panel(
     )
     can_drag = on_file_drop is not None
 
-    if not flat:
+    # 行内新建的虚拟行插入点：目标目录行的紧后（根级 → 最前）；找不到目标目录
+    # （目录被藏起 / 不在本树）时 pending_at 保持 -1，由 Sidebar 的收敛逻辑取消。
+    pending_at = -1
+    pending_indent = 0
+    if creating and root_dir:
+        tgt = os.path.abspath(creating.get("dir") or "")
+        tgt_nc = os.path.normcase(tgt)
+        root_nc = os.path.normcase(os.path.abspath(root_dir))
+        if tgt_nc == root_nc:
+            pending_at, pending_indent = 0, Spacing.XL
+        else:
+            for _i, (_k, _n, _ab, _d) in enumerate(flat):
+                if (
+                    _k == "dir"
+                    and _ab
+                    and os.path.normcase(os.path.abspath(_ab)) == tgt_nc
+                ):
+                    # 插在该文件夹行的紧后 = 其子项层级（缩进 + 1 层）
+                    pending_at = _i + 1
+                    pending_indent = (_d + 1) * 14 + Spacing.XL
+                    break
+
+    def _pending_control() -> ui.Control:
+        """行内新建虚拟行的缓存控件：seed / 缩进 / 主题不变 → 复用同一对象。"""
+        st = creating or {}
+        return _cached(
+            f"pending:{st.get('token')}",
+            {
+                "kind": "pending",
+                "create_kind": st.get("kind"),
+                "dir": st.get("dir"),
+                "seed": st.get("seed"),
+                "indent": pending_indent,
+                "theme": c,
+            },
+            lambda: _pending_row(pending_indent),
+        )
+
+    if not flat and pending_at < 0:
         # flat 为空可能是真无文件，也可能是异步扫描进行中（首帧）。
         # 有过滤词时提示无匹配，否则提示无文件（异步加载完成后 fs_version 变化会刷新）。
         body: ui.Control = _empty_hint(
@@ -599,7 +686,9 @@ def _render_files_panel(
         )
     else:
         rows = []
-        for kind, name, abspath, depth in flat:
+        for _row_idx, (kind, name, abspath, depth) in enumerate(flat):
+            if _row_idx == pending_at and creating:
+                rows.append(_pending_control())
             indent = depth * 14 + Spacing.XL
             if kind == "file":
                 # 快捷方式：解析指向的可编辑文本目标（有 mtime/size 缓存，仅 .lnk 读盘）。
@@ -838,6 +927,10 @@ def _render_files_panel(
                 rows.append(
                     _cached(f"dir:{abspath}", _dir_props, _make_dir_row)
                 )
+        if pending_at >= 0 and pending_at == len(flat) and creating:
+            # 目标目录展开后其子项都在 flat 里 → 插在幂等位置（末尾）；
+            # 同目录最后一个分支的尾部插入由循环内 pending_at 匹配接管
+            rows.append(_pending_control())
         # 收尾：淘汰本轮没出现的行（被删除 / 折叠 / 被过滤掉的行）——
         # 缓存规模恒等于当前可见行数；同时清掉它们留在拖拽注册表里的旧条目
         # （id() 会被回收复用，旧条目指向的 Draggable 已不在树里）。
@@ -1411,8 +1504,10 @@ def Sidebar(
     git_panel: ui.Control | None = None,
     # 文件/文件夹重命名提交：(path, new_name) -> new_path | None（成功返回新路径）
     on_rename_item: Callable[[str, str], str | None] | None = None,
+    # 行内新建提交：(dir_path, kind, name) -> new_path | None（成功返回新路径）
+    on_create_item: Callable[[str, str, str], str | None] | None = None,
     # 供 KeyDispatcher / App 稳定闭包桥接：Sidebar 渲染期写入
-    # {request_rename, rename_focused, cancel_rename, clear_focus} 四个回调
+    # {request_rename, rename_focused, request_create, cancel_rename, clear_focus}
     file_actions_ref: ui.Ref | None = None,
 ):
     """左侧管理面板（横向四列布局第二列）：文件 / 搜索面板由功能栏（第一列）切换，右侧可拖拽调宽。
@@ -1490,10 +1585,45 @@ def Sidebar(
     focused_path, set_focused_path = ui.use_state(None)
     renaming_path, set_renaming_path = ui.use_state(None)
     rename_seed, set_rename_seed = ui.use_state("")
+    # 行内新建（新建文件 / 新建文件夹）：None 或
+    # {"dir": 目标目录, "kind": "file"|"folder", "seed": 默认名, "token": 序号}
+    # 输入过程不逐键写 state（同重命名）；回车 / 失焦才落盘创建。
+    creating, set_creating = ui.use_state(None)
     focused_path_ref = ui.use_ref(None)
     renaming_active_ref = ui.use_ref(None)
     rename_draft_ref = ui.use_ref("")
+    creating_ref = ui.use_ref(None)
+    create_draft_ref = ui.use_ref("")
+    create_token_ref = ui.use_ref(0)
     focused_path_ref.current = focused_path
+    creating_ref.current = creating
+
+    # 行内输入框引用（重命名 / 行内新建共用）：进入修改态后由 effect 主动聚焦。
+    # autofocus 不够用——Flutter 的 autofocus 只在焦点域里没有其他焦点时才生效，
+    # 而编辑器光标 TextField 往往仍持有焦点 → 输入框拿不到光标（需显式 focus()）。
+    inline_field_ref = ui.use_ref(None)
+
+    async def _focus_inline_field():
+        if renaming_path is None and creating is None:
+            return
+        field = inline_field_ref.current
+        if field is None:
+            return
+        with contextlib.suppress(Exception):
+            await field.focus()
+        # 客户端在下一帧才应用新控件树：重建 / 焦点交接可能把这次 focus 冲掉
+        # （同 editor 换行后补焦的时序）→ 稍后再确认一次，仅当仍处于修改态
+        # 且输入框未换人时补焦（避免误聚焦已退出会话的旧输入框）。
+        await asyncio.sleep(0.08)
+        if (
+            renaming_active_ref.current is None
+            and creating_ref.current is None
+        ) or inline_field_ref.current is not field:
+            return
+        with contextlib.suppress(Exception):
+            await field.focus()
+
+    ui.use_effect(_focus_inline_field, [renaming_path, creating])
 
     def _set_focus(path: str | None) -> None:
         """设置焦点行：ref 先同步（同一事件内后续回调可立即读到），再写 state。
@@ -1524,13 +1654,51 @@ def Sidebar(
             native_input_ref.current = None
 
     def _focus_item(path: str | None) -> None:
-        """行点击 / 过滤框聚焦时切换焦点；正在改名就先提交再离开（点击其他行
+        """行点击 / 过滤框聚焦时切换焦点；正在改名或新建就先提交再离开（点击其他行
         或过滤框即提交，符合资源管理器 / VSCode 直觉）。"""
+        if creating_ref.current is not None:
+            _commit_inline_create()
         active = renaming_active_ref.current
         if path != active:
             if active is not None:
                 _commit_inline_rename()
             _set_focus(path)
+
+    def _on_create_change(value: str) -> None:
+        """行内新建输入变更：只记入 ref（不写 state，避免逐键重渲染丢焦点）。"""
+        if creating_ref.current is None:
+            return
+        create_draft_ref.current = value or ""
+
+    def _cancel_inline_create() -> None:
+        """退出行内新建（Esc / 面板隐藏）：不生成任何文件。"""
+        if creating_ref.current is None:
+            return
+        creating_ref.current = None
+        _clear_rename_token()
+        set_creating(None)
+
+    def _commit_inline_create(value: str | None = None) -> None:
+        """回车 / 失焦提交新建：空名视为取消，其余落盘创建并聚焦新行。
+
+        与重命名同样先退出编辑态再调回调（回调内部可能打开新文件 / 刷新树）。
+        """
+        state = creating_ref.current
+        if state is None:
+            return
+        if value is not None:
+            create_draft_ref.current = value
+        draft = (create_draft_ref.current or "").strip()
+        creating_ref.current = None
+        _clear_rename_token()
+        set_creating(None)
+        if not draft:
+            return
+        new_path = None
+        if on_create_item is not None:
+            new_path = on_create_item(state["dir"], state["kind"], draft)
+        if new_path:
+            _set_focus(new_path)
 
     def _on_rename_change(path: str | None, value: str) -> None:
         """行内输入变更：只记入 ref（不写 state，避免逐键重渲染丢焦点）。"""
@@ -1544,6 +1712,11 @@ def Sidebar(
         renaming_active_ref.current = None
         _clear_rename_token()
         set_renaming_path(None)
+
+    def _cancel_inline_edit() -> None:
+        """Esc 取消：退出正在进行的重命名或新建（都不落盘）。"""
+        _cancel_inline_rename()
+        _cancel_inline_create()
 
     def _commit_inline_rename(
         path: str | None = None, value: str | None = None
@@ -2112,16 +2285,98 @@ def Sidebar(
     def _rename_focused() -> None:
         _request_rename_path(None)
 
+    def _dir_is_visible(dir_path: str | None) -> bool:
+        """目录当前是否在文件树里有行（根目录自身视为可见）。"""
+        if not dir_path or not root_dir:
+            return False
+        tgt = os.path.normcase(os.path.abspath(dir_path))
+        if tgt == os.path.normcase(os.path.abspath(root_dir)):
+            return True
+        return any(
+            k == "dir"
+            and ab
+            and os.path.normcase(os.path.abspath(ab)) == tgt
+            for k, _n, ab, _d in flat
+        )
+
+    def _request_create(
+        kind: str, hint_dir: str | None = None, use_focus: bool = True
+    ) -> bool:
+        """进入行内新建（不弹对话框）：按焦点定位目标文件夹，输入框预填默认名。
+
+        位置优先级（“根据焦点在相应文件夹下创建”）：
+        - 焦点在文件夹行 → 该文件夹内；
+        - 焦点在文件行 → 该文件所在目录；
+        - 无焦点 → 调用方给的 hint_dir（右键菜单的路径 / 工作区根目录）。
+        默认名取不冲突的唯一值（新建文件.md / 新建文件夹），输入框进入修改态、
+        回车落盘创建（见 _commit_inline_create）。
+
+        不可行时返回 False（面板不可见 / 无工作区 / 目标目录不在树内），
+        由调用方回退到输入对话框。
+        """
+        if kind not in ("file", "folder"):
+            return False
+        if not sidebar_open or active_panel != "files" or not root_dir:
+            return False
+        # 已有行内会话（改名 / 新建）先提交，再开新的（一个时刻只有一支输入框）
+        if renaming_active_ref.current is not None:
+            _commit_inline_rename()
+        if creating_ref.current is not None:
+            _commit_inline_create()
+        focused = focused_path_ref.current if use_focus else None
+        target: str | None = None
+        if focused and os.path.exists(focused):
+            target = focused if os.path.isdir(focused) else os.path.dirname(focused)
+        if not target:
+            target = hint_dir or root_dir
+        if not target or not os.path.isdir(target):
+            return False
+        try:
+            rel = os.path.relpath(target, root_dir)
+        except ValueError:
+            return False  # Windows 跳盘符：不在工作区树内
+        if rel.startswith("..") or os.path.isabs(rel):
+            return False
+        target = os.path.abspath(target)
+        # 展开目标目录的祖先链（含自身），确保新行出现
+        ancestors: set[str] = set()
+        if rel not in (".", ""):
+            cur = root_dir
+            for part in rel.split(os.sep):
+                cur = os.path.join(cur, part)
+                ancestors.add(cur)
+        if ancestors:
+            current = set(expanded_dirs_ref.current)
+            if not ancestors <= current:
+                set_expanded_dirs(frozenset(current | ancestors))
+        if file_filter.strip():
+            set_file_filter("")  # 过滤会藏起目标目录 → 清空保证新行可见
+        seed = unique_new_name(target, kind)
+        create_token_ref.current += 1
+        state = {
+            "dir": target,
+            "kind": kind,
+            "seed": seed,
+            "token": create_token_ref.current,
+        }
+        creating_ref.current = state
+        create_draft_ref.current = seed
+        set_creating(state)
+        return True
+
     def _clear_focus() -> None:
         if renaming_active_ref.current is not None:
             _commit_inline_rename()
+        if creating_ref.current is not None:
+            _commit_inline_create()
         _set_focus(None)
 
     if file_actions_ref is not None:
         file_actions_ref.current = {
             "request_rename": _request_rename_path,
             "rename_focused": _rename_focused,
-            "cancel_rename": _cancel_inline_rename,
+            "request_create": _request_create,
+            "cancel_rename": _cancel_inline_edit,
             "clear_focus": _clear_focus,
         }
 
@@ -2129,11 +2384,15 @@ def Sidebar(
         """面板不可见 / 重命名行被隐藏时收敛焦点与重命名态（状态一致性）。"""
         if active_panel != "files" or not sidebar_open:
             _cancel_inline_rename()
+            _cancel_inline_create()
             _set_focus(None)
             return
         p = renaming_active_ref.current
         if p is not None and not _is_visible_path(p):
             _cancel_inline_rename()
+        st = creating_ref.current
+        if st is not None and not _dir_is_visible(st["dir"]):
+            _cancel_inline_create()
 
     ui.use_effect(
         _reconcile_file_focus, [flat, root_dir, active_panel, sidebar_open]
@@ -2202,13 +2461,16 @@ def Sidebar(
         "on_focus_item": _focus_item,
         "on_rename_change": _on_rename_change,
         "on_rename_commit": _commit_inline_rename,
+        "on_create_change": _on_create_change,
+        "on_create_commit": _commit_inline_create,
         "on_filter_focus": _clear_focus,
     }
     _PANEL_CB_KEYS = (
         "set_file_filter", "on_open_file", "on_file_context_action",
         "on_close_folder", "on_toggle_dir", "on_open_external",
         "on_file_drop", "set_highlight_dir", "on_focus_item",
-        "on_rename_change", "on_rename_commit", "on_filter_focus",
+        "on_rename_change", "on_rename_commit",
+        "on_create_change", "on_create_commit", "on_filter_focus",
     )
 
     def _make_panel_cbs():
@@ -2268,6 +2530,10 @@ def Sidebar(
             on_focus_item=_panel_cbs["on_focus_item"],
             on_rename_change=_panel_cbs["on_rename_change"],
             on_rename_commit=_panel_cbs["on_rename_commit"],
+            creating=creating,
+            on_create_change=_panel_cbs["on_create_change"],
+            on_create_commit=_panel_cbs["on_create_commit"],
+            inline_field_ref=inline_field_ref,
             on_filter_focus=_panel_cbs["on_filter_focus"],
         )
     elif active_panel == "git" and git_panel is not None:

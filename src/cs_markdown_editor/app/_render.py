@@ -248,6 +248,7 @@ def build_render(ctx) -> ui.Control:
         on_file_context_action=ctx.on_sidebar_context_action,
         # 文件树原位重命名（F2 / 右键重命名）提交：成功返回新路径
         on_rename_item=ctx.rename_sidebar_item,
+        on_create_item=ctx.create_sidebar_item,
         file_actions_ref=ctx.sidebar_tree_ref,
         # VSCode 风格文件树拖拽：文件/文件夹移动到目标文件夹
         on_file_drop=ctx.move_fs_item,

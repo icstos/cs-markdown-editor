@@ -199,6 +199,10 @@ class AppContext:
     on_sidebar_context_action: Callable = field(default=lambda *a: None)
     # 侧边栏文件/文件夹原位重命名提交：(path, new_name) -> new_path | None
     rename_sidebar_item: Callable = field(default=lambda *a: None)
+    # 行内新建提交：(dir_path, kind, name) -> new_path | None
+    create_sidebar_item: Callable = field(default=lambda *a: None)
+    # 请求进入行内新建：(kind, hint_dir=None, use_focus=True) -> bool（False 时调用方回退对话框）
+    request_sidebar_create: Callable = field(default=lambda *a: False)
     # 桥接 Sidebar 文件树动作（F2 / 右键重命名 / Esc 取消 / 编辑器聚焦清焦点）
     sidebar_tree_ref: Any = field(default=None)
     rename_focused_item: Callable = field(default=lambda: None)

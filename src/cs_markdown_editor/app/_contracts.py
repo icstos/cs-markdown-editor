@@ -98,6 +98,7 @@ class FileDialogsEnv(Protocol):
     open_file_by_path: Callable[..., Any]
     page_ref: ui.Ref
     request_close: Callable[..., Any]
+    request_sidebar_create: Callable[..., Any]
     request_sidebar_rename: Callable[..., Any]
     save_doc: Callable[..., Any]
     select_for_compare: Callable[..., Any]

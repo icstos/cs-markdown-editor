@@ -279,3 +279,37 @@ def test_rename_editing_visual_is_stronger_than_focus_and_normal():
     assert editing.foreground_decoration is not None
     assert editing.shadow, "编辑态应有聚焦环，与聚焦行明显区分"
     assert editing.bgcolor != focused.bgcolor
+
+
+# ---------------- 5. 进入修改态后主动聚焦输入框 ----------------
+
+
+def _spy_textfield_focus(monkeypatch):
+    calls: list = []
+
+    async def _record(self):
+        calls.append(self)
+
+    monkeypatch.setattr(ft.TextField, "focus", _record)
+    return calls
+
+
+def test_entering_rename_focuses_inline_field_with_caret(monkeypatch, app):
+    """按 F2 进入修改态：必须显式把键盘焦点交给输入框并激活编辑光标。
+
+    仅靠 autofocus 不够——Flutter 的 autofocus 只在焦点域里没有其他焦点时生效，
+    编辑器光标 TextField 仍持有焦点时新输入框拿不到光标。
+    """
+    h, _ctx, _ws = app
+    calls = _spy_textfield_focus(monkeypatch)
+    h.interact(_row_click(h, "alpha"), None)
+    _settle(h)
+    _press(h, "F2")
+    _settle(h)
+    field = _inline_fields(h, "alpha.md")[0]
+    assert field in calls, "进入修改态后应调用输入框的 focus()"
+    assert calls.count(field) >= 1
+    assert field.selection is not None
+    assert field.selection.extent_offset == len("alpha.md"), "聚焦后仍全选原名"
+    # 补焦：客户端应用新树后的第二次确认（同一次 effect 内完成，会话仍活跃）
+    assert calls.count(field) >= 2, "应补焦一次，防止客户端重建把焦点冲掉"

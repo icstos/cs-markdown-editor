@@ -349,6 +349,10 @@ def build_file_dialogs(ctx: FileDialogsEnv):
         elif action == "new_file":
             if path:
                 dir_path = os.path.dirname(path)
+                # 优先行内新建（按焦点定位目标文件夹、默认名进入修改态、回车创建）；
+                # 侧边栏不可用 / 目录不在工作区树内时回退输入对话框。
+                if ctx.request_sidebar_create("file", dir_path, False):
+                    return
                 open_input_dialog(
                     "new_file", "新建文件", ui.Icons.NOTE_ADD,
                     "文件名", "输入文件名（自动添加 .md）", "",
@@ -357,6 +361,8 @@ def build_file_dialogs(ctx: FileDialogsEnv):
         elif action == "new_folder":
             if path:
                 dir_path = os.path.dirname(path)
+                if ctx.request_sidebar_create("folder", dir_path, False):
+                    return
                 open_input_dialog(
                     "new_folder", "新建文件夹", ui.Icons.CREATE_NEW_FOLDER,
                     "文件夹名", "输入文件夹名", "",
@@ -471,6 +477,28 @@ def build_file_dialogs(ctx: FileDialogsEnv):
         ctx.bump_fs_version()  # 刷新侧边栏文件树
         return new_path
 
+    def create_sidebar_item(
+        dir_path: str, kind: str, name: str
+    ) -> str | None:
+        """行内新建提交（新建文件 / 新建文件夹）：成功返回新路径并刷新树。
+
+        文件创建后同对话框路径一样直接打开；文件夹只刷新树。失败提示并返回 None。
+        """
+        try:
+            if kind == "folder":
+                path = file_ops.create_folder(dir_path, name)
+                ctx.bump_fs_version()  # 刷新侧边栏文件树
+                show_snack(f"已创建文件夹：{os.path.basename(path)}")
+            else:
+                path = file_ops.create_file(dir_path, name)
+                ctx.open_file_by_path(path)
+                ctx.bump_fs_version()  # 刷新侧边栏文件树
+                show_snack(f"已创建：{os.path.basename(path)}")
+        except Exception as e:
+            show_snack(f"创建失败：{e}")
+            return None
+        return path
+
     def rename_sidebar_item(path: str, new_name: str) -> str | None:
         """侧边栏原位重命名提交：成功返回新路径，失败 / 源不存在时返回 None。"""
         if not path or not os.path.exists(path):
@@ -530,7 +558,11 @@ def build_file_dialogs(ctx: FileDialogsEnv):
                 else:
                     show_snack("该快捷方式未指向 Markdown 文件，无法比较")
         elif action == "new_file":
+            # 优先行内新建：按焦点定位目标文件夹（焦点文件夹→其内；焦点文件→其目录；
+            # 无焦点→path 所在目录），否则回退输入对话框。
             dir_path = path if is_dir else os.path.dirname(path)
+            if ctx.request_sidebar_create("file", dir_path):
+                return
             open_input_dialog(
                 "new_file", "新建文件", ui.Icons.NOTE_ADD,
                 "文件名", "输入文件名（自动添加 .md）", "",
@@ -538,6 +570,8 @@ def build_file_dialogs(ctx: FileDialogsEnv):
             )
         elif action == "new_folder":
             dir_path = path if is_dir else os.path.dirname(path)
+            if ctx.request_sidebar_create("folder", dir_path):
+                return
             open_input_dialog(
                 "new_folder", "新建文件夹", ui.Icons.CREATE_NEW_FOLDER,
                 "文件夹名", "输入文件夹名", "",
@@ -592,4 +626,5 @@ def build_file_dialogs(ctx: FileDialogsEnv):
         "on_tab_context_action": on_tab_context_action,
         "on_sidebar_context_action": on_sidebar_context_action,
         "rename_sidebar_item": rename_sidebar_item,
+        "create_sidebar_item": create_sidebar_item,
     }

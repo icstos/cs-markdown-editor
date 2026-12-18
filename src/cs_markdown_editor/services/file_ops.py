@@ -47,6 +47,32 @@ def ensure_md_extension(name: str) -> str:
     return name + ".md"
 
 
+#: 新建项的默认名（行内新建：名称预填「新建文件 / 新建文件夹」，回车生成）
+NEW_FILE_NAME = "新建文件"
+NEW_FOLDER_NAME = "新建文件夹"
+
+
+def unique_new_name(dir_path: str, kind: str) -> str:
+    """新建项的默认名称（在 dir_path 下唯一，供行内输入框预填）。
+
+    默认名 ``新建文件.md`` / ``新建文件夹``；重名时追加「下划线 + 数字索引」：
+    已存在 ``新建文件`` → ``新建文件_1.md``；已存在 ``新建文件`` 与 ``新建文件_1``
+    → ``新建文件_2.md``（文件夹同理：``新建文件夹_1``、``新建文件夹_2``…）。
+    默认名取唯一值，所以直接回车总不会撞名失败。
+    """
+    if kind == "folder":
+        base, ext = NEW_FOLDER_NAME, ""
+    else:
+        base, ext = NEW_FILE_NAME, ".md"
+    first = base + ext
+    if not os.path.exists(os.path.join(dir_path, first)):
+        return first
+    counter = 1
+    while os.path.exists(os.path.join(dir_path, f"{base}_{counter}{ext}")):
+        counter += 1
+    return f"{base}_{counter}{ext}"
+
+
 def create_file(dir_path: str, name: str) -> str:
     """在 dir_path 下创建新 Markdown 文件（空内容），返回完整路径。
 

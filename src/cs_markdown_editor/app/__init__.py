@@ -867,12 +867,22 @@ def App():
                 fn()
         return _clear
 
+    def _make_request_sidebar_create():
+        def _request(kind, hint_dir=None, use_focus=True):
+            actions = sidebar_tree_ref.current
+            fn = actions.get("request_create") if actions else None
+            if fn is None:
+                return False
+            return bool(fn(kind, hint_dir, use_focus))
+        return _request
+
     ctx.focus_search = ui.use_memo(_make_focus_search, [])
     ctx.toggle_replace_bar = ui.use_memo(_make_toggle_replace_bar, [])
     ctx.replace_current = ui.use_memo(_make_replace_current, [])
     ctx.replace_all = ui.use_memo(_make_replace_all, [])
     ctx.rename_focused_item = ui.use_memo(_make_rename_focused_item, [])
     ctx.request_sidebar_rename = ui.use_memo(_make_request_sidebar_rename, [])
+    ctx.request_sidebar_create = ui.use_memo(_make_request_sidebar_create, [])
     ctx.cancel_sidebar_rename = ui.use_memo(_make_cancel_sidebar_rename, [])
     ctx.clear_sidebar_focus = ui.use_memo(_make_clear_sidebar_focus, [])
 

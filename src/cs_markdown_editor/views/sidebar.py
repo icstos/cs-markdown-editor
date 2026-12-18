@@ -52,6 +52,7 @@ from cs_markdown_editor.services.search import (
 )
 from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO, Radius, Spacing, _current_colors
 from cs_markdown_editor.utils import text_formats
+from cs_markdown_editor.views._row_cache import RowCache
 from cs_markdown_editor.views._widgets import (
     _compact_btn,
     _drag_feedback,
@@ -250,6 +251,14 @@ def _render_files_panel(
     set_highlight_dir: Callable[[str | None], None] | None = None,
     # 外部输入焦点域 ref：文件过滤输入框挂 on_focus/on_blur 跟踪
     native_ref: ui.Ref | None = None,
+    # 行控件复用缓存（views._row_cache.RowCache，Sidebar 用 use_ref 持有）：
+    # 行的渲染 props 与上一版全等 → 复用同一个控件对象（flet 差分短路）。
+    row_cache: RowCache | None = None,
+    # 行列共享的会话字典（Sidebar 持有、跨渲染身份不变）：
+    # menu_state：行菜单 / 空白菜单的右键分流标志；drag_registry：id(Draggable) → 路径。
+    # 必须跨渲染稳定：缓存下来的行控件闭包捕获的是这两个字典对象本身。
+    menu_state: dict | None = None,
+    drag_registry: dict | None = None,
 ) -> ui.Control:
     """文件面板：有根目录显示文件树+过滤；否则显示最近文件列表。
 
@@ -269,7 +278,26 @@ def _render_files_panel(
     - active 高亮仅对文本文件生效（非文本不在编辑器打开，无需高亮）
     - 拖拽移动（on_file_drop 非空时启用）：文件/文件夹可拖到文件夹行或根空白区，
       合法目标行高亮，松手移动；拖起后原位半透明 + 指针跟随预览标签
+
+    行控件复用（性能）：每行（文件 / 文件夹 / 最近文件）的控件经 ``row_cache``
+    按「类型 + 绝对路径」缓存，props 逐项相等就复用上一版的同一个控件对象。
+    App 每次重渲染（切标签 / 推状态消息 / 弹对话框 / 开合侧边栏）都会重跑本函数，
+    若无缓存就要把整棵树的行全部重建（30 行 ≈ 600 个控件、实测 ~100ms，且随
+    文件夹里文件数线性增长）；有了缓存，切标签真正变的只有「当前文件高亮」
+    的旧行与新行两行。
     """
+
+    def _cached(key: str, props: dict, make: Callable[[], ui.Control]) -> ui.Control:
+        """按 props 复用行控件：props 逐项相等 → 返回上一版同一个对象。
+
+        没有缓存（独立调用本函数的场景）时直接新建，行为与优化前逐字一致。
+        判据是**整张 props 表**（与 flet @ui.memo 同语义）：新增会影响外观的输入
+        时把它写进 props 即可，忘了写只会复用旧控件、不会让本函数的其它分支失真。
+        """
+        if row_cache is None:
+            return make()
+        return row_cache.get(key, props, make)
+
     # 无根目录：最近文件列表
     if not root_dir:
         existing = [p for p in recent_files if os.path.exists(p)]
@@ -282,8 +310,10 @@ def _render_files_panel(
             icon_name, icon_color, tooltip = file_row_icon_data(
                 os.path.basename(p), p, c
             )
-            items.append(
-                _wrap_context_menu(
+
+            def _make_recent(p=p, icon_name=icon_name, icon_color=icon_color,
+                             tooltip=tooltip):
+                return _wrap_context_menu(
                     _list_item(
                         ui.Row(
                             controls=[
@@ -310,7 +340,25 @@ def _render_files_panel(
                     compare_source=compare_source,
                     key=f"recent-{p}",
                 )
+
+            items.append(
+                _cached(
+                    f"recent:{p}",
+                    {
+                        "kind": "recent",
+                        "path": p,
+                        "name": os.path.basename(p),
+                        "icon": icon_name,
+                        "icon_color": icon_color,
+                        "tooltip": tooltip,
+                        "theme": c,
+                        "compare": compare_source,
+                    },
+                    _make_recent,
+                )
             )
+        if row_cache is not None:
+            row_cache.keep()
         return ui.Column(
             controls=[
                 ui.Container(
@@ -339,9 +387,13 @@ def _render_files_panel(
     active_abs = os.path.abspath(file_path) if file_path else None
 
     # 内外层右键菜单协调状态：右键文件项时 inner_active=True，外层空白菜单据此跳过
-    menu_state: dict = {"inner_active": False}
-    # 拖拽注册表：id(Draggable) → 路径（本渲染周期有效，DragTarget 事件反查源路径）
-    drag_registry: dict = {}
+    # 拖拽注册表：id(Draggable) → 路径（DragTarget 事件经 e.src 反查源路径）
+    # 两者由 Sidebar 跨渲染持有（缓存下来的行控件闭包捕获的就是这两个字典对象）；
+    # 独立调用本函数（无缓存）时每次新建，语义不变。
+    if menu_state is None:
+        menu_state = {"inner_active": False}
+    if drag_registry is None:
+        drag_registry = {}
     # 高亮 setter 兜底 no-op（独立调用本函数时无需真实 state）
     _set_hl: Callable[[str | None], None] = (
         set_highlight_dir if set_highlight_dir is not None else (lambda v: None)
@@ -417,25 +469,49 @@ def _render_files_panel(
                     "c": c,
                     "on_click": _file_click,
                 }
+                # 行控件的「外观输入表」：决定这一行长什么样、点了走哪条路。
+                # 与上一版逐项相等 → _cached 复用上一版控件对象（flet 差分短路）；
+                # 任何一项变了（当前文件高亮切换 / 图标色随主题变 / 出现比较源…）
+                # 都会自动落到新建分支。回调不入表：它们来自稳定代理，身份恒定。
+                _row_props = {
+                    "kind": "file",
+                    "name": name,
+                    "abspath": abspath,
+                    "indent": indent,
+                    "is_active": is_active,
+                    "openable": is_openable,
+                    "icon": icon_name,
+                    "icon_color": icon_color,
+                    "tooltip": name_tooltip,
+                    "theme": c,
+                    "compare": compare_source,
+                    "drag": can_drag and bool(abspath),
+                }
 
-                inner = _wrap_context_menu(
-                    _file_row(**row_args),
-                    abspath or "",
-                    is_dir=False,
-                    on_action=on_file_context_action,
-                    compare_source=compare_source,
-                    key=f"tree-{abspath}" if not can_drag else None,
-                    menu_state=menu_state,
-                )
-                if can_drag and abspath:
-                    # 拖拽模式：行包 Draggable（原位半透明占位 + 指针跟随预览），
-                    # 再包「拒绝型」DragTarget（dst_dir=None：文件行不是合法放置
-                    # 目标）——占位目标把命中挡在行内，防止穿透到外层根目录
-                    # DragTarget 导致松手误移入工作区根目录（见 _wrap_drop_target）；
-                    # 最外层再包「竞技场占位 GD」——右键行时以更深的识别器赢得
-                    # 手势竞技场，阻止外层空白菜单 GD 误触发（见 _wrap_row_gesture）
-                    rows.append(
-                        _wrap_row_gesture(
+                def _make_file_row(
+                    row_args=row_args,
+                    abspath=abspath,
+                    name=name,
+                    icon_name=icon_name,
+                    icon_color=icon_color,
+                ) -> ui.Control:
+                    inner = _wrap_context_menu(
+                        _file_row(**row_args),
+                        abspath or "",
+                        is_dir=False,
+                        on_action=on_file_context_action,
+                        compare_source=compare_source,
+                        key=f"tree-{abspath}" if not can_drag else None,
+                        menu_state=menu_state,
+                    )
+                    if can_drag and abspath:
+                        # 拖拽模式：行包 Draggable（原位半透明占位 + 指针跟随预览），
+                        # 再包「拒绝型」DragTarget（dst_dir=None：文件行不是合法放置
+                        # 目标）——占位目标把命中挡在行内，防止穿透到外层根目录
+                        # DragTarget 导致松手误移入工作区根目录（见 _wrap_drop_target）；
+                        # 最外层再包「竞技场占位 GD」——右键行时以更深的识别器赢得
+                        # 手势竞技场，阻止外层空白菜单 GD 误触发（见 _wrap_row_gesture）
+                        return _wrap_row_gesture(
                             _wrap_drop_target(
                                 _wrap_draggable(
                                     inner,
@@ -451,9 +527,11 @@ def _render_files_panel(
                             ),
                             key=f"tree-{abspath}",
                         )
-                    )
-                else:
-                    rows.append(inner)
+                    return inner
+
+                rows.append(
+                    _cached(f"file:{abspath}", _row_props, _make_file_row)
+                )
             else:
                 # 文件夹行：chevron（▸折叠/▾展开）+ 动态 folder icon + 整行点击 toggle
                 is_expanded = bool(abspath and abspath in expanded_dirs)
@@ -462,6 +540,9 @@ def _render_files_panel(
                 _dir_click: Callable | None = None
                 if on_toggle_dir is not None:
                     _dir_click = _click_with_path(on_toggle_dir, abspath)
+                # 拖拽悬停高亮（状态驱动）：构建期按 highlight_dir 计算背景，
+                # 事件回调经 set_highlight_dir 触发重渲染刷新（控件冻结禁 update）
+                _highlighted = bool(can_drag and abspath == highlight_dir)
 
                 dir_args = {
                     "name": name,
@@ -471,32 +552,46 @@ def _render_files_panel(
                     "c": c,
                     "on_click": _dir_click,
                 }
+                _dir_props = {
+                    "kind": "dir",
+                    "name": name,
+                    "abspath": abspath,
+                    "indent": indent,
+                    "expanded": is_expanded,
+                    "highlight": _highlighted,
+                    "theme": c,
+                    "drag": can_drag and bool(abspath),
+                }
 
-                dir_row = _dir_row(**dir_args)
-                # 拖拽悬停高亮（状态驱动）：构建期按 highlight_dir 计算背景，
-                # 事件回调经 set_highlight_dir 触发重渲染刷新（控件冻结禁 update）
-                if can_drag and abspath == highlight_dir:
-                    dir_row.bgcolor = ui.Colors.with_opacity(0.18, c.link)
-                inner = _wrap_context_menu(
-                    dir_row,
-                    abspath or "",
-                    is_dir=True,
-                    on_action=on_file_context_action,
-                    key=f"tree-{abspath}" if not can_drag else None,
-                    menu_state=menu_state,
-                )
-                if can_drag and abspath:
-                    # 拖拽模式：行包 Draggable，再包 DragTarget（文件夹 = 放置目标），
-                    # 最外层「竞技场占位 GD」同文件行（见 _wrap_row_gesture）
-                    draggable = _wrap_draggable(
-                        inner,
-                        ui.Container(opacity=0.35, content=_dir_row(**dir_args)),
-                        _drag_feedback(name, folder_icon, c.muted, c),
-                        drag_registry,
-                        abspath,
+                def _make_dir_row(
+                    dir_args=dir_args,
+                    abspath=abspath,
+                    name=name,
+                    folder_icon=folder_icon,
+                    highlighted=_highlighted,
+                ) -> ui.Control:
+                    dir_row = _dir_row(**dir_args)
+                    if highlighted:
+                        dir_row.bgcolor = ui.Colors.with_opacity(0.18, c.link)
+                    inner = _wrap_context_menu(
+                        dir_row,
+                        abspath or "",
+                        is_dir=True,
+                        on_action=on_file_context_action,
+                        key=f"tree-{abspath}" if not can_drag else None,
+                        menu_state=menu_state,
                     )
-                    rows.append(
-                        _wrap_row_gesture(
+                    if can_drag and abspath:
+                        # 拖拽模式：行包 Draggable，再包 DragTarget（文件夹 = 放置目标），
+                        # 最外层「竞技场占位 GD」同文件行（见 _wrap_row_gesture）
+                        draggable = _wrap_draggable(
+                            inner,
+                            ui.Container(opacity=0.35, content=_dir_row(**dir_args)),
+                            _drag_feedback(name, folder_icon, c.muted, c),
+                            drag_registry,
+                            abspath,
+                        )
+                        return _wrap_row_gesture(
                             _wrap_drop_target(
                                 draggable,
                                 abspath,
@@ -506,9 +601,20 @@ def _render_files_panel(
                             ),
                             key=f"tree-{abspath}",
                         )
-                    )
-                else:
-                    rows.append(inner)
+                    return inner
+
+                rows.append(
+                    _cached(f"dir:{abspath}", _dir_props, _make_dir_row)
+                )
+        # 收尾：淘汰本轮没出现的行（被删除 / 折叠 / 被过滤掉的行）——
+        # 缓存规模恒等于当前可见行数；同时清掉它们留在拖拽注册表里的旧条目
+        # （id() 会被回收复用，旧条目指向的 Draggable 已不在树里）。
+        if row_cache is not None:
+            row_cache.keep()
+        if can_drag:
+            _live_paths = {ab for _k, _n, ab, _d in flat}
+            for _did in [k for k, v in drag_registry.items() if v not in _live_paths]:
+                del drag_registry[_did]
         body = ui.ListView(
             controls=rows,
             spacing=0,
@@ -1660,9 +1766,55 @@ def Sidebar(
         [theme_mode],
     )
 
+    # ---- 文件面板：行控件复用（RowCache）+ 稳定回调代理 + 会话字典 ----
+    # 为什么：App 每次重渲染（切标签 / 推状态消息 / 弹对话框 / 开合侧边栏 / 改设置）
+    # 都会重跑本组件。若每次都重建文件树的全部行控件（30 行 ≈ 600 个控件、实测
+    # ~100ms，且随文件夹里文件数线性增长），任何一次 App 状态变化都要白付这笔钱。
+    # 这里把三样东西提到「跨渲染稳定」（同 views/_row_cache 与 App 层稳定包装器惯例）：
+    #   1) row_cache：行 props 全等 → 复用上一版控件对象（flet 差分在原对象上短路）；
+    #   2) 回调代理：缓存控件里的 on_click / 右键菜单闭包必须捕获「身份恒定、调用
+    #      时取最新实现」的函数——否则复用的行会调到上一版渲染的旧闭包；
+    #   3) menu_state / drag_registry：行控件闭包与空白菜单 / 拖放目标共享的
+    #      会话字典，必须跨渲染是同一个对象（否则缓存的行的右键分流 / 拖拽反查失效）。
+    _panel_cb_ref = ui.use_ref({})
+    _panel_cb_ref.current = {
+        "set_file_filter": set_file_filter,
+        "on_open_file": on_open_file,
+        "on_file_context_action": on_file_context_action,
+        "on_close_folder": on_close_folder,
+        "on_toggle_dir": _toggle_dir,
+        "on_open_external": on_open_external,
+        "on_file_drop": on_file_drop,
+        "set_highlight_dir": set_drop_hover_dir,
+    }
+    _PANEL_CB_KEYS = (
+        "set_file_filter", "on_open_file", "on_file_context_action",
+        "on_close_folder", "on_toggle_dir", "on_open_external",
+        "on_file_drop", "set_highlight_dir",
+    )
+
+    def _make_panel_cbs():
+        def _proxy(key: str):
+            def _call(*args, **kwargs):
+                cb = _panel_cb_ref.current.get(key)
+                if cb is not None:
+                    return cb(*args, **kwargs)
+
+            return _call
+
+        return {k: _proxy(k) for k in _PANEL_CB_KEYS}
+
+    _panel_cbs = ui.use_memo(_make_panel_cbs, [])
+    _file_rows_cache = ui.use_ref(RowCache())
+    _panel_session_ref = ui.use_ref(None)
+    if _panel_session_ref.current is None:
+        _panel_session_ref.current = {
+            "menu_state": {"inner_active": False},
+            "drag_registry": {},
+        }
+    _panel_session = _panel_session_ref.current
+
     # ---- 面板选择 ----
-    # 文件面板右键回调：未提供时用 no-op 避免崩溃
-    _file_ctx = on_file_context_action if on_file_context_action is not None else (lambda action, path: None)
     if active_panel == "files":
         panel: ui.Control = _render_files_panel(
             file_path,
@@ -1672,19 +1824,26 @@ def Sidebar(
             is_workspace,
             flat,
             file_filter,
-            set_file_filter,
-            on_open_file,
-            _file_ctx,
-            on_close_folder,
+            _panel_cbs["set_file_filter"],
+            _panel_cbs["on_open_file"],
+            _panel_cbs["on_file_context_action"],
+            _panel_cbs["on_close_folder"],
             c,
             compare_source=compare_source,
             expanded_dirs=expanded_dirs,
-            on_toggle_dir=_toggle_dir,
-            on_open_external=on_open_external,
-            on_file_drop=on_file_drop,
+            on_toggle_dir=_panel_cbs["on_toggle_dir"],
+            on_open_external=_panel_cbs["on_open_external"],
+            # on_file_drop 为 None 时「拖拽模式」整体关闭（见 _render_files_panel
+            # 的 can_drag）——保持原语义，不让代理把 None 变成可调用对象
+            on_file_drop=(
+                _panel_cbs["on_file_drop"] if on_file_drop is not None else None
+            ),
             highlight_dir=drop_hover_dir,
-            set_highlight_dir=set_drop_hover_dir,
+            set_highlight_dir=_panel_cbs["set_highlight_dir"],
             native_ref=native_input_ref,
+            row_cache=_file_rows_cache.current,
+            menu_state=_panel_session["menu_state"],
+            drag_registry=_panel_session["drag_registry"],
         )
     elif active_panel == "git" and git_panel is not None:
         # 源代码管理：控件树由 App 构造（状态与差异视图 / 状态栏共享），

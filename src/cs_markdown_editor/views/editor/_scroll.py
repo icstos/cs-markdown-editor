@@ -37,6 +37,7 @@ _get_cursor_row_col / _build_highlight_map
 import asyncio
 import bisect
 import contextlib
+import math
 
 import ui
 from ui.input.code import _HEADER_H as _CODE_HEADER_H
@@ -90,6 +91,23 @@ def _run_task_safe(page, coro_fn, *args, **kwargs) -> None:
 # 指纹相同，高度本来就该相同。
 _HEIGHT_MEMO: dict[int, tuple[tuple, float]] = {}
 _HEIGHT_MEMO_MAX = 20000
+
+
+def viewport_window_rows(
+    viewport_h: float, body_font_size: float, line_height: float
+) -> int:
+    """覆盖 ``viewport_h`` 至少需要构建多少行（行窗口的保守下界）。
+
+    用**最小行高** = 字号 × 行高（不含块内边距、不按折行放大）作除数：
+    任何真实行都只会更高，所以算出的行数一定 ≥ 覆盖视口实际需要的行数——
+    宁可多建几行，也不会在视口底部留下未构建的空白带。
+
+    纯函数：视口补窗的口径只有这一处，`_on_content_resize` 与护栏测试共用。
+    """
+    if viewport_h <= 0:
+        return 0
+    min_row_h = max(1.0, float(body_font_size) * float(line_height))
+    return math.ceil(viewport_h / min_row_h)
 
 
 def build_scroll(ctx: ScrollEnv):
@@ -171,19 +189,31 @@ def build_scroll(ctx: ScrollEnv):
             _run_task_safe(page, _do)
 
     def _on_content_resize(e):
-        """内容 Container 尺寸变化回调：跟踪视口宽度，实现段落自适应换行。
+        """内容 Container 尺寸变化回调：跟踪视口尺寸（换行宽度 + 行窗口覆盖）。
 
-        程序尺寸变化时 Container 宽度变化 → set_viewport_w 触发重渲染 →
-        content_width 重算为 min(视口宽度, content_max_width) → 文本按新宽度换行。
+        宽度：Container 宽度变化 → set_viewport_w 触发重渲染 → content_width
+        重算为 min(视口宽度, content_max_width) → 文本按新宽度换行。
         去重：宽度变化 >1px 才更新 state，避免 sub-pixel 抖动引发频繁重渲染。
-
         侧边栏拖拽中跳过 set_viewport_w：开启换行时每帧全量软换行重算（文本整形
         测量）会导致卡顿。viewport_w_ref 已记录最新宽度，拖拽结束后由 editor
         use_effect([settings]) 一次性同步（page.sidebar_dragging 标志由 Sidebar
         _on_pan_start/_on_pan_end 设置）。
+
+        高度：这是**唯一**能在首屏拿到视口高度的地方（on_scroll 要等用户滚动才来）。
+        窗口化文档的首屏行数是固定的 `_WINDOW_INITIAL`（小：只够常见窗口），
+        窗口拉得很高 / 字号很小导致「视口比已构建行还高」时，这里按视口高度把
+        窗口补到覆盖视口 + 余量——首屏不会在视口底部留一条没内容的空白带。
+        request_line_window 幂等且只增不减：常见窗口下这里是一次比较即返回。
         """
         try:
             new_w = float(e.width) if e.width else 0.0
+            new_h = float(getattr(e, "height", 0.0) or 0.0)
+            if new_h > ctx.viewport_h_ref.current:
+                ctx.viewport_h_ref.current = new_h
+            if new_h > 0:
+                ctx.request_line_window(
+                    viewport_window_rows(new_h, ctx.body_font_size, ctx.line_height)
+                )
             if new_w > 0 and abs(new_w - ctx.viewport_w_ref.current) > 1:
                 ctx.viewport_w_ref.current = new_w
                 # 侧边栏拖拽中：只更新 ref，跳过 set_viewport_w 避免换行重算卡顿

@@ -105,10 +105,17 @@ _PLAIN_SOURCE_MAX_LINES = 1500
 # 即编辑期 flet 控件树 diff 的成本与文档总行数解耦（实测 1555 行文档：项数
 # 1555 → 160，单次重渲染 39.6ms → 4.5ms）。
 # 详见 views/editor/_render.py 模块 docstring 与 tests/test_large_doc_open.py。
+#
+# 首屏行数取「常见窗口够用」的小值（64 行 ≈ 1900px 内容高，默认字号下覆盖
+# 1080p / 1440p 最大化窗口还有余）；视口比它更高（4K / 小字号）时由
+# `_scroll._on_content_resize` 拿到视口高度后把窗口补到覆盖视口（只增不减）。
+# 为什么不沿用固定的 160 行：切标签 / 打开文件都要**重新挂载**一个编辑器，
+# 挂载成本 ∝ 首屏构造的控件数（160 行 ≈ 1500 个控件，flet 差分 + 构造实测
+# 占切换耗时的一半以上）。按需给窗口后，常见窗口的首屏与切换成本都跟着降。
 _WINDOW_ACTIVATE = 200   # 行数超过此值才启用窗口化（小文档全量构造）
-_WINDOW_INITIAL = 160    # 首屏构造行数（约 4~6 屏，够填满任意常见视口高度）
-_WINDOW_MARGIN = 40      # 视口外上下各预留的行数（滚动时提前物化）
-_WINDOW_CHUNK = 120      # 每次外扩的最少行数（迟滞：避免逐行跨越边界时频繁重渲染）
+_WINDOW_INITIAL = 64     # 首屏构造行数（约 2 屏；更高的视口由 on_content_resize 补窗）
+_WINDOW_MARGIN = 24      # 视口外上下各预留的行数（滚动时提前物化）
+_WINDOW_CHUNK = 64       # 每次外扩的最少行数（迟滞：避免逐行跨越边界时频繁重渲染）
 # 工具栏与正文之间的呼吸位（flet Column 的默认 spacing 就是 10，此处显式化：
 # 它必须是**可关闭**的，见 root_spacing 的说明）
 _TOOLBAR_GAP = 10
@@ -619,6 +626,7 @@ def MarkdownEditor(
         """请求「确保 0..li 行已构建」（窗口化，幂等、只增不减）。
 
         调用点（见 _scroll 组）：滚动事件（视口底部接近边界时）、
+        _on_content_resize（视口比首屏窗口高时把窗口补到覆盖视口）、
         _safe_scroll_to / _scroll_line_centered（跳转目标在窗口外时）。
 
         幂等且廉价：窗口足够时只做一次比较即返回，可安全地挂在滚动热路径上。
@@ -902,7 +910,8 @@ def MarkdownEditor(
     # (单个原生 TextField)渲染。effective_raw_mode 为 True 时 line_controls
     # 不被使用(渲染走 RawEditor 分支),此处置空跳过构造开销。
     #
-    # 窗口化:非大文件且行数超过 _WINDOW_ACTIVATE 时只构造前 _WINDOW_INITIAL 行;
+    # 窗口化:非大文件且行数超过 _WINDOW_ACTIVATE 时只构造前 _WINDOW_INITIAL 行
+    # （小：常见窗口够用；更高的视口由 on_content_resize 补窗到覆盖视口）;
     # 未构建区的高度交给 ListView 的 padding（一个常量,不产生列表项）,
     # 滚动 / 跳转时由 request_line_window 按块外扩。
     # 对比标签(diff_marks/diff_gaps)不窗口化:左右两侧需逐行对齐间隙容器,

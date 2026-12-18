@@ -4,6 +4,74 @@
 
 ## [未发布]
 
+### 2026-12-18 性能：文件打开 / 文件切换极速化（菜单按需重建 · 状态消息不进 App state · 文件树行复用 · 首屏窗口按需）
+
+诉求原文：「梳理代码，极致优化文件打开、文件切换的速度，保证高性能、极速响应。要求采用最佳实践，遵循软件交互直觉，实现简洁、易理解、高性能的声明式程序。面向用户（效果与文案密度）、开发者（可读可测）、AI智能体（可查可复算）三者的体验进行优化，不破坏现有的功能。」
+
+#### 先量再改（诊断）
+
+一次打开 / 一次切换 = **一次 App 重渲染 + 新挂载一个编辑器**。探针 + cProfile 拆出来的大头：
+
+| 成本项 | 与什么成正比 | 旧写法的问题 |
+| --- | --- | --- |
+| flet 差分包（旧编辑器子树卸载 + 新子树配置） | 首屏构造的控件数 | 固定首屏 160 行 ≈ 1500 个控件；切标签 / 打开文件都要付一遍 |
+| 全局菜单重建（~25ms/次） | 菜单内容是否真的变 | props 里有「当前文件**路径**」→ A 文件 → B 文件每次都判 props 变化，整棵 ~150 控件重建 |
+| 状态栏消息 | 消息条数 | 存在 App state 里：「正在打开」「已打开」「已保存」「3 秒后清空」每条 = 一次 App 整树重渲染（打开文件推两条） |
+| 侧边栏文件树 | 文件夹里的行数 | App 每次重渲染都把全部行重建一遍（30 个文件 ≈ 600 控件、~100ms，随文件数线性增长）；切标签只是高亮换一行也要整棵重建 |
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/global_menu.py` | `build_global_menu` 传 `has_file=bool(ctx.file_path)`（**取代路径字符串**）；`GlobalMenu` prop `current_path` → `has_file`，只用于「查看当前文件历史」的禁用态。效果：文件→文件切标签命中 `@ui.memo`，只有「未命名 ↔ 有文件」翻转才重建 |
+| `views/status_bar.py` | 新增 `@ui.observable` 小对象 `StatusNotice`（`text / kind / seq` + `show()` / `clear(seq)`，同大纲 `OutlineFocus` 模式）；`StatusBar` 新增 `notice` prop 并订阅它（取代 `status_message` / `on_status_clear`）；3 秒自动清空的计时器按 `seq` 校验——过期计时器不会清掉后来推送的新消息，同文案再次推送也重启倒计时 |
+| `app/__init__.py` · `app/_context.py` · `app/_render.py` | `status_message` state → `status_notice`（`use_memo` 持有的 `StatusNotice`）；`set_status_message` 只写这个 observable；`ctx.status_notice` 下发给状态栏 |
+| `views/_row_cache.py` | `RowCache` 泛化为 `Hashable` key（编辑器行 = 行对象 uid，文件树行 = 类型 + 路径）；docstring 补「谁在用」「缓存控件里的回调必须身份稳定」 |
+| `views/sidebar.py` | `_render_files_panel` 增 `row_cache / menu_state / drag_registry` 参数；文件行 / 文件夹行 / 最近文件行三类行按**整张外观输入表**（props）走 `RowCache`；`Sidebar` 持有 `RowCache`、身份稳定的回调代理（`_panel_cbs`，调用时取最新闭包）、跨渲染的会话字典（右键分流标志 `menu_state` / 拖拽注册表 `drag_registry`）；行缓存淘汰时同步清掉 `drag_registry` 里失效 id 条目（`id()` 会复用） |
+| `views/editor/__init__.py` | `_WINDOW_INITIAL` 160 → **64**（默认字号下覆盖 1080p / 1440p 窗口）；`_WINDOW_MARGIN` 40 → 24、`_WINDOW_CHUNK` 120 → 64（扩窗步长 ~一屏，滚动扩窗更平滑） |
+| `views/editor/_scroll.py` | 新增纯函数 `viewport_window_rows(viewport_h, body_font_size, line_height)`（用**最小行高** = 字号 × 行高作除数 → 一定是覆盖视口的保守上界）；`_on_content_resize` 读 `e.height` 记录视口高度并 `request_line_window(...)` 把窗口补到覆盖视口（首屏拿视口高度只能靠它：`on_scroll` 要等用户先滚动）——4K / 小字号首屏不会在视口底部留空白带；窗口只增不减，常见窗口下是一次比较即返回 |
+| `tests/test_large_doc_open.py` | 表格跨窗口边界用例的行数按 `_WINDOW_INITIAL` **现算**（不再写死 155/160 行）；幂等用例补 `before == _WINDOW_INITIAL`（首屏窗口必须盖住 800px 测试视口 + 余量） |
+| `tests/test_open_switch_perf.py`（新） | 14 条行为护栏（见下） |
+| `tools/perf_probe.py` | 新增「切标签」「打开文件」两列（8 个场景）；截获 `page.run_task` 的 future 等打开任务跑完再 pump，量端到端 |
+
+#### 护栏（`tests/test_open_switch_perf.py`，全部行为断言，不看墙钟）
+
+- 菜单：两文件间切标签 → 菜单控件对象**同一个**；未命名 ↔ 文件翻转 → 必重建；`has_file` 直接决定「查看当前文件历史」禁用态；
+- 状态消息：推送 / 清空 → **0 次 App 渲染**，文案出现在状态栏；`StatusNotice.seq` 语义（过期清空被拦、同文案重启倒计时）；
+- 文件树：切标签后未变高的行是**同一个控件对象**（新旧当前文件两行换新）；推状态消息时一行都不重建；
+- 首屏窗口：`_WINDOW_INITIAL` 在「覆盖常见视口」量级（40..96 且 × 字号×行高 ≥ 1080）；`viewport_window_rows` 保守性；1200 行首屏只建 `_WINDOW_INITIAL` 行；视口 4000px → `on_content_resize` 补窗到 ≥ 视口所需行且 top 留白恒 0；800px 常见视口不扩窗；
+- 渲染计数：一次切标签 = 1 次 App 渲染；一次打开文件 = 1 次 App 渲染。
+
+#### 实测（进程内无头，`tools/perf_probe.py 0 300 3000`，同机取多轮最小值，本机噪声约 ±20~30%）
+
+| 场景 | 改前 0 行 | 改后 0 行 | 改前 300 行 | 改后 300 行 | 改前 3000 行 | 改后 3000 行 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 切标签（同规模两标签来回切） | 30.8 | **25.6** | 236.4 | **92.7** | 203.0 | **110.1** |
+| 打开文件（读盘 + 解析 + 挂标签 + 挂载） | 95.4 | **73.0** | 266.4 | **138.4** | 381.0 | **264.9** |
+
+侧栏打开、同一文件夹内切标签（30 个文件的目录，临时探针中位数）：**377.2 → 100.9 ms**；
+侧栏关同场景：**338.7 → 101.7 ms**——文件树整棵重建那一笔（~100ms 起、随文件数线性增长）已消除。
+
+剩余成本结构：flet 对「旧编辑器 64 行控件卸载 + 新编辑器 64 行控件配置」的差分包
+（`ObjectPatch` 的 `_configure_dataclass` / `_removed_controls`，切标签里最大的一笔）
++ App 重渲染里的固定成本小组件（各 ~1ms）。要再降一个量级需让编辑器跨标签常驻（不卸载），
+属另一轮架构改造，本轮不做。有意保留：`auto_save_on_switch` 在切换离开**脏**文档时
+同步落盘（序列化 + 覆盖前备份 + 原子写，1200 行 ~10~40ms）——「切换 = 保存点」的
+数据安全语义。
+
+#### 验收
+
+- `tests/test_open_switch_perf.py` 14 passed；`tests/test_large_doc_open.py` + `tests/test_scroll_extent.py` 27 passed；
+  `tests/test_render_memo.py` / `tests/test_boot_smoke.py` / `tests/test_app_wiring.py` / `tests/test_app_contracts.py` /
+  `tests/test_plain_text_docs.py` / `tests/test_sidebar_file_tree.py` / `tests/test_fs_watch.py` 既有用例无新增回归；
+  `ruff check src tests tools` 通过。
+- 护栏变异验证：把 `has_file` 改回传路径 → `test_menu_is_reused_when_switching_between_two_files` 红；
+  把文件树行缓存短路（`if True: return make()`）→ `test_file_tree_rows_are_reused_across_tab_switch` 红；
+  把 `_WINDOW_INITIAL` 改回 160 → `test_initial_window_is_small_and_covers_common_viewport` 红。
+- 环境性既有失败（与本次改动无关，HEAD 同样复现）：`test_plain_text_docs.py::test_plain_doc_has_no_header_row`、
+  `test_code_block_native.py` 4 条头部/语言菜单用例、`test_table_view_native.py::test_no_legacy_table_dependency_in_source_or_manifest`（缺 `uv.lock`）、
+  `test_key_repeat.py` / `test_shortcut.py` 少数计时敏感用例（偶发）。
+
 ### 2026-12-18 修复：拖拽多行选区跨过空行 / 仅空格行时显示行尾换行符选中色块
 
 诉求原文：「鼠标拖拽选中多行时，若行为空（或仅有空格）、仍需显示对应选中视觉效果。」

@@ -9,8 +9,10 @@
   本组件重渲染（~10 控件重建，微秒级），不波及 App / 编辑器，光标移动 / 打字
   不会重建编辑器控件树。
 - 切标签 / 打开文件时 use_effect 按 document 身份重置 state，从新文档重算初值。
-- 状态消息（"已自动保存" / "保存失败" 等）由父组件经 status_message prop
-  传入，3 秒后自动清空（use_effect 计时器）。
+- 状态消息（"已打开 x.md" / "已保存" 等）走 ``StatusNotice``（``@ui.observable``
+  小对象，与大纲的 OutlineFocus 同一模式）：App 只持有它、只写它的字段；
+  本组件因把它当作 prop 而订阅它。推送 / 3 秒后自动清空都只重渲染本组件，
+  不再触发 App 整树重渲染（打开文件要推两条消息，旧写法每次都是一次 App 渲染）。
 - 其余低频控件（侧边栏切换、脏标记图标、文件名、换行/拆分开关）随 props 声明式更新。
 
 注：Flet 声明式模型渲染后控件被冻结（Frozen controls cannot be updated），
@@ -23,6 +25,7 @@ import logging
 import os
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import ui
 
@@ -77,6 +80,42 @@ def _compute_counts(document: Document) -> tuple[int, int, int, int]:
 log = logging.getLogger(__name__)
 
 
+@ui.observable
+@dataclass
+class StatusNotice:
+    """状态栏轻量消息的载体（单写者 App，单订阅者 StatusBar）。
+
+    为什么不用 App state：状态消息每次推送（打开文件会推「正在打开」+「已打开」
+    两条；3 秒后还要清空）都会重渲染它的持有者。放在 App state 里，每条消息
+    都是一次 App 整树重渲染（含编辑器控件树 diff，300 行文档实测 10~25ms）——
+    而变化的只是状态栏里那一个小文案。做成 observable 小对象后，只有把它当
+    prop 传入的 StatusBar 订阅它：推送、自动清空都只重渲染状态栏。
+
+    ``seq`` 每变更一次 +1：同一文案再次推送（连按两次保存）也能重启 3 秒倒计时；
+    计时器睡醒时拿自己那份 seq 与当前值比对，过期计时器不会清掉后来的新消息。
+    """
+
+    text: str = ""
+    kind: str = "info"
+    seq: int = 0
+
+    def show(self, text: str, kind: str = "info") -> None:
+        """推送一条消息（同文案再次推送也算新消息：重启倒计时）。"""
+        self.kind = kind
+        self.text = text
+        self.seq += 1
+
+    def clear(self, seq: int | None = None) -> None:
+        """清空消息。给``seq``时仅当仍是那一条才清（供倒计时器调用）。"""
+        if seq is not None and seq != self.seq:
+            return
+        if not self.text:
+            return
+        self.text = ""
+        self.kind = "info"
+        self.seq += 1
+
+
 @ui.component
 def StatusBar(
     document: Document,
@@ -93,8 +132,7 @@ def StatusBar(
     outline_open: bool = True,
     on_toggle_outline: Callable[[], None] | None = None,
     status_ref: ui.Ref | None = None,
-    status_message: tuple[str, str] | None = None,
-    on_status_clear: Callable[[], None] | None = None,
+    notice: StatusNotice | None = None,
     # ---- Git 段（分支名 / 领先落后 / 待提交计数，对标 VSCode 状态栏）----
     git_branch: str | None = None,
     git_detached: bool = False,
@@ -112,9 +150,9 @@ def StatusBar(
     App / 编辑器（避免光标移动触发编辑器控件树重建）。切标签时 use_effect 按
     document 身份重置，从新文档重算初值。
 
-    status_message: (msg, kind) 元组，由 App 通过 set_status_message 写入 state。
-    kind ∈ info/success/warn/error，影响颜色。显示 _STATUS_TTL_SEC 秒后由
-    on_status_clear 回调清空（App 重置 state）。None 时隐藏状态消息。
+    notice：状态消息载体（StatusNotice，observable；App 经 set_status_message 写它）。
+    kind ∈ info/success/warn/error，影响颜色。本组件读它的 text/kind/seq，因此自动
+    订阅它：推送 / 显示 _STATUS_TTL_SEC 秒后的自动清空都只重渲染状态栏，不波及 App。
 
     Git 段（左簇，紧跟状态消息）：``⎇ main ↑2 ↓1 ●3``——分支名点击唤起分支面板；
     待提交计数点击展开 Git 面板；进行中的合并/变基以警示色显示操作名。
@@ -134,10 +172,14 @@ def StatusBar(
 
     ui.use_effect(_reset_on_doc_change, [id(document)])
 
-    # 状态消息自动清空计时器：status_message 变化时启动 _STATUS_TTL_SEC 秒倒计时，
-    # 超时后调 on_status_clear 让 App 清空 state。无消息或无回调时不启动。
+    # 状态消息自动清空计时器：notice.seq 变化时启动 _STATUS_TTL_SEC 秒倒计时，
+    # 睡醒后按自己那份 seq 清空（过期计时器不会清掉后来推送的新消息）。
+    notice_text = notice.text if notice is not None else ""
+    notice_kind = notice.kind if notice is not None else "info"
+    notice_seq = notice.seq if notice is not None else 0
+
     def _auto_clear_status():
-        if status_message is None or on_status_clear is None:
+        if not notice_text or notice is None:
             return
         page = ui.context.page
         if page is None:
@@ -146,7 +188,7 @@ def StatusBar(
         async def _delayed_clear():
             try:
                 await asyncio.sleep(_STATUS_TTL_SEC)
-                on_status_clear()
+                notice.clear(seq=notice_seq)
             except Exception:
                 # 睡醒时页面可能已销毁（标签关闭 / 退出），状态清空失败无意义
                 log.debug("状态消息自动清理失败（页面可能已销毁）", exc_info=True)
@@ -156,8 +198,8 @@ def StatusBar(
         except Exception:
             log.debug("状态自动清理任务未能提交", exc_info=True)
 
-    # 依赖 status_message 元组身份（App 每次推送新元组），消息不变时不重启计时器
-    ui.use_effect(_auto_clear_status, [status_message])
+    # 依赖 seq（每次推送 +1）：同文案再次推送也重启计时，文案不变时不重启
+    ui.use_effect(_auto_clear_status, [notice_seq])
 
     # 字数统计初值：counts=None 从 document 算；否则用命令式更新值
     if counts is None:
@@ -192,13 +234,11 @@ def StatusBar(
 
         status_ref.current = _StatusBarUpdaters(_update_cursor, _update_counts)
 
-    # 状态消息控件：仅 status_message 非空时显示
-    status_msg_text = ""
+    # 状态消息控件：仅消息非空时显示
+    status_msg_text = notice_text
     status_msg_color = c.muted
-    if status_message is not None:
-        status_msg_text = status_message[0]
-        kind = status_message[1] if len(status_message) > 1 else "info"
-        status_msg_color = _STATUS_COLOR.get(kind) or c.muted
+    if status_msg_text:
+        status_msg_color = _STATUS_COLOR.get(notice_kind) or c.muted
 
     status_widget = (
         ui.Container(

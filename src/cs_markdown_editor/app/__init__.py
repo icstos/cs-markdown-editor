@@ -61,7 +61,7 @@ from cs_markdown_editor.utils.log import apply_settings_level
 from cs_markdown_editor.views.diff_view import compute_changed_ranges, compute_diff_for_editors
 from cs_markdown_editor.views.doc_search import compute_doc_matches
 from cs_markdown_editor.views.outline_panel import OutlineFocus
-from cs_markdown_editor.views.status_bar import _compute_counts
+from cs_markdown_editor.views.status_bar import StatusNotice, _compute_counts
 
 log = logging.getLogger(__name__)
 
@@ -246,9 +246,12 @@ def App():
     host_ref = ui.use_ref(None)
 
     # ============ 自动备份 / 崩溃恢复 / 状态栏消息 状态 ============
-    # status_message: (msg, kind) | None —— 状态栏轻量消息（"已自动保存" 等），
-    # 3 秒后由 StatusBar 内部计时器调 on_status_clear 清空。
-    status_message, set_status_message_state = ui.use_state(None)
+    # status_notice：状态栏轻量消息的载体（@ui.observable 小对象）。
+    # 不进 state：消息推送（「正在打开 / 已打开 / 已保存」）与 3 秒清空都只
+    # 重渲染订阅它的 StatusBar，不再触发 App 整树重渲染（打开文件旧写法要推
+    # 两条消息 = 两次额外 App 渲染）。它与 outline_focus 同为「高频局部 UI
+    # 走 observable 小对象」的同一模式（见 views/status_bar.StatusNotice）。
+    status_notice = ui.use_memo(lambda: StatusNotice(), [])
     # recovery_open / recovery_list: 恢复面板可见性与可恢复草稿列表。
     # 启动时若 scan_recoverable 返回非空则自动弹出。
     recovery_open, set_recovery_open = ui.use_state(False)
@@ -505,7 +508,7 @@ def App():
         set_recovery_open=set_recovery_open,
         recovery_list=recovery_list,
         set_recovery_list=set_recovery_list,
-        status_message=status_message,
+        status_notice=status_notice,
         # Git 版本管理（状态 / setter / ref）
         git_available=git_available,
         git_version=git_version,
@@ -718,15 +721,14 @@ def App():
     diff_cbs = build_diff_controller(ctx)
 
     # ============ 状态栏消息推送桥接 ============
-    # set_status_message(msg, kind) → 写入 status_message state（tuple），
-    # StatusBar 监听 status_message prop 变化展示，3s 后自动清空。
-    # msg=None 时清空状态（供 on_status_clear 回调使用）。
+    # set_status_message(msg, kind) → 写入 StatusNotice（observable 小对象），
+    # 只有订阅它的 StatusBar 重渲染；msg=None 时清空（供 3 秒倒计时器调用）。
     # 必须在 backup_controller / file_io_ops 装配前设置（二者闭包内调用此槽位）。
     def _set_status_message(msg: str | None, kind: str = "info"):
         if msg is None:
-            set_status_message_state(None)
+            status_notice.clear()
         else:
-            set_status_message_state((msg, kind))
+            status_notice.show(msg, kind)
 
     ctx.set_status_message = _set_status_message
 

@@ -106,9 +106,16 @@ def build_global_menu(ctx, theme_mode: ui.ThemeMode) -> ui.Control:
     """全局菜单（≡）适配器：把 AppContext 投影成 ``GlobalMenu`` 的 props。
 
     进 prop 的只有**会改变菜单内容**的数据：主题（配色）、最近文件（文件菜单
-    条目）、Git 就绪与当前文件（禁用态）。全部业务回调改由 ``host`` 访问器在
-    **点击瞬间**读取——菜单因此可以跨 App 重渲染复用整棵控件树（``@ui.memo``
-    props 不变即跳过），又不会踩「memo 把过期闭包一起缓存」的失效路径。
+    条目）、Git 就绪与「当前是否有文件」（单个菜单项的禁用态）。全部业务回调
+    改由 ``host`` 访问器在**点击瞬间**读取——菜单因此可以跨 App 重渲染复用整棵
+    控件树（``@ui.memo`` props 不变即跳过），又不会踩「memo 把过期闭包一起缓存」
+    的失效路径。
+
+    为什么是「有没有文件」这个布尔量、而不是文件路径：路径只用于「查看当前文件
+    历史」那一项是否可用，同一个非空路径与另一个非空路径在菜单里**长得逐像素
+    一样**。传字符串等于让「A 文件 → B 文件」的每一次切标签都判定 props 变化，
+    整棵约 150 控件的菜单随之重建（实测 ~25ms/次，切标签里最大的一笔应用侧开销）。
+    传布尔量后，切标签命中 memo，只有「未命名 ↔ 有文件」翻转时才重建。
 
     性能动因：菜单是一棵约 150 个控件的固定树。原先挂在 App 渲染体里直接构造，
     App 每次重渲染（切主题 / 开合侧边栏 / 切标签 / 弹对话框 / 状态消息）都要整棵
@@ -121,7 +128,7 @@ def build_global_menu(ctx, theme_mode: ui.ThemeMode) -> ui.Control:
         theme_mode=theme_mode,
         recent_files=tuple(settings.get("recent_files") or ()),
         git_ready=bool(getattr(ctx, "git_root", None)),
-        current_path=ctx.file_path,
+        has_file=bool(ctx.file_path),
     )
 
 
@@ -132,13 +139,14 @@ def GlobalMenu(
     theme_mode: ui.ThemeMode,
     recent_files: tuple[str, ...] = (),
     git_ready: bool = False,
-    current_path: str | None = None,
+    has_file: bool = False,
 ) -> ui.Control:
     """MarkText 风格全局菜单栏（≡ 收纳七组菜单）。
 
     ``host``：App 每次渲染同步写入的最新 ``AppContext``。props 只含数据，
     所有点击回调在触发瞬间经 ``host.current`` 取装配槽（理由见
-    ``build_global_menu``）。
+    ``build_global_menu``）。``has_file``：当前标签是否有磁盘路径（只影响
+    「查看当前文件历史」的禁用态，故用布尔量而不是路径字符串）。
     """
     c = get_colors(theme_mode)
 
@@ -334,7 +342,7 @@ def GlobalMenu(
     # 与 VS Code「源代码管理」菜单同构：入口/提交/同步/分支/历史/仓库六段。
     # 所有条目都走 ctx 上已装配的 git_* 槽位（控制器内部自行调度异步任务），
     # 因此这里保持同步调用即可，不需要 _run_async。
-    _cur_file = current_path
+    _has_file = has_file
 
     def _git_panel(view: str) -> None:
         """打开 Git 面板并切到指定视图（入口与「查看历史」共用）。"""
@@ -365,7 +373,7 @@ def GlobalMenu(
                    disabled=not git_ready, c=c),
         _menu_item("查看当前文件历史", "",
                    on_click=_app_call("git_open_file_history", lambda: _host().file_path),
-                   disabled=not (git_ready and _cur_file), c=c),
+                   disabled=not (git_ready and _has_file), c=c),
         _separator(c),
         _menu_item("初始化仓库", "", on_click=_app_call("git_init_repo"),
                    disabled=git_ready, c=c),

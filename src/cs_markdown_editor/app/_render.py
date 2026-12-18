@@ -509,8 +509,8 @@ def build_render(ctx) -> ui.Control:
             outline_open=outline_open,
             on_toggle_outline=ctx.toggle_outline,
             status_ref=ctx.status_ref,
-            status_message=ctx.status_message,
-            on_status_clear=lambda: ctx.set_status_message(None),
+            # 状态消息载体（observable）：StatusBar 订阅它，推送/清空只重渲染状态栏
+            notice=ctx.status_notice,
             # ---- Git 段：分支名（点击唤起分支面板）/ 领先落后 / 待提交计数 ----
             git_branch=_git_st.branch if _git_st is not None else None,
             git_detached=bool(_git_st.detached) if _git_st is not None else False,

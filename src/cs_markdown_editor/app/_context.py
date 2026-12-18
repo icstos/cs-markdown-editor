@@ -324,8 +324,9 @@ class AppContext:
     set_recovery_open: Callable = field(default=lambda *a: None)
     recovery_list: Any = field(default=None)  # list[BackupInfo]
     set_recovery_list: Callable = field(default=lambda *a: None)
-    # 状态栏轻量消息：(msg, kind, ts) -> None，由 set_status_message 写入 state
-    status_message: Any = field(default=None)  # (msg, kind) | None
+    # 状态栏轻量消息载体（views.status_bar.StatusNotice，@ui.observable 小对象）。
+    # App 只持有并写它；StatusBar 把它当 prop 从而订阅它 → 消息变化只重渲染状态栏。
+    status_notice: Any = field(default=None)  # StatusNotice | None
 
     # ============ Git 版本管理组（状态快照区）============
     # 状态分层与 Git 面板 / 差异视图 / 状态栏 / 分支面板共享：

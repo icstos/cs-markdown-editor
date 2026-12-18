@@ -49,7 +49,7 @@
 | 设置面板/配置项增删 | `views/settings_dialog.py`、`config/settings.py`、`app/_settings_controller.py`、`config/app_meta.py`（关于页的版本与外链唯一来源） | `README.md`、`config/settings.py` 模块文档字符串、`tests/test_settings_dialog.py` |
 | 主题配色/字号阶梯/间距常量 | `styles.py` | `README.md`「样式系统」 |
 | 搜索替换 | `views/editor/_replace.py` | `.trae/documents/搜索替换功能实现计划.md` |
-| 性能优化（大文档/重渲染/响应速度） | `views/editor/_render.py`、`views/line_view.py`（`@ft.memo`）、`views/global_menu.py`（`GlobalMenu` memo）、`views/outline_panel.py`（大纲行按行对象缓存）、`views/editor/_scroll.py`（`_HEIGHT_MEMO`）、`tests/test_enter_perf.py`、`parser/reparse.py`、`app/_file_io_ops.py`（`_persist_document`）、`services/file_tree.py`（`watch_fs_changes`） | 本文件「8. 性能预算与复算」、`README.md`「响应速度与资源占用」、`tests/test_render_memo.py`、`tests/test_nonblocking_io.py` |
+| 性能优化（大文档/重渲染/响应速度） | `views/editor/_render.py`、`views/line_view.py`（`@ft.memo`）、`views/global_menu.py`（`GlobalMenu` memo、`has_file`）、`views/outline_panel.py`（大纲行按行对象缓存）、`views/_row_cache.py`（`RowCache`：编辑器行 + 侧边栏文件树行）、`views/sidebar.py`（文件树行复用 + 稳定代理）、`views/status_bar.py`（`StatusNotice` observable）、`views/editor/_scroll.py`（`_HEIGHT_MEMO`、`viewport_window_rows`）、`views/editor/__init__.py`（`_WINDOW_*`）、`tests/test_enter_perf.py`、`tests/test_open_switch_perf.py`、`parser/reparse.py`、`app/_file_io_ops.py`（`_persist_document`）、`services/file_tree.py`（`watch_fs_changes`） | 本文件「8. 性能预算与复算」、`README.md`「响应速度与资源占用」、`tests/test_render_memo.py`、`tests/test_nonblocking_io.py`、`tests/test_open_switch_perf.py` |
 | 原文模式（源码编辑） | `views/editor/_raw_mode.py`、`views/raw_editor.py` | `README.md` |
 | 可编辑文本类型（扩展名/语言映射/编码与换行还原） | `utils/text_formats.py`、`services/document_loader.py`、`parser/plain.py`、`services/file_io.py`（`read_text_detailed`） | `tests/test_plain_text_docs.py`、`.workbuddy/probe/plain_doc_shot.py`、`README.md`「文件与导出」 |
 | 图片交互（粘贴/右键菜单/另存为） | `views/editor/_image.py`、`views/rendered_line.py`、`utils/text_layout.py`（image_fit_size） | `README.md`「关键设计决策」 |
@@ -657,7 +657,7 @@ py -3.12 .workbuddy/probe/runtime_health_mutation_check.py  # 15 条护栏变异
      （曾列 4 条：保存的 3 次 `write_backup` + 图片粘贴的 `open`）。
 2. **App 重渲染的固定成本与文档规模解耦**（`tests/test_render_memo.py` 守护）
    - 全局菜单 `views/global_menu.py::GlobalMenu`：`@ui.memo`，props 只放
-     「主题 / 最近文件 / git 就绪 / 当前文件」四个数据项；**全部回调经 `host`（`ctx.host_ref`）
+     「主题 / 最近文件 / git 就绪 / 有没有文件（`has_file` 布尔量）」四个数据项；**全部回调经 `host`（`ctx.host_ref`）
      在点击瞬间读取**。菜单约 150 个控件，原先每次 App 重渲染重建 30+ms。
    - 大纲行 `views/outline_panel.py`：整批 `use_memo([_toc_sig, theme_mode])` 缓存，
      行点击经 `jump_ref` 取最新 `on_jump_to_line`（缓存控件不能冻结旧闭包）。
@@ -666,6 +666,10 @@ py -3.12 .workbuddy/probe/runtime_health_mutation_check.py  # 15 条护栏变异
      `views/editor/_render.py` 模块文档）。
    - 新组件的判断口径：**props 里出现每次渲染新建的闭包 = memo 必然失效**。要么把回调
      挪进 ref（本项目惯例），要么明确接受重建成本并在评审里写下来。
+   - **props 里也不要放「外观无关、但切换时就会变」的值**（典型：当前文件路径）。
+     菜单里路径只用于「查看当前文件历史」这一项的禁用态，A 文件与 B 文件在菜单里
+     逐像素一样，传路径 = 每次切标签整棵菜单重建（实测 ~25ms/次）；传「有没有文件」
+     这个布尔量后，文件→文件命中 memo，只有未命名 ↔ 文件翻转才重建（见 8.1 第 4 条）。
 3. **空闲零轮询**（`tests/test_fs_watch.py` 守护）
    - 侧边栏文件树监测走 `services/file_tree.py::watch_fs_changes`：watchdog 原生通知
      （ReadDirectoryChangesW / inotify / FSEvents），事件按 `FS_EVENT_DEBOUNCE=0.3s`
@@ -673,6 +677,23 @@ py -3.12 .workbuddy/probe/runtime_health_mutation_check.py  # 15 条护栏变异
    - 内容修改（`modified`）不改变树结构，直接丢弃——否则编辑器自己保存会触发重扫抖动。
    - 自愈重算 `FS_RECONCILE_INTERVAL=60s` 一次（防平台漏事件）——**不是**把 2s 轮询
      换个名字装回来；`fallback_interval` 只服务 watchdog 缺失时的降级轮询。
+4. **文件打开 / 文件切换只付「增量」的代价，不付「重建」的代价**（`tests/test_open_switch_perf.py` 守护）
+   - 一次打开或切换 = 一次 App 重渲染 + 一个新挂载的编辑器。它们贵在哪、各砍哪一刀：
+     | 成本项 | 旧写法 | 现口径 |
+     |---|---|---|
+     | 全局菜单（~150 控件） | props 含当前文件**路径** → 切文件就整棵重建（~25ms） | props 含 `has_file` 布尔量 → 文件→文件命中 memo |
+     | 状态消息（打开会推「正在打开」「已打开」两条，3s 后再清） | 放进 App state → 每条消息一次 App 整树重渲染 | `StatusNotice`（`@ui.observable` 小对象，同 OutlineFocus 模式）→ 只有订阅它的 StatusBar 重渲染 |
+     | 侧边栏文件树行 | App 每次重渲染重建全部行（30 行 ≈ 600 控件、~100ms，随文件数线性增长） | `RowCache` 按「类型+路径」缓存行控件 + 稳定回调代理 + 跨渲染会话字典（`menu_state` / `drag_registry`）→ 只重建「当前文件高亮」的旧行与新行 |
+     | 编辑器首屏行控件 | 固定 `_WINDOW_INITIAL=160` 行（挂载成本 ∝ 控件数，flet 差分占切换耗时大半） | `_WINDOW_INITIAL=64` 行（默认字号覆盖 1080p/1440p）；更高的视口由 `_scroll._on_content_resize` 拿到视口高度后按 `viewport_window_rows()` 补窗（只增不减） |
+   - 一次切换 / 一次打开都**只允许 1 次 App 渲染**（`test_tab_switch_renders_app_once` /
+     `test_open_file_renders_app_once`）：状态更新批处理、消息不进 state。
+   - 文件树行缓存的三件套缺一不可（否则缓存控件会调到旧闭包 / 右键分流失效）：
+     props 缓存在 `RowCache`、回调走**身份稳定的代理**（`Sidebar._panel_cbs`）、
+     `menu_state` / `drag_registry` 跨渲染是**同一个字典对象**（行缓存淘汰时同步清
+     掉 `drag_registry` 里对应的 id 条目，防 `id()` 复用错配）。
+   - 视口补窗的纯函数 `_scroll.viewport_window_rows(viewport_h, body_font_size, line_height)`
+     用**最小行高**（字号 × 行高）作除数 → 结果一定是覆盖视口的保守上界；
+     `request_line_window` 幂等且只增不减（上方永远是真实行）。
 
 ### 8.2 实测基线（进程内无头，同机同探针）
 
@@ -690,6 +711,32 @@ py -3.12 .workbuddy/probe/runtime_health_mutation_check.py  # 15 条护栏变异
 3000 行首帧的降幅来自「挂载后第二次渲染」：菜单 / 大纲行此前会被整棵重建。
 切主题本身必须重建所有行与大色阶，两项都在测量噪声内（本轮未动这条路径）。
 
+**文件打开 / 文件切换（本轮新增两列，同探针 `tools/perf_probe.py 0 300 3000`）：**
+
+| 场景 | 改前 0 行 | 改后 0 行 | 改前 300 行 | 改后 300 行 | 改前 3000 行 | 改后 3000 行 |
+|---|---|---|---|---|---|---|
+| 切标签（同规模两标签来回切） | 30.8 | **25.6** | 236.4 | **92.7** | 203.0 | **110.1** |
+| 打开文件（读盘 + 解析 + 挂标签 + 挂载） | 95.4 | **73.0** | 266.4 | **138.4** | 381.0 | **264.9** |
+
+口径：与上表同一探针同一台机器；每格取多轮运行的最小值（本机噪声约 ±20~30%，
+同机前后对比只看量级）。「切标签」= `select_tab` 在两个同规模标签间来回切；
+「打开文件」= `open_file_by_path` 走完后台线程读盘 → 解析 → 挂标签 → 挂载编辑器
+（截获 `page.run_task` 的 future 等它跑完再 pump 渲染队列，量的是端到端）。
+
+侧栏打开时文件树的重建是另一处大头（30 个文件的目录：一次 App 重渲染重建 ~600
+个行控件、实测 ~100ms，随文件数线性增长）：行控件缓存 + 首屏窗口之后，「侧栏开」
+与「侧栏关」的切换耗时基本一致（同一进程内实测中位数 377→101ms / 339→102ms，
+临时探针口径）。行为护栏见 `tests/test_open_switch_perf.py`
+（切标签后未变高的行必须是**同一个控件对象**）。
+
+剩余成本结构（改后）：基本是 flet 对「旧编辑器 64 行控件卸载 + 新编辑器 64 行
+控件配置」的差分（`ObjectPatch` 内 `_configure_dataclass` / `_removed_controls`），
+以及 App 重渲染里那些固定成本小组件（菜单已 memo，TabBar/StatusBar/大纲等各 ~1ms）。
+要再降一个量级只能让编辑器跨标签**常驻**（不卸载），属单独一轮的架构改造。
+需要留意的两笔「有意保留」的成本：切换离开**脏**文档时 `auto_save_on_switch` 会同步
+落盘（序列化 + 覆盖前备份 + 原子写，1200 行文档 ~10~40ms）——那是「切换 = 保存点」
+的数据安全语义，本轮不动；草稿有路径才触发。
+
 单次编辑（`reparse_line_atomic` + 重渲染，3k 行文档中间行追加一个字符）：**0.5ms**
 （`LineView` memo 生效，App 不重渲染）；字数统计 20k 行 52ms / 60k 行 158ms——
 这也是它必须进后台线程的原因。
@@ -703,6 +750,8 @@ python -m pytest tests/test_render_memo.py -q -p no:cacheprovider
 python -m pytest tests/test_nonblocking_io.py -q -p no:cacheprovider
 # 3. 文件树事件监测（含 watchdog 缺失回退）
 python -m pytest tests/test_fs_watch.py -q -p no:cacheprovider
+# 3b. 文件打开 / 切换护栏（菜单复用 / 状态消息零 App 渲染 / 文件树行复用 / 首屏窗口 + 视口补窗 / 渲染计数）
+python -m pytest tests/test_open_switch_perf.py -q -p no:cacheprovider
 # 4. 静态审计：async 内同步 IO / 无界缓存（本地探针，不进版本库）
 python .workbuddy/probe/runtime_audit.py
 # 5. 交互延迟基线（已纳入版本库；数字随机器变化，用于同机前后对比）
@@ -727,3 +776,16 @@ python tools/perf_probe.py 0 300 3000
 - 禁止把文件树监测改回「固定间隔全树重扫」；新增目录级监测一律走 `watch_fs_changes`，
   并保留其轮询回退分支。
 - 禁止把 `_compute_counts` 移回事件循环内联（大文档 50–160ms 会直接触发看门狗告警）。
+- 禁止给 `@ui.memo` 组件的 props 传「外观无关、但切换时就会变」的值（典型：当前文件
+  路径字符串）——只传影响外观的派生量（如 `has_file` 布尔量）。判据：两份不同的值
+  渲染出的控件树**逐像素相同**，就不该让 memo 失效。
+- 禁止把「一条文案级」的状态消息放回 App state（`StatusNotice` observable 小对象是唯一
+  通路，见 `views/status_bar.py`）：打开文件要推两条消息，旧写法每条都是一次 App 整树
+  重渲染。新增同类高频局部提示一律走「稳定回调 + observable 小对象 / ref」惯例。
+- 禁止让侧边栏文件树在每次 App 渲染时重建行控件：行必须过 `RowCache`（按「类型+路径」
+  缓存），且行控件闭包捕获的回调必须是**身份稳定的代理**、`menu_state` / `drag_registry`
+  必须是跨渲染的**同一个字典对象**（缓存控件冻结旧闭包 → 点击调旧实现 / 右键分流失效；
+  行被缓存淘汰时要同步清掉它在 `drag_registry` 里的 id 条目）。
+- 禁止把 `_WINDOW_INITIAL` 改回大常数（它决定每次打开/切换挂载编辑器的首屏控件数）；
+  视口比首屏高只能靠 `_scroll._on_content_resize` → `viewport_window_rows()` 补窗，
+  且窗口只增不减；禁止改成「视口一变就缩窗」（上方会换成估算高度的留白 → 内容跳动）。

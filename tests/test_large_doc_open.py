@@ -336,11 +336,13 @@ def test_padding_shrinks_as_window_grows(monkeypatch):
 def test_padding_accounts_for_table_snapped_window(monkeypatch):
     """表格块跨窗口边界时，留白必须按**对齐后**的窗口上界计算（否则总高偏差）。
 
-    数据说明：155 行列表 + 空行 + 5 行表格 → 表格块占据行 156..160，
-    恰好被 _WINDOW_INITIAL=160 的窗口切成两半（160 是表格末行）。
+    数据按 `_WINDOW_INITIAL` 现算（不写死行号）：前面放 `_WINDOW_INITIAL - 5` 行
+    列表 + 空行，再放 5 行表格 → 表格块占据 `_WINDOW_INITIAL - 4 .. _WINDOW_INITIAL`，
+    恰好被窗口上界切成两半（`_WINDOW_INITIAL` 是表格末行）。
     """
+    head_rows = _WINDOW_INITIAL - 5
     md = "\n".join(
-        [f"- 前 {i}" for i in range(155)]
+        [f"- 前 {i}" for i in range(head_rows)]
         + [""]
         + ["| a | b |", "| --- | --- |", "| 1 | 2 |", "| 3 | 4 |", "| 5 | 6 |"]
         + [""]
@@ -352,7 +354,7 @@ def test_padding_accounts_for_table_snapped_window(monkeypatch):
         prefix = holder["prefix"]
         n = len(doc.lines)
         tbl = [i for i, ln in enumerate(doc.lines) if ln.block_type == BlockType.TABLE]
-        # 前置条件：窗口上界正落在表格块内部（行 160 是表格末行）→ 需对齐扩展
+        # 前置条件：窗口上界正落在表格块内部（末行 == _WINDOW_INITIAL）→ 需对齐扩展
         assert min(tbl) < _WINDOW_INITIAL <= max(tbl), tbl
         win = resolve_window(doc, (0, _WINDOW_INITIAL))
         assert win[1] > _WINDOW_INITIAL  # 表格被整体纳入 → 有效上界 > 请求上界
@@ -454,11 +456,17 @@ def test_diff_mode_is_not_windowed():
 
 
 def test_request_window_is_idempotent_and_monotonic():
-    """request_line_window 幂等（窗口够用时零状态变更），且只增不减。"""
+    """request_line_window 幂等（窗口够用时零状态变更），且只增不减。
+
+    「够用」的口径：视口底所在行 + `_WINDOW_MARGIN` 仍落在已构建窗口内
+    （首屏窗口 = `_WINDOW_INITIAL` 行，必须覆盖 800px 测试视口 + 余量，
+    否则首屏一滚动就要扩窗）。
+    """
     harness, _ = _render(_md_lines(1200))
     try:
         lv = _list_view(harness)
         before = _built_line_count(lv)
+        assert before == _WINDOW_INITIAL
         # 连续请求视口内的行（滚动量都落在已构建窗口内）：不应触发任何变化
         harness.interact(lv.on_scroll, _ScrollEvent(pixels=0.0))
         harness.interact(lv.on_scroll, _ScrollEvent(pixels=100.0))

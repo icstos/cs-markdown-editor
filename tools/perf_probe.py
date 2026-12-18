@@ -4,15 +4,17 @@
 一次性排查脚本仍放 `.workbuddy/probe/`，本文件承担「同机前后对比」的长期职责，
 因此不放像素数字断言——数字随机器变化，只用于看趋势与相对差。
 
-量五个用户可感知的场景，全部走真实 App 组件树（tests/harness.RenderHarness）：
+量八个用户可感知的场景，全部走真实 App 组件树（tests/harness.RenderHarness）：
 
 1. 启动首帧：渲染 App（首启示例文档）→ 组件体 + effect + 重渲染全部耗时
 2. 切主题（Alt+T）：**一切配色都变**，最坏情况（全部行 / 大纲 / 菜单重建）
 3. 开合侧边栏（Ctrl+Shift+B）：App 重渲染，但编辑器内容不变
 4. 打开设置（Ctrl+,）：弹层挂载
-5. 状态消息推送：轻量 App 重渲染
+5. 状态消息推送：轻量局部更新（observable → 只有状态栏重渲染）
 6. **回车换行**：光标放在文档中部（下方行数最多，最坏情况）按一次 Enter，
    走真 `on_submit`——分行是最高频的"结构变化"，也是行号漂移最集中处
+7. **切标签**：两个同规模标签来回切（App 重渲染 + 旧编辑器卸载 + 新编辑器挂载）
+8. **打开文件**：`open_file_by_path` 走完「后台线程读盘 + 解析 → 挂标签 → 挂载编辑器」
 
 用法::
 
@@ -20,7 +22,10 @@
     python tools/perf_probe.py 10000      # 指定行数
 
 输出列：首帧（渲染 + effect + 重渲染）、切主题（Alt+T）、开合侧边栏
-（Ctrl+Shift+B）、打开设置（Ctrl+,）、状态消息推送，单位 ms（3 次取最小）。
+（Ctrl+Shift+B）、打开设置（Ctrl+,）、状态消息推送、回车换行、切标签、打开文件，
+单位 ms（3 次取最小）。「切标签」「打开文件」两列的口径见 `run()` 内注释：
+文档规模决定编辑器是否走源码模式（>3000 行），窗口化文档的挂载成本只与首屏
+窗口（`_WINDOW_INITIAL`）有关、与总行数无关。
 """
 
 from __future__ import annotations
@@ -158,7 +163,69 @@ def run(lines: int) -> None:
                     asyncio.sleep = _real_sleep
             except Exception:  # 装配槽变化时不影响其它列
                 enter = float("nan")
-        print(f" | 回车 {enter:7.1f} ms")
+        print(f" | 回车 {enter:7.1f} ms", end="")
+        # ---- 切标签 / 打开文件（文件打开与文件切换的速度基线）----
+        # 切标签：追加两个同规模标签（直接挂解析好的文档，不经过读盘），来回切；
+        #         每次切换 = App 重渲染 + 旧编辑器卸载 + 新编辑器挂载（首屏窗口）。
+        # 打开文件：三个新文件各走一次 open_file_by_path（后台线程读盘 + 解析 →
+        #         挂标签 → 挂载编辑器）；截获 page.run_task 的 future 等它跑完再
+        #         pump 渲染队列——量的是用户感知的端到端耗时。
+        sw = open_ms = float("nan")
+        try:
+            from cs_markdown_editor.parser import parse_markdown
+
+            host = _host(h)
+            for _ in range(2):
+                h.interact(
+                    lambda: _host(h).append_and_activate(
+                        {
+                            "document": parse_markdown(_md(lines)),
+                            "file_path": None,
+                            "dirty": False,
+                            "group": 0,
+                        }
+                    )
+                )
+            n_tabs = len(_host(h).tabs)
+            pair = (n_tabs - 2, n_tabs - 1)
+
+            def _switch():
+                # 总是切到「另一侧」：同一标签重复激活是 no-op，量不到真实切换
+                cur = _host(h).active_index
+                target_idx = pair[1] if cur == pair[0] else pair[0]
+                h.interact(lambda: _host(h).select_tab(target_idx))
+
+            sw = _measure(_switch, 3)
+
+            targets = []
+            for i in range(3):
+                t = _SANDBOX / f"probe-open-{lines}-{i}.md"
+                t.write_text(_md(lines), encoding="utf-8")
+                targets.append(t)
+            pending: list = []
+            orig_run_task = h.page.run_task
+
+            def _run_task(handler, *args, **kwargs):
+                fut = orig_run_task(handler, *args, **kwargs)
+                pending.append((getattr(handler, "__name__", ""), fut))
+                return fut
+
+            h.page.run_task = _run_task
+            queue = list(targets)
+
+            def _open():
+                target_path = queue.pop(0)
+                h.interact(lambda: _host(h).open_file_by_path(str(target_path)))
+                for name, fut in list(pending):
+                    if "open" in name:
+                        fut.result(timeout=10)
+                pending.clear()
+                h.pump()
+
+            open_ms = _measure(_open, 3)
+        except Exception:  # 装配槽变化时不影响其它列
+            pass
+        print(f" | 切标签 {sw:7.1f} ms | 打开文件 {open_ms:7.1f} ms")
     finally:
         h.dispose()
 

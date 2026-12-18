@@ -4,6 +4,37 @@
 
 ## [未发布]
 
+### 2026-12-18 功能：前置元数据属性卡默认收起 + 一行紧凑摘要
+
+诉求原文：「YAML前置元数据默认收起（可在设置中设置），收起时保持极致精致、紧凑，减小卡片内行距，内容行以“ | ”划分类型、标签、系列与短链接，类型、标签、系列的多项文字以“，”隔开。」
+
+#### 口径
+
+| 项 | 行为 |
+| --- | --- |
+| 默认收起 | 设置项 `frontmatter_collapsed` 默认 `True`（老 settings.json 缺键自动取默认）；设置 → 编辑 →「文档头文件」→「前置元数据默认收起」开关可改 |
+| 收起态内容行 | 只取 `类型 / 标签 / 系列 / 短链接` 四字段，按此顺序以 ` | ` 分隔；多选字段的多项以 `，` 连接；空字段整段省略；四字段全空显示「未填写」；单行省略 + 悬停 tooltip 显示全文 |
+| 极致紧凑 | 卡片上下内边距 `XS(2)`（展开态为 `XS + SM`）；头部与内容行间距 `0`（展开态 `XS`）；摘要字号 `base-6`；头部复制/折叠图标按钮由 `ft.IconButton`（Material 固有高 40）改为 22×22 定尺寸 Container |
+| 交互 | 点摘要行或头部「展开」按钮展开；展开后点「折叠」收起；手动切换仅作用于当前卡片（override）；改设置时清掉手动 override，所有卡片跟随新默认 |
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `services/frontmatter.py` | 新增纯函数口径：`SUMMARY_FIELDS`、`SUMMARY_FIELD_SEP = " | "`、`SUMMARY_VALUE_SEP = "，"`、`summary_segments(pairs)`（→ `[(字段, 展示文本)]`，跳过空值）、`summary_text(pairs)`（纯文本形式） |
+| `config/settings.py` | 新增 `DEFAULT_SETTINGS["frontmatter_collapsed"] = True` |
+| `views/_frontmatter.py` | `render_frontmatter(..., collapsed_by_default=True)`；折叠态改为 `use_state(None)` override + `use_effect` 跟随默认；摘要用 `TextSpan`（字段名 `_key_color`、值 `c.text`、分隔符淡灰，字体均走 `_face(FONT_MAIN)`）；紧凑内边距 / 行距；头部图标按钮改 `_header_icon_button`（22×22 Container） |
+| `views/line_view.py` / `views/editor/_render.py` | 新增行 prop `frontmatter_collapsed`（取自 `ctx.settings.get("frontmatter_collapsed", True)`）并透传 |
+| `views/settings_dialog.py` | 「文档头文件」卡片新增「前置元数据默认收起」`_switch_row`（写回 `frontmatter_collapsed`） |
+| `tests/test_document_header.py` / `tests/test_frontmatter_header_ui.py` | 新增摘要纯函数用例、默认收起/空字段省略/「未填写」交替、摘要点击与图标切换、紧凑几何对比、设置项写回、默认 prop 变更后跟随与 override 清除 |
+
+#### 验收
+
+```
+python -m pytest tests/test_document_header.py tests/test_frontmatter_header_ui.py -q   # 44 passed
+python -m ruff check src tests --output-format=concise                                # All checks passed
+```
+
 ### 2026-12-18 修复：YAML 前置元数据完全采用 cs-ui 的字体配置
 
 诉求原文：「修复：YAML 前置元数据的字体未能完全采用 cs-ui 的字体配置（需要使用 cs-ui 的字体配置）」。

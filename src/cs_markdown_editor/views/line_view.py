@@ -442,6 +442,9 @@ def LineView(
     # 文档头预置值（settings.frontmatter_presets）：属性卡的类型/标签/系列多选选项。
     # 内容相等即 memo 命中（RowCache 与 ft.memo 都按 == 比较，新 dict 无妨）。
     frontmatter_presets: dict[str, list[str]] | None = None,
+    # 前置元数据属性卡默认收起（settings.frontmatter_collapsed）：
+    # 收起时只显示一行紧凑摘要；用户点折叠按钮可临时切换。
+    frontmatter_collapsed: bool = True,
     # diff 对比：行级背景着色标记（"added"|"removed"|"modified"|None）
     diff_mark: str | None = None,
     # 文档内搜索（浮层）：本行命中 [(s, e, is_current)] raw 区间 | None。
@@ -580,6 +583,7 @@ def LineView(
             _size_cb,
             diff_mark=diff_mark,
             presets=frontmatter_presets,
+            collapsed_by_default=frontmatter_collapsed,
         )
 
     # ============ 块级公式 MATH（浏览态 ft.Markdown / 编辑态 TextField）============

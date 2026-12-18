@@ -23,11 +23,14 @@ from cs_markdown_editor.services.clipboard import (
 from cs_markdown_editor.services.frontmatter import (
     BOOL_FIELDS,
     MULTI_FIELDS,
+    SUMMARY_FIELD_SEP,
     TIME_FIELDS,
     format_bool_value,
     format_multi_value,
     parse_bool_value,
     parse_multi_value,
+    summary_segments,
+    summary_text,
 )
 from cs_markdown_editor.styles import (
     FONT_MAIN,
@@ -60,6 +63,22 @@ _FACE_FALLBACK: dict[str, list[str]] = {
 def _face(family: str) -> dict:
     """cs-ui 字体配置 → 文本控件 / TextStyle 关键字（font_family + fallback）。"""
     return {"font_family": family, "font_family_fallback": _FACE_FALLBACK.get(family)}
+
+
+def _header_icon_button(
+    icon: str, tooltip: str, color: str, on_click: Callable
+) -> ui.Control:
+    """头部图标按钮：定尺寸 Container（ft.IconButton 固有高 40，压缩无效）。"""
+    return ui.Container(
+        width=22,
+        height=22,
+        border_radius=Radius.SM,
+        alignment=ui.Alignment.CENTER,
+        ink=True,
+        tooltip=tooltip,
+        on_click=on_click,
+        content=ui.Icon(icon, size=13, color=color),
+    )
 
 
 # 类型/标签/系列 多选下拉框宽度（属性值列内左对齐）
@@ -132,6 +151,7 @@ def render_frontmatter(
     on_line_size_change: Callable[[float], None] | None = None,
     diff_mark: str | None = None,
     presets: dict[str, list[str]] | None = None,
+    collapsed_by_default: bool = True,
 ) -> ui.Control:
     """YAML 前置元数据渲染（Obsidian 风格可编辑属性表格）。
 
@@ -143,13 +163,15 @@ def render_frontmatter(
     - 键/值 TextField 直接编辑 → 实时序列化为 YAML 写回文档
     - 底部"添加属性"按钮 → 新增空属性行
     - 每行"×"按钮 → 删除该行
-    - 折叠按钮 → 切换折叠/展开（折叠时仅显示首行摘要）
+    - 折叠按钮 → 切换折叠/展开（折叠时显示类型/标签/系列/短链接的一行紧凑摘要）
     - 复制按钮 → 复制原始 YAML 文本
 
     line_index：行 → 当前行号。所有写回文档 / 聚焦回调都在**事件时刻**现查
     （`_li()`）——前置元数据控件按行身份复用，行号会因上方插入一行而漂移。
     on_line_size_change：本行实测高度上报，签名 `(height)`（同上：行号不在控件里）。
     presets：类型 / 标签 / 系列 三个多选字段的预置选项（设置 frontmatter_presets）。
+    collapsed_by_default：默认是否收起（设置 frontmatter_collapsed）；用户点折叠按钮
+    后以手动选择为准，设置改变时清掉手动覆盖、所有卡片跟随新默认。
     """
     c = _current_colors()
 
@@ -187,7 +209,18 @@ def render_frontmatter(
 
     # ---- 状态 ----
     copied, set_copied = ui.use_state(False)
-    is_collapsed, set_collapsed = ui.use_state(False)
+    # 折叠态：None = 未手动切换（跟随设置默认 collapsed_by_default）；
+    # 点折叠按钮后记下手动选择；设置项变化时清掉覆盖，所有卡片跟随新默认。
+    collapsed_override, set_collapsed_override = ui.use_state(None)
+    is_collapsed = (
+        collapsed_by_default if collapsed_override is None else collapsed_override
+    )
+
+    def _sync_default_collapse() -> None:
+        if collapsed_override is not None:
+            set_collapsed_override(None)
+
+    ui.use_effect(_sync_default_collapse, [collapsed_by_default])
     # 复制/剪切的行缓冲（内部粘贴源，跨渲染保留）
     copied_row, set_copied_row = ui.use_state(None)
     # 拖拽悬停目标行索引（-1=无），用于合法目标高亮
@@ -197,16 +230,11 @@ def render_frontmatter(
     pairs = parse_yaml_pairs(content) if content else []
 
     # ---- 复制按钮 ----
-    copy_btn = ui.IconButton(
-        icon=ui.Icons.CHECK if copied else ui.Icons.CONTENT_COPY,
-        icon_size=13,
-        tooltip="已复制" if copied else "复制 YAML",
-        padding=ui.Padding.all(Spacing.SM),
-        style=ui.ButtonStyle(
-            shape=ui.RoundedRectangleBorder(radius=Radius.SM),
-            color=ui.Colors.GREEN if copied else c.muted,
-        ),
-        on_click=lambda e, txt=content: (
+    copy_btn = _header_icon_button(
+        ui.Icons.CHECK if copied else ui.Icons.CONTENT_COPY,
+        "已复制" if copied else "复制 YAML",
+        ui.Colors.GREEN if copied else c.muted,
+        lambda e, txt=content: (
             page.run_task(copy_code_to_clipboard, clipboard_ref, txt, set_copied)
             if page is not None and not copied
             else None
@@ -214,16 +242,11 @@ def render_frontmatter(
     )
 
     # ---- 折叠按钮 ----
-    collapse_btn = ui.IconButton(
-        icon=ui.Icons.EXPAND_MORE if is_collapsed else ui.Icons.EXPAND_LESS,
-        icon_size=13,
-        tooltip="展开" if is_collapsed else "折叠",
-        padding=ui.Padding.all(Spacing.SM),
-        style=ui.ButtonStyle(
-            shape=ui.RoundedRectangleBorder(radius=Radius.SM),
-            color=c.muted,
-        ),
-        on_click=lambda e: set_collapsed(not is_collapsed),
+    collapse_btn = _header_icon_button(
+        ui.Icons.EXPAND_MORE if is_collapsed else ui.Icons.EXPAND_LESS,
+        "展开" if is_collapsed else "折叠",
+        c.muted,
+        lambda e: set_collapsed_override(not is_collapsed),
     )
 
     # ---- 头部工具栏 ----
@@ -741,38 +764,81 @@ def render_frontmatter(
             clip_behavior=ui.ClipBehavior.HARD_EDGE,
         )
 
-    # ---- 折叠态摘要 ----
-    collapsed_preview = ui.Container(
-        content=ui.Row(
-            controls=[
-                ui.Text(
-                    value=(pairs[0][0] + ": " + pairs[0][1]) if pairs else "(空)",
-                    size=base - 6,
-                    color=c.muted,
-                    max_lines=1,
-                    overflow=ui.TextOverflow.ELLIPSIS,
-                    expand=True,
-                    **_face(FONT_MAIN),
-                ),
-                ui.Text(
-                    value=f"{len(pairs)} 项",
-                    size=10,
-                    color=c.muted,
-                    **_face(FONT_MAIN),
-                ),
-            ],
-            spacing=Spacing.MD,
-            vertical_alignment=ui.CrossAxisAlignment.CENTER,
-        ),
-        padding=ui.Padding.symmetric(horizontal=Spacing.MD, vertical=Spacing.XS),
-    )
+    # ---- 折叠态摘要：类型 / 标签 / 系列 / 短链接 ----
+    # 字段间用 ` | ` 划分，多选字段的多项用 `，` 连接（服务层 summary_segments 口径）；
+    # 空字段整段省略。收起时卡片上下的内边距与行距一并收紧，只留一行摘要。
+    collapsed_preview: ui.Control | None = None
+    if is_collapsed:
+        summary_segs = summary_segments(pairs)
+        summary_size = base - 6
+        if summary_segs:
+            summary_spans: list[ui.TextSpan] = []
+            for i, (field, field_text) in enumerate(summary_segs):
+                if i:
+                    summary_spans.append(
+                        ui.TextSpan(
+                            SUMMARY_FIELD_SEP,
+                            style=ui.TextStyle(
+                                size=summary_size,
+                                color=ui.Colors.with_opacity(0.35, c.muted),
+                                **_face(FONT_MAIN),
+                            ),
+                        )
+                    )
+                summary_spans.append(
+                    ui.TextSpan(
+                        f"{field}：",
+                        style=ui.TextStyle(
+                            size=summary_size,
+                            color=_key_color,
+                            weight=ui.FontWeight.W_500,
+                            **_face(FONT_MAIN),
+                        ),
+                    )
+                )
+                summary_spans.append(
+                    ui.TextSpan(
+                        field_text,
+                        style=ui.TextStyle(
+                            size=summary_size, color=c.text, **_face(FONT_MAIN)
+                        ),
+                    )
+                )
+            summary_body: ui.Control = ui.Row(
+                controls=[
+                    ui.Text(
+                        spans=summary_spans,
+                        max_lines=1,
+                        overflow=ui.TextOverflow.ELLIPSIS,
+                        expand=True,
+                        **_face(FONT_MAIN),
+                    )
+                ],
+                spacing=0,
+                vertical_alignment=ui.CrossAxisAlignment.CENTER,
+            )
+        else:
+            summary_body = ui.Text(
+                value="未填写",
+                size=summary_size,
+                color=ui.Colors.with_opacity(0.6, c.muted),
+                **_face(FONT_MAIN),
+            )
+        collapsed_preview = ui.Container(
+            content=summary_body,
+            padding=ui.Padding.symmetric(horizontal=Spacing.MD, vertical=0),
+            ink=True,
+            border_radius=Radius.SM,
+            tooltip=summary_text(pairs) or None,
+            on_click=lambda e: set_collapsed_override(False),
+        )
 
     # ---- 主内容：折叠时显示摘要，否则显示可编辑表格 ----
     body = collapsed_preview if is_collapsed else _build_property_table()
 
     main_content = ui.Column(
         controls=[header, body],
-        spacing=Spacing.XS,
+        spacing=0 if is_collapsed else Spacing.XS,
     )
 
     # ---- 卡片容器（Obsidian 风格：左侧彩色边框 + 浅色背景）----
@@ -780,13 +846,18 @@ def render_frontmatter(
     # 其余三边走 `block_edging` 的同一根 1px 线色（`Colors.border`）：改前用的是
     # `text` 的 8% 不透明度，与其他卡片的线不是同一个色，并排时深浅不一。
     accent = _key_color
+    card_padding = (
+        ui.Padding.symmetric(horizontal=Spacing.MD, vertical=Spacing.XS)
+        if is_collapsed
+        else ui.Padding.only(
+            left=Spacing.MD, right=Spacing.MD, top=Spacing.XS, bottom=Spacing.SM
+        )
+    )
     content_ctrl = ui.Container(
         content=main_content,
         bgcolor=ui.Colors.with_opacity(0.5, c.code_block_bg),
         border_radius=Radius.MD,
-        padding=ui.Padding.only(
-            left=Spacing.MD, right=Spacing.MD, top=Spacing.XS, bottom=Spacing.SM
-        ),
+        padding=card_padding,
         border=block_edging(c, accent=accent),
     )
 

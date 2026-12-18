@@ -23,6 +23,9 @@ from cs_markdown_editor.services.frontmatter import (
     DEFAULT_PRESETS,
     HEADER_FIELDS,
     MULTI_FIELDS,
+    SUMMARY_FIELD_SEP,
+    SUMMARY_FIELDS,
+    SUMMARY_VALUE_SEP,
     TIME_FIELDS,
     apply_header,
     build_header,
@@ -36,6 +39,8 @@ from cs_markdown_editor.services.frontmatter import (
     parse_bool_value,
     parse_multi_value,
     presets_from_settings,
+    summary_segments,
+    summary_text,
 )
 from cs_markdown_editor.views.editor._format import build_format
 
@@ -159,6 +164,42 @@ def test_multi_value_parse_and_format_roundtrip():
     assert parse_multi_value(format_multi_value(["A", "B"])) == ["A", "B"]
 
 
+def test_summary_follows_field_order_and_separators():
+    """折叠态摘要：类型/标签/系列/短链接，字段间「 | 」，多项「，」，其它字段不进摘要。"""
+    pairs = [
+        ("摘要", "一段摘要"),
+        ("短链接", "https://example.com/a"),
+        ("系列", "[通用, 专题]"),
+        ("更新时间", UPDATED),
+        ("标签", "[技术，生活]"),
+        ("类型", "[笔记, 教程]"),
+    ]
+    assert SUMMARY_FIELDS == ("类型", "标签", "系列", "短链接")
+    assert SUMMARY_FIELD_SEP == " | "
+    assert SUMMARY_VALUE_SEP == "，"
+    assert summary_segments(pairs) == [
+        ("类型", "笔记，教程"),
+        ("标签", "技术，生活"),
+        ("系列", "通用，专题"),
+        ("短链接", "https://example.com/a"),
+    ]
+    assert summary_text(pairs) == (
+        "类型：笔记，教程 | 标签：技术，生活 | 系列：通用，专题 | 短链接：https://example.com/a"
+    )
+
+
+def test_summary_skips_empty_fields_and_ignores_other_fields():
+    assert summary_segments([("类型", ""), ("标签", "[技术]"), ("摘要", "x")]) == [
+        ("标签", "技术")
+    ]
+    assert summary_text([("类型", ""), ("短链接", "https://a.b")]) == "短链接：https://a.b"
+    assert summary_segments([]) == []
+    assert summary_text([]) == ""
+    # 空值 / 多余空白：不产生孤立分隔符或空段
+    assert summary_text([("类型", "  "), ("标签", "")]) == ""
+    assert summary_segments([("类型", "笔记"), ("短链接", "")]) == [("类型", "笔记")]
+
+
 def test_bool_value_parse_and_format():
     for raw in ("是", "true", "YES", "1", "允许"):
         assert parse_bool_value(raw) is True
@@ -208,6 +249,7 @@ def test_presets_from_settings():
 
 def test_default_settings_include_frontmatter_config():
     assert DEFAULT_SETTINGS["format_frontmatter"] is True
+    assert DEFAULT_SETTINGS["frontmatter_collapsed"] is True
     assert DEFAULT_SETTINGS["frontmatter_presets"] == {
         k: list(v) for k, v in DEFAULT_PRESETS.items()
     }
@@ -222,6 +264,7 @@ def test_load_settings_deep_merges_old_settings_without_frontmatter_keys(tmp_pat
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(path))
     loaded = load_settings()
     assert loaded["format_frontmatter"] is False  # 用户值保留
+    assert loaded["frontmatter_collapsed"] is True  # 旧设置缺键 → 默认收起
     assert loaded["frontmatter_presets"] == {k: list(v) for k, v in DEFAULT_PRESETS.items()}
 
     # 部分字段配置：已配字段保留（空列表也保留），缺的字段补默认

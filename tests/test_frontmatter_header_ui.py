@@ -6,8 +6,11 @@
    布尔字段显示 Switch 开关且切换可写回 YAML；未知字段仍为通用文本编辑。
 2. 设置面板（编辑 tab）：「文档头文件」卡片包含开关与三组预置值编辑器；
    新增 / 修改 / 删除分别把完整映射写回 `frontmatter_presets`；
-   开关写回 `format_frontmatter`。
+   开关写回 `format_frontmatter` / `frontmatter_collapsed`。
 3. 配置开关默认开启，且预置值在设置与属性卡之间共用同一归一化口径。
+4. 折叠态：默认收起（设置 `frontmatter_collapsed`）时无编辑控件，只一行紧凑摘要
+   （类型 / 标签 / 系列 / 短链接，字段间 ` | `，多项 `，`），头部图标按钮为紧凑定尺寸 Container；
+   手动切换、默认值变更跟随、卡片内间距收紧均有断言。
 """
 
 import os
@@ -48,9 +51,24 @@ _PRESETS = {
     "系列": ["通用", "专题"],
 }
 
+_RICH_HEADER_MD = (
+    "---\n"
+    "类型: [笔记, 教程]\n"
+    "标签: [技术, 生活]\n"
+    "系列: [通用, 专题]\n"
+    "创建时间: 2026-01-01 00:00:00\n"
+    "更新时间: 2026-02-02 00:00:00\n"
+    "是否可评论: 是\n"
+    "是否附带版权: 否\n"
+    "短链接: https://example.com/a\n"
+    "摘要: 一段摘要\n"
+    "---\n"
+    "正文"
+)
 
-def _frontmatter_line():
-    doc = parse_markdown(_HEADER_MD)
+
+def _frontmatter_line(md: str = _HEADER_MD):
+    doc = parse_markdown(md)
     index = LineIndex()
     index.reset(doc.lines)
     return doc.lines[0], index
@@ -69,12 +87,51 @@ def _render_frontmatter(presets=_PRESETS, calls=None):
                 theme_mode=ft.ThemeMode.LIGHT,
                 on_change_code=lambda li, text: calls.append((li, text)),
                 frontmatter_presets=presets,
+                frontmatter_collapsed=False,
             )
         )
         return harness, tree, calls
     except Exception:
         harness.dispose()
         raise
+
+
+def _render_md(md: str, *, collapsed: bool = True):
+    """渲染指定文档的属性卡：collapsed=True 使用设置默认值（默认收起）。"""
+    line, index = _frontmatter_line(md)
+    harness = RenderHarness()
+    try:
+        tree = harness.render(
+            lambda: LineView(
+                line,
+                index,
+                content_width=800.0,
+                theme_mode=ft.ThemeMode.LIGHT,
+                on_change_code=lambda li, text: None,
+                frontmatter_presets=_PRESETS,
+                frontmatter_collapsed=collapsed,
+            )
+        )
+        return harness, tree
+    except Exception:
+        harness.dispose()
+        raise
+
+
+def _span_texts(root) -> list[str]:
+    """含 TextSpan 的文本拼接结果（折叠摘要行）。"""
+    return [
+        "".join(sp.text or "" for sp in node.spans)
+        for node in walk(root)
+        if isinstance(node, ft.Text) and node.spans
+    ]
+
+
+def _editable_fields(root) -> list:
+    return [
+        n for n in walk(root)
+        if isinstance(n, (ft.TextField, ft.Switch))
+    ]
 
 
 def _texts(root) -> list[str]:
@@ -181,6 +238,7 @@ def test_multiselect_selection_writes_back_and_stays_open():
                 theme_mode=ft.ThemeMode.LIGHT,
                 on_change_code=lambda li, text: calls.append((li, text)),
                 frontmatter_presets=_PRESETS,
+                frontmatter_collapsed=False,
             )
         )
         selects = _multiselects(harness)
@@ -258,6 +316,7 @@ def test_settings_edit_tab_shows_frontmatter_card_and_presets():
         texts = _texts(tree)
         assert "文档头文件" in texts
         assert "格式化时维护头文件" in texts
+        assert "前置元数据默认收起" in texts
         for key in ("类型", "标签", "系列"):
             assert key in texts
         for value in DEFAULT_PRESETS["类型"]:
@@ -385,8 +444,206 @@ def test_settings_delete_preset_value():
         harness.dispose()
 
 
+def test_settings_toggle_frontmatter_collapsed_write_setting():
+    settings = _settings()
+    assert settings["frontmatter_collapsed"] is True
+    calls: list = []
+    harness, tree = _render_settings(settings, calls)
+    try:
+        # 与「格式化时维护头文件」同：找包含该文案与 Switch 的最小行
+        rows = [
+            n for n in walk(tree)
+            if isinstance(n, ft.Row)
+            and "前置元数据默认收起" in _texts(n)
+            and any(isinstance(x, ft.Switch) for x in walk(n))
+        ]
+        assert rows, "未找到「前置元数据默认收起」开关行"
+        row = min(rows, key=lambda n: len(list(walk(n))))
+        sw = next(x for x in walk(row) if isinstance(x, ft.Switch))
+        assert sw.value is True
+        harness.interact(
+            invoke, sw.on_change,
+            types.SimpleNamespace(control=types.SimpleNamespace(value=False)),
+        )
+        assert ("frontmatter_collapsed", False) in calls
+    finally:
+        harness.dispose()
+
+
 # ---------------------------------------------------------------------------
-# 4. 字体：完全采用 cs-ui 的字体配置（族名 + 回退链）
+# 4. 折叠态：默认收起 + 一行紧凑摘要
+# ---------------------------------------------------------------------------
+
+
+def test_frontmatter_collapsed_by_default_with_compact_summary():
+    """默认（setting 默认开启）收起：无编辑控件，只一行摘要。
+
+    内容行按「类型 / 标签 / 系列 / 短链接」顺序以 ` | ` 分隔，多项用 `，` 连接；
+    摘要字段（不在四字段内）不进摘要。
+    """
+    harness, tree = _render_md(_RICH_HEADER_MD)
+    try:
+        texts = _texts(tree)
+        assert "YAML 前置元数据" in texts
+        assert not _editable_fields(tree), "收起态不应渲染可编辑控件"
+        assert not _multiselects(harness), "收起态不应渲染 MultiSelect"
+        assert _span_texts(tree) == [
+            "类型：笔记，教程 | 标签：技术，生活 | 系列：通用，专题 | 短链接：https://example.com/a"
+        ]
+        assert any(getattr(n, "tooltip", None) == "展开" for n in walk(tree))
+        assert not any(getattr(n, "tooltip", None) == "折叠" for n in walk(tree))
+    finally:
+        harness.dispose()
+
+
+def test_collapsed_summary_omits_empty_fields():
+    """空字段整段省略（不留空槽 / 孤立分隔符）；默认文档里类型与短链接为空。"""
+    harness, tree = _render_md(_HEADER_MD)
+    try:
+        assert _span_texts(tree) == ["标签：技术 | 系列：通用"]
+    finally:
+        harness.dispose()
+
+
+def test_collapsed_summary_placeholder_when_no_summary_fields():
+    md = (
+        "---\n"
+        "创建时间: 2026-01-01 00:00:00\n"
+        "更新时间: 2026-02-02 00:00:00\n"
+        "---\n"
+        "正文"
+    )
+    harness, tree = _render_md(md)
+    try:
+        assert "未填写" in _texts(tree)
+        assert not _span_texts(tree)
+    finally:
+        harness.dispose()
+
+
+def test_collapsed_summary_click_or_icon_expands_and_icon_collapses():
+    harness, tree = _render_md(_RICH_HEADER_MD)
+    try:
+        # 头部展开按钮：紧凑定尺寸 Container（非 ft.IconButton），22×22
+        expand = next(n for n in walk(tree) if getattr(n, "tooltip", None) == "展开")
+        assert isinstance(expand, ft.Container) and (expand.width, expand.height) == (22, 22)
+
+        # 点摘要行也能展开
+        summary_box = next(
+            n for n in walk(tree)
+            if isinstance(n, ft.Container) and n.tooltip
+            and str(n.tooltip).startswith("类型：笔记")
+        )
+        harness.interact(invoke, summary_box.on_click, types.SimpleNamespace())
+        expanded = harness.render_tree()
+        assert _editable_fields(expanded)
+        assert any(getattr(n, "tooltip", None) == "折叠" for n in walk(expanded))
+
+        # 点折叠按钮收起
+        collapse = next(n for n in walk(expanded) if getattr(n, "tooltip", None) == "折叠")
+        harness.interact(invoke, collapse.on_click, types.SimpleNamespace())
+        assert not _editable_fields(harness.render_tree())
+    finally:
+        harness.dispose()
+
+
+def test_frontmatter_expanded_when_default_collapsed_disabled():
+    harness, tree = _render_md(_RICH_HEADER_MD, collapsed=False)
+    try:
+        assert _editable_fields(tree)
+        assert any(getattr(n, "tooltip", None) == "折叠" for n in walk(tree))
+    finally:
+        harness.dispose()
+
+
+def _card_layout(tree):
+    """属性卡主 Column 与其外框 Container（主 Column = 头部 + 正文两项）。"""
+    col = next(
+        n for n in walk(tree)
+        if isinstance(n, ft.Column)
+        and len(n.controls) == 2
+        and isinstance(n.controls[0], ft.Row)
+    )
+    card = next(
+        n for n in walk(tree)
+        if isinstance(n, ft.Container) and n.content is col
+    )
+    return col, card
+
+
+def test_collapsed_card_is_more_compact_than_expanded():
+    """收起态减小卡片内行距：主 Column 间距 0、上下内边距比展开态更小。"""
+    h1, collapsed_tree = _render_md(_RICH_HEADER_MD)
+    h2, expanded_tree = _render_md(_RICH_HEADER_MD, collapsed=False)
+    try:
+        col_c, card_c = _card_layout(collapsed_tree)
+        col_e, card_e = _card_layout(expanded_tree)
+        assert col_c.spacing == 0
+        assert col_e.spacing > 0
+        assert card_c.padding.top + card_c.padding.bottom < (
+            card_e.padding.top + card_e.padding.bottom
+        )
+    finally:
+        h1.dispose()
+        h2.dispose()
+
+
+def test_changed_default_prop_reapplies_and_clears_manual_override():
+    """手动展开后再改「默认收起」设置：清掉手动覆盖，卡片跟随新默认。"""
+    line, index = _frontmatter_line(_RICH_HEADER_MD)
+
+    @ft.component
+    def _Host():
+        default_collapsed, set_default = ft.use_state(True)
+        return ft.Column(
+            controls=[
+                LineView(
+                    line,
+                    index,
+                    content_width=800.0,
+                    theme_mode=ft.ThemeMode.LIGHT,
+                    on_change_code=lambda li, text: None,
+                    frontmatter_presets=_PRESETS,
+                    frontmatter_collapsed=default_collapsed,
+                ),
+                ft.Button(
+                    "toggle-default",
+                    on_click=lambda: set_default(not default_collapsed),
+                ),
+            ]
+        )
+
+    harness = RenderHarness()
+    try:
+        harness.render(_Host)
+        assert not _editable_fields(harness.render_tree())
+
+        # 用户手动展开（覆盖默认）
+        expand = next(
+            n for n in walk(harness.render_tree()) if getattr(n, "tooltip", None) == "展开"
+        )
+        harness.interact(invoke, expand.on_click, types.SimpleNamespace())
+        assert _editable_fields(harness.render_tree())
+
+        def _toggle_host() -> None:
+            btn = next(
+                n for n in walk(harness.render_tree())
+                if isinstance(n, ft.Button) and getattr(n, "content", None) == "toggle-default"
+            )
+            harness.interact(invoke, btn.on_click, types.SimpleNamespace())
+
+        # 默认改为展开：跟随默认（仍展开）
+        _toggle_host()
+        assert _editable_fields(harness.render_tree())
+        # 默认改回收起：手动覆盖已清，卡片应重新收起
+        _toggle_host()
+        assert not _editable_fields(harness.render_tree())
+    finally:
+        harness.dispose()
+
+
+# ---------------------------------------------------------------------------
+# 5. 字体：完全采用 cs-ui 的字体配置（族名 + 回退链）
 # ---------------------------------------------------------------------------
 
 
@@ -427,11 +684,26 @@ def test_frontmatter_uses_cs_ui_font_config_everywhere():
                 theme_mode=ft.ThemeMode.LIGHT,
                 on_change_code=lambda li, text: None,
                 frontmatter_presets=_PRESETS,
+                frontmatter_collapsed=False,
             )
         )
         checked = 0
         for node in walk(tree):
             if isinstance(node, ft.Text):
+                for span in getattr(node, "spans", None) or ():
+                    st = getattr(span, "style", None)
+                    if st is None or not st.font_family:
+                        continue
+                    checked += 1
+                    assert st.font_family in expected_fb, f"非 cs-ui 字体族：{st.font_family}"
+                    assert st.font_family_fallback == expected_fb[st.font_family], (
+                        f"富文本片段 {span.text!r} 缺 cs-ui 回退链"
+                    )
+                    if _has_cjk(span.text or ""):
+                        cjk_fields += 1
+                        assert st.font_family in body_side, (
+                            f"含中文的片段 {span.text!r} 用了等宽族（无 CJK 字形）"
+                        )
                 family = getattr(node, "font_family", None)
                 if family is None:  # 未显式指定：由 cs-ui 主题默认字体接管
                     continue
@@ -486,11 +758,26 @@ def test_frontmatter_uses_cs_ui_font_config_everywhere():
             n for n in walk(tree) if getattr(n, "tooltip", None) == "折叠"
         )
         harness.interact(invoke, collapse.on_click, types.SimpleNamespace())
-        for node in walk(harness.render_tree()):
-            if isinstance(node, ft.Text) and getattr(node, "font_family", None):
-                assert node.font_family_fallback == expected_fb[node.font_family]
-                if isinstance(node.value, str) and _has_cjk(node.value):
-                    assert node.font_family in body_side
+        collapsed_tree = harness.render_tree()
+        span_styles = 0
+        for node in walk(collapsed_tree):
+            if isinstance(node, ft.Text):
+                for span in node.spans or ():
+                    st = span.style
+                    if st is None or not st.font_family:
+                        continue
+                    span_styles += 1
+                    assert st.font_family in expected_fb
+                    assert st.font_family_fallback == expected_fb[st.font_family]
+                    if _has_cjk(span.text or ""):
+                        assert st.font_family in body_side, (
+                            f"折叠摘要片段 {span.text!r} 用了等宽族"
+                        )
+                if getattr(node, "font_family", None):
+                    assert node.font_family_fallback == expected_fb[node.font_family]
+                    if isinstance(node.value, str) and _has_cjk(node.value):
+                        assert node.font_family in body_side
+        assert span_styles >= 5, f"折叠摘要的富文本片段未覆盖完整字体配置（{span_styles}）"
     finally:
         harness.dispose()
 

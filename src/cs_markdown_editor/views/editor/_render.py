@@ -209,6 +209,8 @@ def build_line_controls(
     row_cache = ctx.line_rows
     # 文档头预置值：frontmatter 属性卡的类型/标签/系列多选选项（一份供所有行）
     frontmatter_presets = presets_from_settings(ctx.settings)
+    # 前置元数据属性卡默认收起（settings.frontmatter_collapsed，缺省开启）
+    frontmatter_collapsed = bool(ctx.settings.get("frontmatter_collapsed", True))
 
     win_lo, win_hi = resolve_window(document, window)
 
@@ -344,6 +346,7 @@ def build_line_controls(
                 "on_image_action": stable_cbs["on_image_action"],
                 "file_path": ctx.file_path,
                 "frontmatter_presets": frontmatter_presets,
+                "frontmatter_collapsed": frontmatter_collapsed,
                 "diff_mark": _diff_mark,
                 # 文档内搜索（浮层）：本行命中 [(s, e, is_current)]（无则 None）
                 "search_hits": ctx.search_hits.get(i),

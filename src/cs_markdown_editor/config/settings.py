@@ -84,6 +84,9 @@ DEFAULT_SETTINGS: Settings = {
     # 开启后「格式化文档」（Shift+Alt+F）：文件无头文件时添加标准头文件；
     # 已有头文件且本次格式化改动了内容时，只把「更新时间」刷新为当前时间。
     "format_frontmatter": True,
+    # 前置元数据属性卡默认收起（收起时仅显示一行紧凑摘要；可在设置里改，
+    # 用户点卡片上的折叠按钮可临时展开/收起）。
+    "frontmatter_collapsed": True,
     # 类型 / 标签 / 系列 三个多选字段的预置值（设置面板可增删改）。
     # 缺键/非法时回退 DEFAULT_PRESETS；用户主动删空某组时保留空列表。
     "frontmatter_presets": {k: list(v) for k, v in DEFAULT_PRESETS.items()},

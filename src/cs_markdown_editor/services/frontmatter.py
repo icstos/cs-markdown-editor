@@ -21,8 +21,14 @@
 3. **已存在头文件** → 只把 `更新时间` 改写为上述目标值（缺失则补在闭合围栏前），
    其它字段与顺序原样保留（目标值与现有值相同则不改动）。
 
+折叠态摘要（`summary_segments` / `summary_text`）：属性卡收起时的一行内容，
+只取 `类型 / 标签 / 系列 / 短链接`（`SUMMARY_FIELDS`）四个字段，按此顺序以
+`SUMMARY_FIELD_SEP`（`" | "`）分隔；多选字段的多项以 `SUMMARY_VALUE_SEP`（`"，"`）
+连接；空值字段整段省略。
+
 对外接口：
 - `HEADER_FIELDS` / `PRESET_FIELDS` / `TIME_FIELDS` / `BOOL_FIELDS` / `TEXT_FIELDS`
+- `SUMMARY_FIELDS` / `SUMMARY_FIELD_SEP` / `SUMMARY_VALUE_SEP`
 - `DEFAULT_PRESETS`
 - `header_span(text)` / `has_header(text)`
 - `build_header(created_at, updated_at, values=None)`
@@ -30,6 +36,7 @@
 - `parse_multi_value` / `format_multi_value`
 - `parse_bool_value` / `format_bool_value`
 - `format_timestamp` / `file_times`
+- `summary_segments(pairs)` / `summary_text(pairs)`
 - `normalize_presets` / `presets_from_settings`
 """
 
@@ -46,6 +53,9 @@ __all__ = [
     "HEADER_FIELDS",
     "MULTI_FIELDS",
     "PRESET_FIELDS",
+    "SUMMARY_FIELDS",
+    "SUMMARY_FIELD_SEP",
+    "SUMMARY_VALUE_SEP",
     "TEXT_FIELDS",
     "TIME_FIELDS",
     "apply_header",
@@ -60,6 +70,8 @@ __all__ = [
     "parse_bool_value",
     "parse_multi_value",
     "presets_from_settings",
+    "summary_segments",
+    "summary_text",
 ]
 
 # ---- 固定字段（顺序即写出顺序）----
@@ -79,6 +91,11 @@ MULTI_FIELDS: tuple[str, ...] = PRESET_FIELDS  # 语义别名：值为多选（M
 TIME_FIELDS: tuple[str, ...] = ("创建时间", "更新时间")
 BOOL_FIELDS: tuple[str, ...] = ("是否可评论", "是否附带版权")
 TEXT_FIELDS: tuple[str, ...] = ("短链接", "摘要")
+
+# 折叠态内容行的字段（按展示顺序）与分隔符：字段间 `" | "`，多项用 `"，"`。
+SUMMARY_FIELDS: tuple[str, ...] = ("类型", "标签", "系列", "短链接")
+SUMMARY_FIELD_SEP = " | "
+SUMMARY_VALUE_SEP = "，"
 
 # 三个多选字段的默认预置值（设置面板可增删改；空列表是合法配置，不会被默认值覆盖）
 DEFAULT_PRESETS: dict[str, list[str]] = {
@@ -223,6 +240,41 @@ def format_multi_value(values: list[str]) -> str:
         if text and text not in cleaned:
             cleaned.append(text)
     return "[" + ", ".join(cleaned) + "]" if cleaned else ""
+
+
+def summary_segments(pairs) -> list[tuple[str, str]]:
+    """折叠态摘要的一段段 `(字段, 展示文本)`，用于属性卡收起时的一行内容。
+
+    字段固定按 `SUMMARY_FIELDS`（类型 / 标签 / 系列 / 短链接）的顺序：
+    - 多选字段（类型 / 标签 / 系列）把 `[a, b]` 等写法解析为多项，以 `"，"` 连接；
+    - 空值字段整段省略（不在行里留空槽或孤立的分隔符）；
+    - 其它字段（创建时间、是否可评论…）不进摘要。
+    """
+    values: dict[str, str] = {}
+    for pair in pairs or ():
+        if len(pair) < 2:
+            continue
+        key = str(pair[0]).strip()
+        if key:
+            values[key] = str(pair[1]).strip()
+    out: list[tuple[str, str]] = []
+    for field in SUMMARY_FIELDS:
+        raw = values.get(field, "")
+        text = (
+            SUMMARY_VALUE_SEP.join(parse_multi_value(raw))
+            if field in MULTI_FIELDS
+            else raw
+        )
+        if text:
+            out.append((field, text))
+    return out
+
+
+def summary_text(pairs) -> str:
+    """折叠态内容行的纯文本形式：`类型：A，B | 标签：C | 短链接：D`（空字段省略）。"""
+    return SUMMARY_FIELD_SEP.join(
+        f"{field}：{text}" for field, text in summary_segments(pairs)
+    )
 
 
 def parse_bool_value(raw: str) -> bool:

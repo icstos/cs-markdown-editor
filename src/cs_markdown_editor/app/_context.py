@@ -153,6 +153,8 @@ class AppContext:
     append_and_activate: Callable = field(default=lambda *a: None)
     # 指定标签内容被整体替换（重载/外部修改）后递增其所属组的会话计数
     bump_tab_session: Callable = field(default=lambda *a: None)
+    # 拖拽排序落库：按 TabBar 给的新键顺序（标签 _tid）重排（单栏 / 某组内）
+    reorder_tabs: Callable = field(default=lambda *a: None)
     # 稳定化「关闭当前标签」：use_memo 实例，读 close_tab_ref + active_index_ref，
     # 身份跨渲染不变 → DiffHeader @ft.memo 的 on_close prop 稳定，头部 memo 成立。
     close_current_tab: Callable = field(default=lambda: None)

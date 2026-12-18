@@ -1,7 +1,7 @@
 """标签管理控制器（从 main.py 闭包抽取）。
 
 闭包组：cur_tab / update_active / update_tab / select_tab / cycle_tab /
-do_close_many / request_close / close_tab / activate_index /
+reorder_tabs / do_close_many / request_close / close_tab / activate_index /
 append_and_activate / bump_tab_session /
 save_and_close_pending / close_without_save / cancel_close
 
@@ -199,6 +199,62 @@ def build_tab_management(ctx: TabManagementEnv):
             pos = 0
         activate_index(idxs[(pos + direction) % len(idxs)])
 
+    def reorder_tabs(keys: list[str]) -> None:
+        """拖拽排序落库：按 TabBar 给的键顺序重排标签（键 = 标签 ``_tid`` 字符串）。
+
+        ``keys`` 是**某个 TabBar 显示的那批标签**（单栏 = 全部；拆分 = 该组）：
+        只把参与排序的那些**位置**按新顺序摆好，其它组的标签原地不动（组间交错
+        关系不变，拆分下两组各自排序互不干扰）。
+
+        激活跟着原标签对象走（它的全局下标会变，组激活索引 / active_index 随之
+        重算）—— 但**不 bump 会话**：只是标签位置变了，编辑器不该重建、光标与
+        滚动不该重置。无变化（同一顺序）直接返回，不做任何状态更新。
+        """
+        old_tabs = list(ctx.tabs_ref.current)
+        if not old_tabs or not keys:
+            return
+        by_key = {str(t.get("_tid")): t for t in old_tabs}
+        wanted: list = []
+        for key in keys:
+            tab = by_key.get(str(key))
+            if tab is not None and all(tab is not w for w in wanted):
+                wanted.append(tab)
+        if not wanted:
+            return
+        # 必须恰好是「某一组的全部标签」（一个 TabBar 显示的就是这个范围）：
+        # 键不全 / 跨了组 / 有重复 → 不是一份完整的显示列表，保持原样
+        groups = {tab_group(t) for t in wanted}
+        if len(groups) != 1:
+            return
+        g = next(iter(groups))
+        if sum(1 for t in old_tabs if tab_group(t) == g) != len(wanted):
+            return
+        picked = {id(t) for t in wanted}
+        slots = [i for i, t in enumerate(old_tabs) if id(t) in picked]
+        new_tabs = list(old_tabs)
+        for slot, tab in zip(slots, wanted, strict=True):
+            new_tabs[slot] = tab
+        if all(new_tabs[i] is old_tabs[i] for i in range(len(old_tabs))):
+            return  # 顺序没变（拖回原位）
+        # 激活标签按**对象身份**在新列表里重新定位
+        new_active_of: list[int] = []
+        for g in (0, 1):
+            old_idx = _group_active_ref(g).current
+            old_active = old_tabs[old_idx] if 0 <= old_idx < len(old_tabs) else None
+            found = next(
+                (j for j, t in enumerate(new_tabs) if t is old_active),
+                None,
+            )
+            new_active_of.append(0 if found is None else found)
+        pane = 1 if (ctx.split_editor and ctx.active_pane_ref.current == 1) else 0
+        new_active = new_active_of[pane]
+        ctx.set_tabs(new_tabs)
+        ctx.tabs_ref.current = new_tabs
+        _set_group_active(0, new_active_of[0])
+        _set_group_active(1, new_active_of[1])
+        ctx.set_active_index(new_active)
+        ctx.active_index_ref.current = new_active
+
     def _pick_group_active(old_tabs: list, old_idx: int, removed_set: set,
                            new_tabs: list, g: int) -> int:
         """关闭后为组 g 选新激活索引：优先原激活存活 → 右邻居 → 左邻居 → 组内首个。"""
@@ -365,6 +421,7 @@ def build_tab_management(ctx: TabManagementEnv):
         "update_tab": update_tab,
         "select_tab": select_tab,
         "cycle_tab": cycle_tab,
+        "reorder_tabs": reorder_tabs,
         "do_close_many": do_close_many,
         "request_close": request_close,
         "close_tab": close_tab,

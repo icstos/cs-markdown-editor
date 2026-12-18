@@ -4,6 +4,41 @@
 
 ## [未发布]
 
+### 2026-12-18 标签栏适配 cs-ui `AdvancedTabs`（通用能力改 cs-ui · 应用语义留本项目）
+
+诉求原文：「标签功能适配使用 cs-ui 的 AdvancedTabs 组件。根据应用区分项目级逻辑（改动至该项目）与通用组件逻辑（直接改动 cs-ui）。」
+
+#### 分工
+
+| 层 | 改动 |
+| --- | --- |
+| **cs-ui（通用组件逻辑）** | `ui/layout/advanced_tabs.py`：新增 `tab_height`（标签本体高；栏总高 = 本值 + 1px 底边线，底边线外挂在标签高度之外）、`content_height=None` **仅标签栏模式**（不渲染内容区 / 不套内容卡片外框）、`menu_items: (item, index) -> [TabMenuItem | None, ...]` **整份自定义右键菜单**（`None` = 分隔线；`TabMenuItem(label, on_click, icon, disabled)`）、`TabItem.width` 逐项宽度覆盖、`ui()` 加 `@ft.memo`（父级重渲染不重建标签栏）；`TabMenuItem` 加入 `ui` 门面（`layout/__init__` + 重新生成 `_registry` + `ui-mcp build`）；SPEC / 示例（新增「仅标签栏、逐项宽度与自定义菜单」）/ 逻辑单测同步（135 → 155 项） |
+| **本项目（应用语义）** | `views/tab_bar.py::TabBar` 重写为 `ui.AdvancedTabs` 的**适配层**（`content_height=None`、`tab_height=TOPBAR_H`、`tab_width=180`）：tab 字典 → `TabItem` 投影（key = `_tid`、标题 = 文件名 / 对比「左 ⟷ 右」、对比 `⇄` 图标 + 宽 260、未保存 → 后缀橙色小圆点 + tooltip「（未保存）」）；`_tab_menu_items` 右键菜单（文件操作 / 对比交换 / 关闭组，动作名与旧菜单逐项一致）；`on_select / on_close / on_new / on_context_action / on_reorder` 映射；回调经 `live` ref 读当前渲染闭包（实例 `use_memo([])` 只建一次）。`app/_tab_management.py` 新增 `reorder_tabs(keys)`（拖拽排序落库；`AppContext.reorder_tabs` 装配槽）；`app/__init__.py` 初始标签改走 `new_tab()`（补 `_tid`）；`app/_render.py` 传 `on_reorder=ctx.reorder_tabs`、去掉 `theme_mode` / 已无用的 `leading`；`styles.cs_color_scheme(mode)` + `bootstrap` 把 app 调色板映射进 `ColorScheme` 的主题角色（`surface_container_low=toolbar_bg` / `outline_variant=border` / `on_surface_variant=muted` / `surface_container_lowest=surface` / `on_primary`），cs-ui 组件的角色色与全应用同源 |
+
+#### 状态所有权（不破坏现有功能的关键）
+
+`AdvancedTabs` 内部也有 items / active 状态，App 的 `tabs` state 是唯一真相：
+- `on_close` 恒返回 `False` → 组件不删内部项；关闭仍走 `confirm_close`（脏标签弹 `ConfirmCloseDialog` → 保存并关闭 / 不保存 / 取消）→ `do_close_many`；
+- App 每次重渲染后 `use_effect` 把最新投影 `set_tabs(items, selected_index)` 回灌（投影签名没变就不调用）—— 选中（组件先乐观改 active 再 `on_change`）、关闭、变脏、拖拽排序后组件树都与 App 一致；
+- 拖拽排序 `reorder_tabs(keys)` 只重排「某一组全部标签」占据的位置（拆分下两组各自排序、另一组原地不动），激活跟着原标签对象（下标重算），**不 bump 会话**（位置变了 ≠ 文档变了，编辑器不重建）；
+- 新标签一律 `new_tab()` 分配 `_tid`（标签 key / 拖拽定位都按它，防下标漂移）。
+
+#### 界面与交互（用 cs-ui 组件的既定观感）
+
+- 行高不变：标签本体高 = `TOPBAR_H`(32)、栏总高 = 32 + 1px 底边线 —— 与大纲头部「定高 32 + 外挂 1px 线」同构，两列顶栏仍连成同一条水平带；紧凑密度里关闭 × / 新建 + 的命中盒随高度收（24 / 28），全为定尺寸 `Container(ink=True)`（无 Material 固有高控件）；
+- 标签：定宽 180 + 省略号 + 全名 tooltip；激活态淡主色底 + 2px 主色底线，悬停有状态底色；未保存 = 标题后 6px 橙色圆点（悬停「未保存的修改」，标签 tooltip 追加「（未保存）」）；
+- 新增能力（来自组件）：**拖动标签排序**、**溢出时左右滚动箭头 + 滚轮横向滚动**、关闭 × 常显、双击标签栏空白新建；
+- 右键菜单为页面浮层（替换原 `ft.ContextMenu`）：条目 / 分组 / 图标 / 动作与旧菜单一致，禁用态由 `TabMenuItem.disabled` 控制；
+- 拆分模式：左右两组各一个 `AdvancedTabs`（各自滚动 / 拖拽 / 菜单），中缝分隔线不变。
+
+#### 护栏与验收
+
+- 新增 `tests/test_tab_bar_advanced.py`（12 条）：标题 / 脏判定与 `app._tab_helpers` 同口径交叉断言；`_tab_item` 投影字段；`_tab_menu_items` 条目 / 分隔线 / 动作上抛（有路径 / 无路径 / 对比 / 有比较源）；渲染树标题与未保存圆点；点标签 → `on_select`；关闭 × → `on_close` 且组件不删项、App 状态变更后回灌生效；+ → `on_new`；拖拽 → `on_reorder(_tid 顺序)` 与回灌；`active_index` 回灌；变脏回灌且实例不重建。
+- `tests/test_topbar_height.py` 按新结构重写 9 条：标签面 / 定位槽高 == `TOPBAR_H`；栏总高 == `TOPBAR_H + 1`；无 IconButton/Dropdown；墨迹按钮 ≤ `TOPBAR_H` 且有 tooltip / on_click；大纲头部三条不变；两列顶栏上下 padding 为 0 且总高相等（底线共线）；对比标签同高且槽宽 260。
+- `tests/test_tab_management.py` 新增 `TestReorderTabs`（4 条）：全量重排 / 同序 no-op / 拆分下组内重排不影响另一组位置 / 键不全或跨组或含未知键忽略。
+- cs-ui：`scripts/_advanced_tabs_logic.py` 155 项通过（新增 20 项：密度派生量、`TabItem.width`、`content_height=None` 不建内容体、自定义菜单行数 / 高度 / 禁用 / 点击收起、内置菜单不变）；`_doc_check.py`（含新示例真渲染）、`gen_ui_registry.py --check`、`_ui_mcp_logic.py`、`_perf_logic.py`、`_tokens_logic.py`、`build_docs_i18n.py --check` 全部通过；`ui-mcp build` 已重建索引。
+- 本项目：`ruff check src tests tools` 通过；`test_tab_bar_advanced` / `test_topbar_height` / `test_tab_management` / `test_boot_smoke` / `test_app_wiring` / `test_flat_design` / `test_render_memo` / `test_open_switch_perf` / `test_split_editor` / `test_split_scroll_anchor` / `test_reopen_closed` / `test_file_dialogs` / `test_shared_doc_sync` 等 280+ 用例通过。
+
 ### 2026-12-18 性能：文件打开 / 文件切换极速化（菜单按需重建 · 状态消息不进 App state · 文件树行复用 · 首屏窗口按需）
 
 诉求原文：「梳理代码，极致优化文件打开、文件切换的速度，保证高性能、极速响应。要求采用最佳实践，遵循软件交互直觉，实现简洁、易理解、高性能的声明式程序。面向用户（效果与文案密度）、开发者（可读可测）、AI智能体（可查可复算）三者的体验进行优化，不破坏现有的功能。」

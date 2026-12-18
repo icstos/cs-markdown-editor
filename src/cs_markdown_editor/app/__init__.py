@@ -49,6 +49,7 @@ from cs_markdown_editor.app._keyboard import build_keyboard
 from cs_markdown_editor.app._render import build_render
 from cs_markdown_editor.app._settings_controller import build_settings_controller
 from cs_markdown_editor.app._split_editor import build_split_editor
+from cs_markdown_editor.app._tab_helpers import new_tab
 from cs_markdown_editor.app._tab_management import build_tab_management
 from cs_markdown_editor.app.diff_scroll_sync import DiffScrollSync
 from cs_markdown_editor.config.sample import SAMPLE_MD
@@ -77,15 +78,17 @@ def App():
     # 初始文档：仅首次启动展示内置示例（SAMPLE_MD 约 298 行 → 首次渲染 ~225ms /
     # 2400+ 控件）；之后启动直接空白文档（~63ms / 558 控件），客户端需构建的控件
     # 树同步缩小，启动明显更快。首启标记由 _mark_sample_shown effect 落盘。
+    # 初始标签同样走 new_tab 工厂：分配进程内唯一的 _tid —— TabBar 的标签 key
+    # 就是它（拖拽排序 / 关闭后同步都按身份定位，不能靠会漂移的下标）。
     tabs, set_tabs = ui.use_state(
         lambda: [
-            {
-                "document": parser.parse_markdown(
+            new_tab(
+                document=parser.parse_markdown(
                     "" if settings.get("sample_shown", False) else SAMPLE_MD
                 ),
-                "file_path": None,
-                "dirty": False,
-            }
+                file_path=None,
+                dirty=False,
+            )
         ]
     )
     active_index, set_active_index = ui.use_state(0)

@@ -562,3 +562,92 @@ class TestAutosaveOnSwitch:
         cbs = build_tab_management(ctx)
         cbs["activate_index"](0)
         ctx.save_doc_sync.assert_not_called()
+
+# ============ 拖拽排序落库（reorder_tabs）============
+
+class TestReorderTabs:
+    """TabBar 拖拽排序 → reorder_tabs(keys)（keys = 标签 _tid 字符串的新顺序）。"""
+
+    @staticmethod
+    def _tab(tid, path, group=0):
+        return {**_make_tab(path), "_tid": tid, "group": group}
+
+    def test_full_list_reorder_keeps_active_tab_and_skips_session(self):
+        """单栏全量重排：顺序按 keys 写回；激活跟着原标签（下标变）；不 bump 会话。"""
+        tabs = [
+            self._tab(1, "/a.md"),
+            self._tab(2, "/b.md"),
+            self._tab(3, "/c.md"),
+        ]
+        ctx = _make_ctx(tabs, active_index=1)
+        cbs = build_tab_management(ctx)
+        cbs["reorder_tabs"](["3", "1", "2"])
+        new_tabs = ctx.set_tabs.call_args[0][0]
+        assert [t["_tid"] for t in new_tabs] == [3, 1, 2]
+        assert [t["_tid"] for t in ctx.tabs_ref.current] == [3, 1, 2]
+        # 激活的是原 /b.md（tid=2）→ 新下标 2
+        ctx.set_active_index.assert_called_once_with(2)
+        assert ctx.active_index_ref.current == 2
+        assert ctx.active_index_left_ref.current == 2
+        # 只是位置变了：不重建编辑器（不递增会话）
+        ctx.set_session.assert_not_called()
+        ctx.set_session_left.assert_not_called()
+        ctx.set_session_right.assert_not_called()
+
+    def test_same_order_is_noop(self):
+        """拖回原位（顺序没变）→ 不写任何状态。"""
+        tabs = [self._tab(1, "/a.md"), self._tab(2, "/b.md")]
+        ctx = _make_ctx(tabs, active_index=0)
+        cbs = build_tab_management(ctx)
+        cbs["reorder_tabs"](["1", "2"])
+        ctx.set_tabs.assert_not_called()
+        ctx.set_active_index.assert_not_called()
+
+    def test_group_subset_keeps_other_group_layout(self):
+        """拆分：只重排本组标签占据的位置；另一组原地不动；两组激活各自跟随原标签。"""
+        tabs = [
+            self._tab(1, "/a.md", group=0),
+            self._tab(2, "/b.md", group=0),
+            self._tab(3, "/c.md", group=1),
+            self._tab(4, "/d.md", group=0),
+        ]
+        ctx = _make_ctx(
+            tabs,
+            active_index=1,
+            split_editor=True,
+            active_pane=0,
+            active_index_left=1,
+            active_index_right=2,
+        )
+        cbs = build_tab_management(ctx)
+        # 左组 TabBar 拖成 4 → 1 → 2
+        cbs["reorder_tabs"](["4", "1", "2"])
+        new_tabs = ctx.set_tabs.call_args[0][0]
+        # 左组占的位置 0/1/3 被依次填成 4,1,2；右组 tid=3 仍在位置 2
+        assert [t["_tid"] for t in new_tabs] == [4, 1, 3, 2]
+        # 左激活是原 tid=2（/b.md）→ 新下标 3；右激活 tid=3 未动 → 2
+        ctx.set_active_index_left.assert_called_once_with(3)
+        ctx.set_active_index_right.assert_called_once_with(2)
+        ctx.set_active_index.assert_called_once_with(3)
+        assert ctx.active_index_ref.current == 3
+        assert ctx.active_index_left_ref.current == 3
+        assert ctx.active_index_right_ref.current == 2
+        ctx.set_session.assert_not_called()
+
+    def test_incomplete_or_cross_group_keys_ignored(self):
+        """键不全 / 跨组 / 含未知键 → 不是一份完整的组内显示列表，保持原样。"""
+        tabs = [
+            self._tab(1, "/a.md", group=0),
+            self._tab(2, "/b.md", group=0),
+            self._tab(3, "/c.md", group=1),
+        ]
+        ctx2 = _make_ctx(tabs, active_index=0)
+        cbs2 = build_tab_management(ctx2)
+        cbs2["reorder_tabs"](["1", "3", "2"])  # 跨组（左组 1/2 + 右组 3）
+        ctx2.set_tabs.assert_not_called()
+        cbs2["reorder_tabs"](["1", "2", "999"])  # 含未知键 → 左组不完整
+        ctx2.set_tabs.assert_not_called()
+        cbs2["reorder_tabs"](["1", "1"])  # 重复键 → 左组不完整
+        ctx2.set_tabs.assert_not_called()
+        cbs2["reorder_tabs"]([])  # 空 → 忽略
+        ctx2.set_tabs.assert_not_called()

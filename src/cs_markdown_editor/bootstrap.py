@@ -123,29 +123,25 @@ async def main(page: ui.Page):
         font_family = ui.apply_fonts(page)
         # 亮/暗两套主题，由 App 的 theme_mode state 切换
         # 背景色由 App.apply_theme 通过 page.bgcolor 单独设置，不放在 ColorScheme
-        # ColorScheme.surface 与 styles._LIGHT/_DARK.bg 对齐，保证 Flet 原生控件
-        # （按钮 / 对话框 / 弹窗）与文档画布同色，无色块错位
+        # ColorScheme 由 styles.cs_color_scheme 从 app 调色板映射：
+        # - surface/on_surface/primary 与文档画布同色，保证 Flet 原生控件与画布无色块错位；
+        # - surface_container_low / outline_variant / on_surface_variant /
+        #   surface_container_lowest 等角色同源映射，cs-ui 组件（AdvancedTabs 等）的
+        #   底色 / 边线 / 次要文字与全应用同一套色（只填 3 个角色会落回 Material
+        #   默认基色，与本应用冷灰调性打架）。
         # 滚动条统一走主题里的 ScrollbarTheme（单一来源，文档区 / 大纲列 / 表格
         # 内的滚动条同一副长相）：静止时不可见，滚动或移到滚动条上时可见。
         # 具体口径见 styles.scrollbar_theme。
-        from cs_markdown_editor.styles import scrollbar_theme
+        from cs_markdown_editor.styles import cs_color_scheme, scrollbar_theme
 
         page.theme = ui.Theme(
             font_family=font_family,
-            color_scheme=ui.ColorScheme(
-                surface="#FAFBFC",
-                on_surface="#1F2329",
-                primary="#1677FF",
-            ),
+            color_scheme=cs_color_scheme(ui.ThemeMode.LIGHT),
             scrollbar_theme=scrollbar_theme(ui.ThemeMode.LIGHT),
         )
         page.dark_theme = ui.Theme(
             font_family=font_family,
-            color_scheme=ui.ColorScheme(
-                surface="#14161A",
-                on_surface="#E6EDF3",
-                primary="#6BA0F5",
-            ),
+            color_scheme=cs_color_scheme(ui.ThemeMode.DARK),
             scrollbar_theme=scrollbar_theme(ui.ThemeMode.DARK),
         )
         page.theme_mode = ui.ThemeMode.LIGHT

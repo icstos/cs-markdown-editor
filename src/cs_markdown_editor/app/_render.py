@@ -351,12 +351,14 @@ def build_render(ctx) -> ui.Control:
     # 标签（VSCode「向右拆分」直觉：标签行与编辑区同步分栏）。
     global_menu = build_global_menu(ctx, ctx.theme_mode)
 
-    def _group_tab_bar(g: int, leading) -> ui.Control:
+    def _group_tab_bar(g: int) -> ui.Control:
         """构造 g 组（0=左 / 1=右）的 TabBar：过滤该组标签，索引映射回全局。
 
         TabBar 回调的索引相对于过滤后的组内列表，这里统一映射为全局索引后
         再路由到 select_tab / close_tab / on_tab_context_action（组语义由
         控制器按标签所属组处理：close_others/close_all 仅影响该组）。
+        拖拽排序同理：``on_reorder`` 收到的 keys 是该组标签的新 ``_tid`` 顺序，
+        ``reorder_tabs`` 只重排这些位置（另一组原地不动）。
         """
         idxs = [i for i, t in enumerate(ctx.tabs) if tab_group(t) == g]
         tabs_g = [ctx.tabs[i] for i in idxs]
@@ -375,8 +377,8 @@ def build_render(ctx) -> ui.Control:
                 ctx.close_tab(idxs[gi])
 
         def _ctx_action(action: str, gi: int):
-            # close_all 由 TabBar 固定传 idx=0：映射到该组任一标签即可
-            #（控制器按标签所属组展开语义）；其余 action 用点击标签全局索引
+            # 动作落在「右键的那一枚标签」上：组语义（close_others / close_all）
+            # 由控制器按该标签所属组展开
             idx = idxs[gi] if 0 <= gi < len(idxs) else (idxs[0] if idxs else 0)
             ctx.on_tab_context_action(action, idx)
 
@@ -390,13 +392,12 @@ def build_render(ctx) -> ui.Control:
         return TabBar(
             tabs=tabs_g,
             active_index=pos,
-            theme_mode=ctx.theme_mode,
             on_select=_sel,
             on_close=_close,
             on_new=_new,
             on_context_action=_ctx_action,
             compare_source=ctx.compare_source,
-            leading=leading,
+            on_reorder=ctx.reorder_tabs,
         )
 
     if ctx.split_editor and not ctx.is_diff_tab:
@@ -404,9 +405,9 @@ def build_render(ctx) -> ui.Control:
         _c_tb = get_colors(ctx.theme_mode)
         tab_bar = ui.Row(
             controls=[
-                ui.Container(content=_group_tab_bar(0, None), expand=True),
+                ui.Container(content=_group_tab_bar(0), expand=True),
                 ui.VerticalDivider(width=1, color=_c_tb.border),
-                ui.Container(content=_group_tab_bar(1, None), expand=True),
+                ui.Container(content=_group_tab_bar(1), expand=True),
             ],
             spacing=0,
         )
@@ -415,12 +416,12 @@ def build_render(ctx) -> ui.Control:
         tab_bar = TabBar(
             tabs=ctx.tabs,
             active_index=ctx.active_index,
-            theme_mode=ctx.theme_mode,
             on_select=ctx.select_tab,
             on_close=ctx.close_tab,
             on_new=ctx.new_doc,
             on_context_action=ctx.on_tab_context_action,
             compare_source=ctx.compare_source,
+            on_reorder=ctx.reorder_tabs,
         )
 
     # ============ 功能栏（第一列）+ 大纲列（第四列）============

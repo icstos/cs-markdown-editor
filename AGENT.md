@@ -33,7 +33,7 @@
 | 向外选区（Shift+方向键/跨段选区/剪切） | `views/editor/_outward.py`、`views/editor/_clipboard.py` | `.trae/documents/向外选区键盘路由补全.md`、`.trae/documents/段级编辑-向外选区与剪切删除支持.md` |
 | 文档头文件 / 格式化维护头文件 / 预置值 / 默认收起 | `services/frontmatter.py`、`views/editor/_format.py`、`views/_frontmatter.py`、`views/frontmatter_settings.py`、`views/settings_dialog.py`、`config/settings.py` | `tests/test_document_header.py`、`tests/test_frontmatter_header_ui.py`、`CHANGELOG.md`「文档头文件」、`config/settings.py` 注释 |
 | 代码块/表格/公式围栏岛屿 | `views/code_block.py`、`views/editor/_fence.py`、`views/table_view.py`、`utils/table_helpers.py` | `.trae/documents/table-refactoring-plan.md`、`.trae/documents/公式功能实现计划.md` |
-| 标签栏/多文档管理 | `app/_tab_management.py`、`app/_tab_helpers.py`、`views/tab_bar.py` | `.trae/documents/top-tab-bar-multi-doc.md` |
+| 标签栏/多文档管理（cs-ui AdvancedTabs 适配） | `app/_tab_management.py`（含 `reorder_tabs` 拖拽排序落库）、`app/_tab_helpers.py`、`views/tab_bar.py`（适配层：tab 字典 → `TabItem` 投影 / `_tab_menu_items` 右键菜单 / `use_effect` 回灌）；**通用组件逻辑在 `../cs-ui` 的 `ui/layout/advanced_tabs.py`**（`tab_height` / `content_height=None` 仅标签栏 / `menu_items` / `TabItem.width`）。配色角色表：`styles.cs_color_scheme`（bootstrap 装进 `page.theme`） | `tests/test_tab_bar_advanced.py`、`tests/test_topbar_height.py`、`tests/test_tab_management.py`（`TestReorderTabs`）；cs-ui：`scripts/_advanced_tabs_logic.py` |
 | 文件对比（diff 标签） | `app/_diff_controller.py`、`views/diff_view.py`、`app/diff_scroll_sync.py`、`views/diff_markers.py` | `.trae/documents/diff-as-tab.md` |
 | 拆分编辑器（左右独立标签组/共享document同步） | `app/_split_editor.py`、`app/_tab_management.py`、`app/_focus_router.py`、`app/_tab_helpers.py` | `README.md`「向右拆分编辑器（左右独立标签组）」 |
 | 快捷方式（.lnk）解析/操作语义 | `services/shortcut.py`、`views/sidebar.py`、`app/_file_dialogs.py` | `tests/test_shortcut.py`、`README.md`「文件与导出」 |
@@ -142,6 +142,16 @@
 - 新增块类型：`models/document.py` `BlockType` → `parser/block.py` 块级正则 → `views/editor/_render.py`/`views/line_view.py` 渲染分支。
 - 新增测试：`tests/test_<模块>.py`，命令 `python -m tests.test_<name>` 或统一 pytest。
 - 面向 Flet 写代码时遵循 `.trae/skills/flet-skill/SKILL.md`（声明式范式、Hooks 铁律、`ft.run`/`page.render` 启动约定）。
+- 适配 cs-ui 组件（范例：`views/tab_bar.py` 的 `TabBar` 用 `ui.AdvancedTabs`）：**通用能力改 `../cs-ui`**
+  （可调尺寸 / 新插槽 / 扩展点等，改完跑 cs-ui 的 `scripts/_*_logic.py`、`_doc_check.py`、`gen_ui_registry.py`），
+  **应用语义留在本项目**（投影、回调映射、文案、业务动作）。两处约定：
+  - 组件只写**主题角色**（`ft.Colors.PRIMARY / SURFACE_CONTAINER_LOW / OUTLINE_VARIANT /
+    ON_SURFACE_VARIANT / SURFACE_CONTAINER_LOWEST` 等）→ 角色由 `styles.cs_color_scheme(mode)`
+    从 app 调色板映射（`bootstrap` 装进 `page.theme` / `page.dark_theme`）。新增 cs-ui 组件用到
+    未映射的角色时，在 `cs_color_scheme` 里补一行对到 `Colors` 同义档位，别在 views 里写死色值。
+  - 通用组件若同时持有内部状态（如 `AdvancedTabs._items/_active`），应用状态仍是**唯一真相**：
+    回调只把事件交回应用控制器，应用重渲染后经 `use_effect` 把投影 `set_tabs(...)` 回灌；
+    关闭类回调返回 `False` 拦下组件自删（否则两边各写一次必然错位）。
 
 ## 4. 顶层红线规则（禁止修改清单）
 
@@ -181,6 +191,17 @@
 - 禁止让删除/剪切/回车在选区覆盖围栏块时动手：`_range_hits_fence` 必须**整段**检查（不是只看起点行），命中即 return。`_compute_delete_result` 只拼首尾行的 raw，把 ```` ```python ```` 并进上一段会让文档直接坏掉；复制不受限制（变异 n=119/120/121/122）。
 - 禁止控制器闭包运行时调用与自身装配槽同名的 `ctx.set_*`（如 `ctx.set_active_pane` 在 `app/__init__.py` 装配后已被控制器函数覆盖），必须在 `build_*(ctx)` 构造期先捕获原始 state setter 再使用，后果：闭包读到自身 → 无限自调用 `RecursionError`（已踩坑，`tests/test_split_editor.py` 有装配覆盖回归测试）。
 - 必须维护拆分编辑组不变式：`active_index == 焦点侧组激活索引`（经 `app/_tab_management.py` 的 `activate_index` 统一维护）；拆分态下右组不可为空（`do_close_many` 右组清空时自动收起拆分）。后果：手写 `set_active_index` 绕过统一入口会破坏标签行 / 编辑器 / 焦点三处状态一致性。
+- 禁止绕过应用状态去改 `AdvancedTabs` 的内部 items / active：App 的 `tabs` state 是标签栏的唯一真相。
+  `views/tab_bar.py` 的 `TabBar` 只是适配层 —— 选中 / 关闭 / 新建 / 拖拽排序 / 菜单动作都只把事件
+  交回 App 控制器（`select_tab / close_tab / new_doc / on_tab_context_action / reorder_tabs`），
+  `on_close` **恒返回 `False`**（不删组件内部项），App 重渲染后由 `use_effect` 把投影
+  `set_tabs(items, selected_index)` 回灌（签名没变不调用）。后果：两边各写一次 → 索引错位 /
+  关闭确认与组件自删打架。标签 key 必须是 `_tid`（`new_tab()` 分配的进程内唯一 id，标签栏与
+  拖拽排序都按它定位）；**任何新建标签都必须走 `new_tab()` / `append_and_activate`** —— 手拼
+  tab 字典没有 `_tid`，拖拽排序会把它当作不在显示列表里而静默失败（初始标签已在 App 初始化
+  处改走 `new_tab`）。`reorder_tabs(keys)` 只重排「某一组的全部标签」占据的那些位置（另一组原地
+  不动）、不 bump 会话（位置变了 ≠ 文档变了，编辑器不重建）。`tests/test_tab_bar_advanced.py`、
+  `tests/test_tab_management.py::TestReorderTabs` 守护。
 - 同文件多副本必须共享同一 `document` 对象（拆分开启 / 跨组打开时直接引用，非 re-parse 复制），且所有元数据变更（dirty / mtime / 路径 / 外部重载）必须按 document 身份（`is` 比较）同步所有副本、自动保存与定时备份必须按 document 身份去重。后果：副本内容与脏标记不一致——关闭确认误判、同内容双写盘、另一副本保存被误判为外部修改。
 - 禁止在 `ACTION_REGISTRY` 登记**没有实现与分发分支**的动作：注册表是「设置 → 快捷键」面板的数据源，面板会为每一项渲染可编辑键位框，用户会看到「Ctrl+U 下划线」这类键位并可自定义，按下去却毫无反应。新增动作必须同时具备 `EditorActions` 实现 + `views/key_bindings.py` 的分发分支，`tests/test_shortcut_reachability.py` 会拦住"只有注册、没有接线"的条目。
 - 禁止给全局窗口级动作的键位匹配只读单层配置：`_GLOBAL_ACTIONS` 的执行早于 layer 判定（保证两层行为一致），键位必须经 `KeyDispatcher._global_targets()` 取**浏览层 ∪ 编辑层 ∪ 表内默认**（并剔除空串，否则纯修饰键事件 `combo == ""` 会误触发）。只读浏览层会让「设置 → 快捷键」里编辑态那行改的键位被静默忽略。
@@ -190,7 +211,7 @@
 - 必须成对使用 `_render.resolve_window()` 的归一化结果：`build_line_controls()` 构建的行区间与 `line_padding()` 计算出的留白必须来自**同一次**窗口归一化（含表格边界对齐 `_snap_window`），否则表格行高度会被重复或漏算，总高不再守恒（`tests/test_large_doc_open.py::test_padding_accounts_for_table_snapped_window` 守护）。
 - 禁止为「绕过慢」而抬高 `_LARGE_DOC_LINES`（3000）或 `_WINDOW_ACTIVATE`（200）：前者是超大批量文档切源码模式的兜底防线，后者决定窗口化介入点，抬高阈值只会让「每击键重建 N 个 LineView 对象」的开销线性增长，并不解决控件个数问题。
 - 禁止让对比标签（`diff_marks` / `diff_gaps`）进入窗口化：diff 间隙容器的高度不在行偏移前缀和里，窗口外留白会算错总高导致左右两侧错位（`views/editor/__init__.py` 渲染入口已显式排除，`test_diff_mode_is_not_windowed` 守护）。
-- 禁止把顶栏（标签行 `views/tab_bar.py` / 大纲头部 `views/outline_panel.py`）的高度交给 Material 固有尺寸控件决定：两处内容带必须显式定高 `styles.TOPBAR_H`，行内**不得出现 `ft.IconButton` / `ft.Dropdown`**（固有高 40 / 48，`visual_density=COMPACT` 也只降到 32）——**行高由最高子项决定，压内边距无效**；图标按钮统一改用固定尺寸的 `Container(ink=True)`（与 `views/code_block.py` 头部、`views/status_bar.py` 同一惯例）。另：底边线必须挂在定高内容带**之外**，`Container(height=H, border=bottom 1px)` 的总高**就是 H**（边线被算进 H 内），会让两列底线差 1px 不共线。后果：编辑区与大纲列交界处出现可见台阶，顶栏被切成两段（改前实测差 12px）。`tests/test_topbar_height.py` 守护。
+- 禁止把顶栏（标签行 `views/tab_bar.py` / 大纲头部 `views/outline_panel.py`）的高度交给 Material 固有尺寸控件决定：两处内容带必须显式定高 `styles.TOPBAR_H`。标签行本体是 cs-ui 的 `AdvancedTabs`（`tab_height=TOPBAR_H`：标签面 / 定位槽都等于它；栏总高 = `tab_height + 1px` 底边线，cs-ui 的「底边线外挂在标签高度之外」与大纲头部「定高 32 + 外挂 1px 线」同构），行内**不得出现 `ft.IconButton` / `ft.Dropdown`**（固有高 40 / 48，`visual_density=COMPACT` 也只降到 32）——**行高由最高子项决定，压内边距无效**；图标按钮统一用固定尺寸的 `Container(ink=True)`（cs-ui 组件的关闭 × / 新建 + / 滚动箭头也是这个做法，命中盒随 `tab_height` 收）。另：底边线必须挂在定高内容带**之外**，`Container(height=H, border=bottom 1px)` 的总高**就是 H**（边线被算进 H 内），会让两列底线差 1px 不共线。后果：编辑区与大纲列交界处出现可见台阶，顶栏被切成两段（改前实测差 12px）。`tests/test_topbar_height.py` 守护。
 
 - 标题文字的取色口唯一：编辑区、侧栏大纲（`views/toc.py`）、文档内 `[toc]` 卡片（`views/line_view.py` 的 `BlockType.TOC` 分支）都必须走 `styles.heading_text_color(level, c)`，字重走 `block_weight(BlockType.HEADING, level)`（编辑区）/ `styles.outline_heading_weight(level)`（大纲与目录卡片）。禁止在任何一处另写 `c.heading_colors.get(...)`、另起一套字重分级（如「H1/H2 加粗、其余常规」）或写死颜色值。后果：大纲条目与正文标题不再逐级对应（改前大纲文字统一为正文灰 `#1F2329`，只靠 3px 色条区分级别，扫一眼认不出条目是哪一级），且切主题时四处各自漂移。另：`styles.heading_text_color` 的取色口**不得**替换为「渲染时把当时的颜色字符串存进 prop」之类的快照方案——`_current_colors()` 在渲染期读取 `page.theme_mode`，快照会让切主题后大纲停在旧色。`tests/test_outline_color.py` 直接比对「大纲渲染出的色/重」与「编辑区**真渲染输出**（`raw_to_visible_spans`）」，并锁定大纲字重 == 编辑区字重整体降一档（12px 紧凑列表的档位换算，不产生同重级别）。
 - 禁止让侧栏大纲与文档内 `[toc]` 卡片出现第二套视觉规则：条目的缩进步长、色条宽度可以按容器密度不同（侧栏 14px/3px、卡片 16px/2px，因为卡片本身有边框与内边距），但**颜色与字重必须同源**（见上一条），否则两者会逐渐漂移成两个组件（`test_toc_card_matches_outline` 守护）。

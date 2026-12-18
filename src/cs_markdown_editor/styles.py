@@ -47,10 +47,12 @@ FONT_MONO_FALLBACK = ui.monospace_font_fallback()
 # views/status_bar.py 的 22）。
 # 真机实测（PrintWindow 逐列行程编码）：改前标签行 66/1.5=44、大纲头部 48/1.5=32，
 # 两条底边线相差 12px，顶栏出现可见台阶。
-# ⚠ 改动本值必须同时保证两处内容不被裁切：标签行内的图标按钮是固定 22 见方的
-# `Container(ink=True)`（见 views/tab_bar.py 的 _ICON_BTN），**不能换回 ft.IconButton**
-# ——Material 的最小点击区会把它撑到 40px 固有高，直接顶破本值（标签行行高由最高
-# 子项决定，压内边距无效）。tests/test_topbar_height.py 守护该不变式。
+# ⚠ 改动本值必须同时保证两处内容不被裁切：标签栏本体是 cs-ui 的
+# ``AdvancedTabs``（views/tab_bar.py 适配），本值作为它的 ``tab_height``（标签
+# 本体高；栏总高 = 本值 + 1px 底边线）。cs-ui 的按钮同样用定尺寸
+# ``Container(ink=True)``、宽度按标签高度收（**不能换回 ft.IconButton**——Material
+# 的最小点击区会把它撑到 40px 固有高，直接顶破本值）。tests/test_topbar_height.py
+# 守护该不变式（标签面高 == TOPBAR_H、栏总高 == TOPBAR_H + 1、底线与大纲共线）。
 TOPBAR_H = 32
 
 
@@ -219,6 +221,31 @@ def get_colors(mode: ui.ThemeMode | str | None) -> Colors:
     if mode == ui.ThemeMode.DARK:
         return _DARK
     return _LIGHT
+
+
+def cs_color_scheme(mode: ui.ThemeMode | str | None) -> ui.ColorScheme:
+    """把 app 调色板映射成 flet ``ColorScheme`` 的角色表（cs-ui 组件共用）。
+
+    为什要这张表：本应用有一套手调配色（``Colors``）；而 cs-ui 的组件
+    （``AdvancedTabs`` 等）只写**主题角色** —— ``SURFACE_CONTAINER_LOW``（工具栏
+    底）、``OUTLINE_VARIANT``（细边线）、``ON_SURFACE_VARIANT``（次要文字）、
+    ``SURFACE_CONTAINER_LOWEST``（浮层底）、``PRIMARY / ON_SURFACE / SURFACE``
+    ——由 Flutter 按 ``ColorScheme`` 解析。只填 surface / on_surface / primary 时
+    其余角色会落回 Material 的默认基色（偏紫的浅底、偏灰紫的描边），与本应用的
+    冷灰调性打架；把它们对到 ``Colors`` 里语义相同的那一档，cs-ui 组件不必知道
+    颜色、照旧写角色名，换主题 / 调配色也仍只改 ``styles`` 一处。
+    """
+    c = get_colors(mode)
+    return ui.ColorScheme(
+        surface=c.bg,
+        on_surface=c.text,
+        on_surface_variant=c.muted,
+        outline_variant=c.border,
+        primary=c.link,
+        on_primary=ui.Colors.WHITE,
+        surface_container_low=c.toolbar_bg,
+        surface_container_lowest=c.surface,
+    )
 
 
 def _current_colors() -> Colors:

@@ -11,7 +11,7 @@
 - **光标级实时渲染**：点击任意位置即显示光标，输入字符立即融入渲染样式；语法标记（`#`、`**`、`` ` ``、`-`、`>` 等）在非激活段透明，仅光标所在段的最小语法标记变灰可见，对齐 Typora 最小语法噪声
 - **像素级光标对齐**：用原生 OpenType 整形（直接解析字体 cmap / hmtx / GSUB / GPOS，零第三方依赖）测量文本 advance，光标 X 坐标与渲染层 TextSpan 像素级贴合；Flet 默认 letter_spacing 已补偿
 - **IME 友好**：透明 TextField 不设 `value` 属性，由 `use_effect` 异步清空内部值；同行输入 `key` 不变（基于 `li + nav_seq`），保持 IME 组合态不被重渲染打断
-- **多文档标签页**：顶部标签栏支持并行编辑多个文档，未保存修改标星号 `*`；新建 / 关闭 / 切换标签，关闭未保存文档时弹出确认对话框；右键菜单支持「打开 / 选择以进行比较 / 与已选项目进行比较 / 新建文件 / 新建文件夹 / 复制路径 / 打开文件位置 / 重命名 / 创建副本 / 删除 / 关闭 / 关闭其他 / 关闭全部」；普通编辑标签与文件对比标签并存、自由切换；拆分模式下标签行同步分左右，两组标签完全独立（同一文件可在两侧各开一份，内容实时同步）
+- **多文档标签页**（cs-ui `AdvancedTabs` 适配）：顶部标签栏支持并行编辑多个文档，未保存修改在标题后显示橙色小圆点（悬停提示「未保存」）；新建 `+` / 关闭 `×` / 单击切换标签，**拖动标签即可调整顺序**，标签多到溢出时两侧出现滚动箭头（滚轮也能横向滚动），关闭未保存文档时弹出确认对话框；右键菜单支持「打开 / 选择以进行比较 / 与已选项目进行比较 / 查看文件历史 / 新建文件 / 新建文件夹 / 复制路径 / 打开文件位置 / 重命名 / 创建副本 / 删除 / 关闭 / 关闭其他 / 关闭全部」；普通编辑标签与文件对比标签并存（对比标签以 `⇄` 图标 + 「左 ⟷ 右」双文件名、更宽）、自由切换；拆分模式下标签行同步分左右，两组标签完全独立（同一文件可在两侧各开一份，内容实时同步）
 - **跨段光标导航**：方向键在段间 / 行间无缝移动，`Home` / `End` 跳转行首 / 行尾，`Ctrl+Home` / `Ctrl+End` 跳文档首末，`PageUp` / `PageDown` 翻页；上下方向键跨短行时记忆列偏移（VSCode 风格），点击命中按中点吸附到最近段边界
 - **行首 / 行尾合并**：`Backspace` 在行首与前一行合并，`Delete` 在行尾与下一行合并——所有行内块类型（标题 / 列表 / 引用 / 段落）行为一致，光标落在合并点
 - **向外选区**：`Shift+Click` 或 `Shift+方向键` 从编辑光标起始跨段 / 跨行选区，高亮覆盖范围；支持 `Ctrl+X` 剪切、`Backspace` / `Delete` 删除、`Escape` 取消、`Ctrl+C` 复制选区 raw 文本
@@ -68,7 +68,7 @@
 - **跳转高亮脉冲**：大纲 / 搜索 / TOC 点击跳转后目标行 300ms 淡蓝底脉冲反馈
 - **当前行高亮**：激活行左侧 3px `link` 色边条 + 半透明背景，编辑焦点清晰可辨
 - **行内代码 / 公式选区着色**：左键拖选时背景色随选区高亮变化
-- **标签栏紧凑化**：普通标签固定宽度 200px、对比标签加宽至 280px（容纳「左 ⟷ 右」双文件名）、文件名超出省略、鼠标悬停显示全名 tooltip、整体高度收紧，保持简洁专业；对比标签以对比图标 `⇄` 标识
+- **标签栏紧凑化**：普通标签固定宽度 180px、对比标签加宽至 260px（容纳「左 ⟷ 右」双文件名）、文件名超出省略、悬停显示全名 tooltip；标签本体高 32px 与大纲头部同高（栏总高 = 32 + 1px 底边线，两列顶栏连成同一条水平带）；对比标签以对比图标 `⇄` 标识
 - **软换行视觉行布局**：长行按可用宽度切分为多个视觉行，渲染层与光标测量共用同一断行算法，光标 Y 按视觉行精确定位；上下方向键 / PageUp / PageDown 按视觉行导航（非逻辑行），跨视觉行一致列定位
 
 ### 文件与导出
@@ -710,7 +710,7 @@ cs-markdown-editor/
         ├── diff_view.py         # 文件对比：compute_diff_for_editors 行级 diff + compute_changed_ranges 字符区间
         ├── file_dialogs.py      # 文件操作对话框：新建文件/文件夹/重命名/删除确认
         ├── toolbar.py           # 格式工具栏：块级/行内按钮，tooltip 动态显示自定义键位
-        ├── tab_bar.py           # 顶部多文档标签栏（含 diff 标签渲染）+ ConfirmCloseDialog + 右键菜单
+        ├── tab_bar.py           # 顶部标签栏（cs-ui AdvancedTabs 的项目级适配：TabItem 投影 / 右键菜单 / 回灌）+ ConfirmCloseDialog
         ├── sidebar.py           # 侧边栏：文件树（.lnk快捷方式/外部变化轮询监测）/ 大纲 / 搜索
         ├── settings_dialog.py   # 设置对话框：五分区配置面板 + 快捷键捕获式自定义
         ├── raw_editor.py        # 原文模式编辑器（RawEditor）
@@ -722,7 +722,7 @@ cs-markdown-editor/
 tests/                      # 单元测试（python -m pytest tests/ -q，共 970+ 项）
 ├── 解析/序列化：test_parser_roundtrip / test_serialize / test_reparse / test_selection_ops / test_highlight / test_mixed_format_toggle
 ├── 编辑器交互：test_soft_wrap（2D视觉行）/ test_cursor*（IME/段尾/围栏提交）/ test_paste / test_history / test_extract_outward
-├── 标签管理：test_tab_management（组感知激活/关闭）/ test_tab_helpers（new_tab/tab_group/group_indices）
+├── 标签管理：test_tab_management（组感知激活/关闭/拖拽排序 reorder_tabs）/ test_tab_helpers（new_tab/tab_group/group_indices）/ test_tab_bar_advanced（AdvancedTabs 适配：投影/菜单/回写/回灌）/ test_topbar_height（顶栏行高与底线共线）
 ├── 拆分编辑器：test_split_editor（拆分开合/递归回归）/ test_open_dedupe（组内去重）/ test_shared_doc_sync（共享document同步）
 ├── 文件侧边栏：test_shortcut（.lnk解析）/ test_fs_watch（文件夹监测）/ test_sidebar_file_tree / test_sidebar_search / test_sidebar_replace / test_open_folder
 ├── 保存备份：test_file_io / test_autosave / test_backup
@@ -749,6 +749,29 @@ tests/                      # 单元测试（python -m pytest tests/ -q，共 97
 | `card_shadow` / `Elevation` | **浮层**阴影（`OVERLAY` / `DIALOG` 两档）；正文块没有阴影档，见下「扁平化」 |
 | `scrollbar_theme(mode)` | **滚动条主题的唯一来源**：静止不可见、悬停/滚动时显示，8px 细柄 + 圆角 4 + 轨道随拇指 |
 | `Radius` / `Spacing` | 圆角 / 间距常量（文档流卡片一律 `Radius.MD` = 6） |
+
+### 标签栏（cs-ui `AdvancedTabs` 适配）
+
+标签栏本体直接使用 cs-ui 的 `ui.AdvancedTabs`（`content_height=None` 仅标签栏、
+`tab_height=32`），不自己再画一套。分工按「通用 vs 项目」切开：
+
+| 层 | 负责 |
+|---|---|
+| cs-ui `ui/layout/advanced_tabs.py` | 定宽标签、激活 / 悬停底色与主色底线、关闭 ×、新建 +、溢出箭头与滚轮、拖拽排序（Draggable/DragTarget）、右键菜单浮层；`TabItem.width` 逐项宽度、`menu_items` 自定义菜单、`tab_height` 紧凑密度、`ui()` 的 `@ft.memo` |
+| `views/tab_bar.py`（本项目的适配层） | tab 字典 → `TabItem` 投影（标题 = 文件名 / 对比双名，`_tid` 作 key，未保存 → 后缀小圆点，对比 → `⇄` + 260 宽）；`_tab_menu_items` 菜单条目与动作名；回调映射回 `on_select / on_close / on_new / on_context_action / on_reorder` |
+| `app/_tab_management.py` | `reorder_tabs(keys)`：拖拽排序落库（只重排「某一组的全部标签」占据的位置，另一组原地不动；激活跟原对象走；不 bump 会话） |
+
+**状态所有权**：App 的 `tabs` state 是唯一真相。`AdvancedTabs` 内部也有 items / active
+状态，所以适配层让它只「发事件」不改真相 —— `on_close` 恒返回 `False`（不删组件内部
+项，关闭走 `request_close` → 确认弹层 → `do_close_many`）；App 每次重渲染后由
+`use_effect` 把最新投影 `set_tabs(items, selected_index)` 回灌（投影签名没变不调用）。
+新建标签一律走 `new_tab()` 分配 `_tid`（标签 key 与拖拽定位都靠它）。
+
+**配色同源**：组件只写主题角色（`SURFACE_CONTAINER_LOW / OUTLINE_VARIANT /
+ON_SURFACE_VARIANT / SURFACE_CONTAINER_LOWEST` 等），`styles.cs_color_scheme(mode)`
+把它们对到 app 调色板的同义档位（`toolbar_bg / border / muted / surface` …），
+`bootstrap` 装进 `page.theme / page.dark_theme` —— 标签栏底色、边线、次要文字与全应用
+一套色，明暗切换由 Flutter 直接按主题角色解析。
 
 ### 关键设计决策
 

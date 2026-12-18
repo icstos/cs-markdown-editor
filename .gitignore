@@ -1,6 +1,7 @@
 /settings.json
 .cowork-temp
 .workbuddy
+.loomy*
 # --- START: template .gitignore  ---
 
 # custom path

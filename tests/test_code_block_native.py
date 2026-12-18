@@ -222,7 +222,11 @@ def _pane(h: RenderHarness) -> ft.Container:
     row = _gutter_row(h)
     for node in h.find(lambda n: isinstance(n, ft.Container)):
         col = node.content
-        if isinstance(col, ft.Column) and row in col.controls:
+        if isinstance(col, ft.Column) and any(
+            c is row
+            or (isinstance(c, ft.Stack) and row in (c.controls or ()))
+            for c in col.controls
+        ):
             return node
     raise AssertionError("未找到承载正文列的窗格容器")
 
@@ -389,6 +393,46 @@ def test_gutter_band_is_flush_with_block_frame():
         assert not (row.padding.left or 0), "行容器左内边距会再次把行号色带推离块边框"
         # 右缘的留白仍归行容器（代码列不与边框贴死），与编辑态的 content_padding.right 对齐
         assert row.padding.right == Spacing.MD, "代码列右缘的行内边距丢了"
+
+
+def test_gutter_stretches_with_cjk_line_box():
+    """含中文的代码行行盒更高：行号槽底板随行高铺满，底部不留缺口。
+
+    底板在每行外包的 Stack 里用 `top=0 / bottom=0` 贴边定位（不写死 height）；行
+    `Row` 必须保持 `START` —— 外层 Column 高度没有上界，`STRETCH` 会把跨轴约束
+    变成无穷大，Flutter 布局出现 NaN，回调序列化失败且代码块整块不可见。
+    """
+    raw = "```python\n# 中文注释\nprint('你好')\n```"
+    with _rendered(raw=raw) as h:
+        row = _gutter_row(h)
+        assert row.content.vertical_alignment == ft.CrossAxisAlignment.START, (
+            "行 Row 只能 START 顶对齐；STRETCH 在无界 Column 下会产生 NaN"
+        )
+        stacks = [
+            n
+            for n in h.find(lambda n: isinstance(n, ft.Stack))
+            if row in (n.controls or ())
+        ]
+        assert stacks, "含行号槽的行必须包在 Stack 里（底板才能上下贴边随行高铺满）"
+        band = next(
+            (
+                c
+                for c in stacks[0].controls
+                if isinstance(c, ft.Container)
+                and c.width == _gutter_cell_w(h)
+                and c.top == 0
+                and c.bottom == 0
+            ),
+            None,
+        )
+        assert band is not None, (
+            "未找到行号槽底板（left=0 / top=0 / bottom=0 / width=行号列宽）"
+        )
+        assert band.left == 0, "底板必须贴住行左缘（才与块边框对齐）"
+        assert band.height is None, "底板不得写死高度：中文行更高时底部会露出缺口"
+        assert band.border is not None and band.border.right.width > 0, (
+            "底板缺右侧竖分隔线"
+        )
 
 
 def test_toolbar_keeps_its_own_inset_after_padding_moved_in():
@@ -1896,3 +1940,110 @@ def test_reentering_edit_starts_from_current_document_text():
             "重新进入编辑态时编辑框拿到的是上一会话的旧文本 "
             f"（实得 {again.value!r}，应为 {typed!r}）"
         )
+
+
+# ---------------------------------------------------------------------------
+# 10. 字体：完全采用 cs-ui 的字体配置（族名 + 回退链）
+# ---------------------------------------------------------------------------
+
+
+def _has_cjk(text: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+
+def test_code_block_uses_cs_ui_font_config_everywhere():
+    """代码块里每一处显式字体声明都采用 cs-ui 的族名 + 平台回退链。
+
+    - 代码正文 / 行号 / 编辑框：等宽族 FONT_MONO + FONT_MONO_FALLBACK（JetBrains
+      Mono 无 CJK 字形，中文按 cs-ui 等宽回退链落到平台中文字体）；
+    - 顶部行工具栏与折叠摘要中的中文界面文案：正文族 FONT_MAIN + FONT_MAIN_FALLBACK
+      （不能用等宽族退回系统字体，会与整页普惠体不一致）。
+    """
+    import ui
+
+    body = ui.BODY_FAMILY
+    bold = ui.family_for_weight(ui.FontWeight.BOLD)
+    mono = ui.monospace_family()
+    body_fb = ui.body_font_fallback()
+    mono_fb = ui.monospace_font_fallback()
+    expected_fb = {body: body_fb, bold: body_fb, mono: mono_fb}
+    body_side = {body, bold}
+
+    def _check_style(st, label: str) -> int:
+        family = getattr(st, "font_family", None)
+        if not family:
+            return 0
+        assert family in expected_fb, f"{label} 用了非 cs-ui 字体族：{family}"
+        assert st.font_family_fallback == expected_fb[family], (
+            f"{label} 缺 cs-ui 回退链：{st.font_family_fallback}"
+        )
+        return 1
+
+    def _check_tree(tree, *, expect_cjk_body: bool = True) -> int:
+        checked = 0
+        for node in walk(tree):
+            if isinstance(node, ft.Text):
+                for span in node.spans or ():
+                    st = getattr(span, "style", None)
+                    checked += _check_style(st, f"高亮片段 {span.text!r}")
+                checked += _check_style(node.style, "代码行样式")
+                if getattr(node, "font_family", None):
+                    checked += _check_style(node, f"文本 {node.value!r}")
+                    if isinstance(node.value, str) and _has_cjk(node.value):
+                        assert expect_cjk_body and node.font_family in body_side, (
+                            f"中文界面文本 {node.value!r} 未用 cs-ui 正文族："
+                            f"{node.font_family}"
+                        )
+            elif isinstance(node, ft.TextField):
+                checked += _check_style(node.text_style, "代码编辑框")
+        return checked
+
+    with _rendered() as h:
+        checked = _check_tree(h.render_tree(), expect_cjk_body=True)
+        assert checked >= 20, f"只检查到 {checked} 处字体声明"
+        ref = _code_text(h).spans[0].style
+        assert ref.font_family == mono and ref.font_family_fallback == mono_fb
+
+        header = _header(h)
+        line_count_text = next(
+            n
+            for n in _subtree(header)
+            if isinstance(n, ft.Text) and str(n.value or "").endswith("行")
+        )
+        assert line_count_text.font_family in body_side
+        assert line_count_text.font_family_fallback == body_fb
+
+        field = _enter_edit(h)
+        assert field.text_style.font_family == mono
+        assert field.text_style.font_family_fallback == mono_fb
+
+        h.interact(
+            next(n for n in _header_icon_btns(h) if n.tooltip == "折叠").on_click, None
+        )
+        collapsed_tree = h.render_tree()
+        checked += _check_tree(collapsed_tree, expect_cjk_body=True)
+        preview_texts = [
+            n
+            for n in walk(collapsed_tree)
+            if isinstance(n, ft.Text) and n.value == "import os"
+        ]
+        assert preview_texts, "折叠后未找到首行预览文本"
+        assert preview_texts[0].font_family == mono
+        assert preview_texts[0].font_family_fallback == mono_fb
+
+    with _rendered(raw="```python\n# 中文注释\nprint('你好')\n```") as h:
+        h.interact(
+            next(n for n in _header_icon_btns(h) if n.tooltip == "折叠").on_click, None
+        )
+        tree = h.render_tree()
+        _check_tree(tree, expect_cjk_body=True)
+        preview = next(
+            n
+            for n in walk(tree)
+            if isinstance(n, ft.Text)
+            and str(n.value or "").startswith("# 中文注释")
+        )
+        assert preview.font_family in body_side, (
+            f"中文折叠摘要用了等宽族：{preview.font_family}"
+        )
+        assert preview.font_family_fallback == body_fb

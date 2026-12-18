@@ -441,8 +441,15 @@ def test_only_containers_carry_diff_backgrounds(side):
         tinted = [n for n in walk(tree) if getattr(n, "bgcolor", None) in palette]
         assert tinted, "没有任何差异底色"
         for n in tinted:
-            # 只允许"行容器"：内容是一个 Row（行号列 + 代码列）
-            assert isinstance(getattr(n, "content", None), ft.Row), type(n).__name__
+            # 只允许行级底色：行容器（内容为 Row）或包住行的 Stack 里贴满整行的底色层
+            # （`left/top/right/bottom` 全 0，随行高任意伸展）。
+            row_like = isinstance(getattr(n, "content", None), ft.Row) or (
+                getattr(n, "left", None) == 0
+                and getattr(n, "right", None) == 0
+                and getattr(n, "top", None) == 0
+                and getattr(n, "bottom", None) == 0
+            )
+            assert row_like, type(n).__name__
     finally:
         h.dispose()
 

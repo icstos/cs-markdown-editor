@@ -48,7 +48,10 @@ from ui.input._code_text import (
 from cs_markdown_editor.models.document import Line
 from cs_markdown_editor.services.clipboard import copy_code_to_clipboard
 from cs_markdown_editor.styles import (
+    FONT_MAIN,
+    FONT_MAIN_FALLBACK,
     FONT_MONO,
+    FONT_MONO_FALLBACK,
     Radius,
     Spacing,
     _current_colors,
@@ -267,20 +270,32 @@ def render_code_block(
     if is_collapsed and not is_plain_doc:
         first_line = code.split("\n")[0]
         preview = first_line[:60] + ("…" if len(first_line) > 60 else "")
+        # cs-ui 等宽族（JetBrains Mono）不含 CJK 字形：含中文的摘要走正文字体族 +
+        # 正文回退链，纯 ASCII 源码才继续用等宽族。
+        preview_text = preview or "(空代码块)"
+        preview_family = FONT_MONO if preview_text.isascii() else FONT_MAIN
+        preview_fallback = (
+            FONT_MONO_FALLBACK if preview_family == FONT_MONO else FONT_MAIN_FALLBACK
+        )
         collapsed_preview = ui.Container(
             content=ui.Row(
                 controls=[
                     ui.Text(
-                        value=preview or "(空代码块)",
+                        value=preview_text,
                         size=12,
                         color=c.muted,
-                        font_family=FONT_MONO,
+                        font_family=preview_family,
+                        font_family_fallback=preview_fallback,
                         max_lines=1,
                         overflow=ui.TextOverflow.ELLIPSIS,
                         expand=True,
                     ),
                     ui.Text(
-                        value=f"{line_count} 行", size=11, color=c.muted, font_family=FONT_MONO
+                        value=f"{line_count} 行",
+                        size=11,
+                        color=c.muted,
+                        font_family=FONT_MAIN,
+                        font_family_fallback=FONT_MAIN_FALLBACK,
                     ),
                 ],
                 spacing=Spacing.MD,

@@ -331,6 +331,41 @@ def _code_rows(h: RenderHarness) -> list[ft.Container]:
     return rows
 
 
+def _row_layers(h: RenderHarness, row: ft.Container) -> list:
+    """行容器所在的 Stack 子层（整行底色 / 行号槽底板 / 行容器）。"""
+    for stack in h.find(lambda n: isinstance(n, ft.Stack)):
+        if row in (stack.controls or ()):
+            return list(stack.controls)
+    raise AssertionError("未找到包裹代码行的 Stack")
+
+
+def _row_bg_layer(h: RenderHarness, row: ft.Container) -> ft.Container | None:
+    """整行底色层：四边贴满 Stack 的那一层（无底色时不存在）。"""
+    for layer in _row_layers(h, row):
+        if (
+            isinstance(layer, ft.Container)
+            and layer.left == 0
+            and layer.right == 0
+            and layer.top == 0
+            and layer.bottom == 0
+        ):
+            return layer
+    return None
+
+
+def _gutter_band(h: RenderHarness, row: ft.Container) -> ft.Container:
+    """行号槽底板：在 Stack 里上下贴边、宽度固定的那一层。"""
+    for layer in _row_layers(h, row):
+        if (
+            isinstance(layer, ft.Container)
+            and layer.top == 0
+            and layer.bottom == 0
+            and layer.width is not None
+        ):
+            return layer
+    raise AssertionError("未找到行号槽底板")
+
+
 def test_selected_block_paints_every_row():
     """选中态：每一行代码都铺选中底色（整块被子而不是字形级高亮）。"""
     h = _render_code(is_selected=True)
@@ -338,18 +373,21 @@ def test_selected_block_paints_every_row():
         rows = _code_rows(h)
         assert len(rows) == 3, f"代码 3 行，实际 {len(rows)} 行容器"
         bg = _selection_bg()
-        assert [r.bgcolor for r in rows] == [bg] * 3, [r.bgcolor for r in rows]
+        layers = [_row_bg_layer(h, r) for r in rows]
+        assert all(layer is not None for layer in layers), "选中行缺整行底色层"
+        assert [layer.bgcolor for layer in layers] == [bg] * 3, [
+            layer.bgcolor for layer in layers
+        ]
     finally:
         h.dispose()
 
 
 def test_gutter_follows_the_selection_band():
-    """选中时行号列不再铺自己的色带，让整行底色贯通（否则行号列颜色深浅不一）。"""
+    """选中时行号槽底板不再铺自己的色带，让整行底色贯通（否则行号列深浅不一）。"""
     h = _render_code(is_selected=True)
     try:
         for row in _code_rows(h):
-            gutter = row.content.controls[0]
-            assert gutter.bgcolor is None, gutter.bgcolor
+            assert _gutter_band(h, row).bgcolor is None, "选中时底板仍铺了自己的色带"
     finally:
         h.dispose()
 
@@ -360,8 +398,8 @@ def test_unselected_block_has_no_band():
     try:
         rows = _code_rows(h)
         assert len(rows) == 3
-        assert [r.bgcolor for r in rows] == [None, None, None]
+        assert [_row_bg_layer(h, r) for r in rows] == [None, None, None]
         for row in rows:
-            assert row.content.controls[0].bgcolor is not None  # 行号色带照旧
+            assert _gutter_band(h, row).bgcolor is not None  # 行号色带照旧
     finally:
         h.dispose()

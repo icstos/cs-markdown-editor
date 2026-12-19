@@ -265,6 +265,8 @@ class AppContext:
     # 状态栏命令式更新装配槽（__init__.py 装配后写入）
     push_cursor_to_status: Callable = field(default=lambda *a: None)
     schedule_status_count_update: Callable = field(default=lambda: None)
+    # 焦点视口源码模式上报：编辑器 raw 模式变化 → 状态栏「源码」开关
+    push_raw_mode_to_status: Callable = field(default=lambda *a: None)
     # 大纲跟随信号（__init__.py 装配后写入）：包着「光标所在段落行号」的
     # @ui.observable 小对象（views.outline_panel.OutlineFocus）。写入它只重渲染
     # 订阅者（大纲列），App 整棵树不动——光标是最高频信号，不能进 state。
@@ -311,6 +313,9 @@ class AppContext:
     # 需要 app 层槽位是因为该动作属「视图」范畴（不触碰文档），必须能在焦点位于
     # 搜索框 / 对话框等原生输入框时也生效；编辑器侧动作在那种焦点下拿不到。
     focus_mode: Callable = field(default=lambda: None)
+
+    # 状态栏「源码」开关：桥接到当前焦点编辑器的 EditorActions.toggle_raw。
+    toggle_raw_mode: Callable = field(default=lambda: None)
 
     # ============ backup_controller 组（自动备份 / 崩溃恢复 / 启动扫描）============
     # 定时备份/自动保存循环：use_effect 启动，return cleanup 停止

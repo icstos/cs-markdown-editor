@@ -13,7 +13,8 @@
   小对象，与大纲的 OutlineFocus 同一模式）：App 只持有它、只写它的字段；
   本组件因把它当作 prop 而订阅它。推送 / 3 秒后自动清空都只重渲染本组件，
   不再触发 App 整树重渲染（打开文件要推两条消息，旧写法每次都是一次 App 渲染）。
-- 其余低频控件（侧边栏切换、脏标记图标、文件名、换行/拆分开关）随 props 声明式更新。
+- 其余低频控件（侧边栏切换、脏标记图标、文件名、换行/拆分/源码开关）随 props 声明式更新；
+  其中源码开关状态由焦点编辑器经 status_ref.update_raw_mode 推送。
 
 注：Flet 声明式模型渲染后控件被冻结（Frozen controls cannot be updated），
 故不能再用 ref.value=…; ref.update() 命令式改属性，须走 set_state 触发重渲染。
@@ -129,6 +130,7 @@ def StatusBar(
     on_toggle_word_wrap: Callable[[], None] | None = None,
     split_editor: bool = False,
     on_toggle_split_editor: Callable[[], None] | None = None,
+    on_toggle_raw: Callable[[], None] | None = None,
     outline_open: bool = True,
     on_toggle_outline: Callable[[], None] | None = None,
     status_ref: ui.Ref | None = None,
@@ -145,10 +147,10 @@ def StatusBar(
 ):
     """底部状态栏。
 
-    光标位置 / 字数统计为本组件内部 use_state：App 经 status_ref 注入的更新器
-    update_cursor / update_counts 调用 set_state，仅触发本组件重渲染，不波及
-    App / 编辑器（避免光标移动触发编辑器控件树重建）。切标签时 use_effect 按
-    document 身份重置，从新文档重算初值。
+    光标位置 / 字数统计 / 源码开关为本组件内部 use_state：App 经 status_ref 注入的
+    更新器 update_cursor / update_counts / update_raw_mode 调用 set_state，仅触发
+    本组件重渲染，不波及 App / 编辑器（避免光标移动触发编辑器控件树重建）。切标签时
+    use_effect 按 document 身份重置，从新文档重算初值。
 
     notice：状态消息载体（StatusNotice，observable；App 经 set_status_message 写它）。
     kind ∈ info/success/warn/error，影响颜色。本组件读它的 text/kind/seq，因此自动
@@ -163,6 +165,8 @@ def StatusBar(
     # 计算后经 set_counts 送达（初始为 None → 渲染占位符，避免渲染线程做 O(全文)）。
     cursor_pos, set_cursor_pos = ui.use_state((1, 1))
     counts, set_counts = ui.use_state(None)
+    # 源码模式开关状态：由焦点编辑器经 status_ref.update_raw_mode 推送
+    raw_mode, set_raw_mode_state = ui.use_state(False)
     count_token_ref = ui.use_ref(0)
 
     # document 变化（切标签 / 打开文件）时重置高频状态，并把新文档的初值
@@ -239,8 +243,9 @@ def StatusBar(
     count_unit = "行" if getattr(document, "plain", False) else "段"
 
     # ============ 更新器注册 ============
-    # 注册进 status_ref.current 供 App 调用：update_cursor / update_counts。
-    # 更新器调 set_state（仅本组件重渲染），async 以满足 App 侧 await 契约。
+    # 注册进 status_ref.current 供 App 调用：update_cursor / update_counts /
+    # update_raw_mode。更新器调 set_state（仅本组件重渲染）；前两者 async 以满足
+    # App 侧 await 契约，update_raw_mode 同步（编辑器 effect 直接调用）。
     # render 期写入保证 status_ref 始终最新（同 tabs_ref.current = tabs 模式）。
     #
     # session 销毁防御：标签关闭 / 应用退出后，防抖中的 _do_count 协程（0.3s 后
@@ -257,7 +262,13 @@ def StatusBar(
             with contextlib.suppress(RuntimeError):
                 set_counts((w, ch, pa, rm))
 
-        status_ref.current = _StatusBarUpdaters(_update_cursor, _update_counts)
+        def _update_raw_mode(enabled: bool):
+            with contextlib.suppress(RuntimeError):
+                set_raw_mode_state(bool(enabled))
+
+        status_ref.current = _StatusBarUpdaters(
+            _update_cursor, _update_counts, _update_raw_mode
+        )
 
     # 状态消息控件：仅消息非空时显示
     status_msg_text = notice_text
@@ -310,6 +321,28 @@ def StatusBar(
             ink=on_click is not None,
             on_click=(lambda e: on_click()) if on_click else None,
             padding=ui.Padding.symmetric(horizontal=Spacing.SM, vertical=Spacing.XS),
+            border_radius=ui.BorderRadius.all(4),
+        )
+
+    def _toggle_chip(
+        label: str,
+        active: bool,
+        tooltip: str,
+        on_click: Callable[[], None] | None,
+    ) -> ui.Control:
+        """右侧紧凑开关片（换行 / 拆分 / 源码）：统一字号、高亮与内边距。"""
+        return ui.Container(
+            content=ui.Text(
+                value=label,
+                size=11,
+                color=c.link if active else c.muted,
+                font_family=FONT_MAIN,
+            ),
+            on_click=(lambda e: on_click()) if on_click else None,
+            ink=True,
+            tooltip=tooltip,
+            # 与相邻功能保持紧凑间距：左右内边距压到 XS（2px）
+            padding=ui.Padding.symmetric(horizontal=Spacing.XS, vertical=Spacing.XS),
             border_radius=ui.BorderRadius.all(4),
         )
 
@@ -426,81 +459,75 @@ def StatusBar(
                 status_widget,
                 git_widget,
                 ui.Container(expand=True),
-                ui.Text(
-                    value=f"行 {row}  列 {col}",
-                    size=11,
-                    color=c.muted,
-                    font_family=FONT_MAIN,
-                ),
-                ui.Container(width=Spacing.LG),
-                ui.Container(
-                    content=ui.Text(
-                        value="换行: 开" if word_wrap else "换行: 关",
-                        size=11,
-                        color=c.link if word_wrap else c.muted,
-                        font_family=FONT_MAIN,
-                    ),
-                    on_click=lambda e: on_toggle_word_wrap() if on_toggle_word_wrap else None,
-                    ink=True,
-                    tooltip="自动换行 (Alt+Z)",
-                    padding=ui.Padding.symmetric(horizontal=Spacing.SM, vertical=Spacing.XS),
-                    border_radius=ui.BorderRadius.all(4),
-                ),
-                ui.Container(width=Spacing.LG),
-                ui.Container(
-                    content=ui.Text(
-                        value="拆分: 开" if split_editor else "拆分: 关",
-                        size=11,
-                        color=c.link if split_editor else c.muted,
-                        font_family=FONT_MAIN,
-                    ),
-                    on_click=lambda e: on_toggle_split_editor() if on_toggle_split_editor else None,
-                    ink=True,
-                    tooltip="向右拆分编辑器 (Ctrl+\\)",
-                    padding=ui.Padding.symmetric(horizontal=Spacing.SM, vertical=Spacing.XS),
-                    border_radius=ui.BorderRadius.all(4),
-                ),
-                ui.Container(width=Spacing.LG),
-                ui.Text(
-                    value=f"{para_count} {count_unit}" if para_count is not None
-                    else f"— {count_unit}",
-                    size=11,
-                    color=c.muted,
-                    font_family=FONT_MAIN,
-                ),
-                ui.Container(width=Spacing.LG),
-                ui.Text(
-                    value=f"{word_count} 词" if word_count is not None else "— 词",
-                    size=11,
-                    color=c.muted,
-                    font_family=FONT_MAIN,
-                ),
-                ui.Container(width=Spacing.MD),
-                ui.Text(
-                    value=f"{char_count} 字符" if char_count is not None else "— 字符",
-                    size=11,
-                    color=c.muted,
-                    font_family=FONT_MAIN,
-                ),
-                ui.Container(width=Spacing.MD),
-                ui.Text(
-                    value=(
-                        "阅读 — min" if reading_min is None
-                        else f"阅读 {reading_min} min" if reading_min > 0
-                        else "阅读 0 min"
-                    ),
-                    size=11,
-                    color=c.muted,
-                    font_family=FONT_MAIN,
-                ),
-                ui.Container(width=Spacing.LG),
-                # 大纲开合入口（最右侧，与左侧「切换侧边栏」对称）：
-                # 参考侧边栏切换的交互直觉，收起/展开第四列大纲
-                _compact_icon_btn(
-                    ui.Icons.FORMAT_LIST_BULLETED,
-                    "切换大纲",
-                    on_toggle_outline,
-                    c.link if outline_open else c.muted,
+                # 右侧功能区：整体收紧为一簇（容器内 spacing=SM，去掉原本各处 8px
+                # 的独立占位条），保持状态栏紧凑
+                ui.Row(
+                    controls=[
+                        ui.Text(
+                            value=f"行 {row}  列 {col}",
+                            size=11,
+                            color=c.muted,
+                            font_family=FONT_MAIN,
+                        ),
+                        _toggle_chip(
+                            "换行: 开" if word_wrap else "换行: 关",
+                            word_wrap,
+                            "自动换行 (Alt+Z)",
+                            on_toggle_word_wrap,
+                        ),
+                        _toggle_chip(
+                            "拆分: 开" if split_editor else "拆分: 关",
+                            split_editor,
+                            "向右拆分编辑器 (Ctrl+\\)",
+                            on_toggle_split_editor,
+                        ),
+                        _toggle_chip(
+                            "源码: 开" if raw_mode else "源码: 关",
+                            raw_mode,
+                            "切换源码模式 (Ctrl+/)",
+                            on_toggle_raw,
+                        ),
+                        ui.Text(
+                            value=f"{para_count} {count_unit}" if para_count is not None
+                            else f"— {count_unit}",
+                            size=11,
+                            color=c.muted,
+                            font_family=FONT_MAIN,
+                        ),
+                        ui.Text(
+                            value=f"{word_count} 词" if word_count is not None else "— 词",
+                            size=11,
+                            color=c.muted,
+                            font_family=FONT_MAIN,
+                        ),
+                        ui.Text(
+                            value=f"{char_count} 字符" if char_count is not None else "— 字符",
+                            size=11,
+                            color=c.muted,
+                            font_family=FONT_MAIN,
+                        ),
+                        ui.Text(
+                            value=(
+                                "阅读 — min" if reading_min is None
+                                else f"阅读 {reading_min} min" if reading_min > 0
+                                else "阅读 0 min"
+                            ),
+                            size=11,
+                            color=c.muted,
+                            font_family=FONT_MAIN,
+                        ),
+                        # 大纲开合入口（最右侧，与左侧「切换侧边栏」对称）：
+                        # 参考侧边栏切换的交互直觉，收起/展开第四列大纲
+                        _compact_icon_btn(
+                            ui.Icons.FORMAT_LIST_BULLETED,
+                            "切换大纲",
+                            on_toggle_outline,
+                            c.link if outline_open else c.muted,
+                        ),
+                    ],
+                    spacing=Spacing.SM,
+                    tight=True,
+                    vertical_alignment=ui.CrossAxisAlignment.CENTER,
                 ),
             ],
             vertical_alignment=ui.CrossAxisAlignment.CENTER, spacing=10,
@@ -514,10 +541,12 @@ class _StatusBarUpdaters:
     update_cursor(row, col) / update_counts(word, char, para, reading) 均为
     async：调 set_state 触发仅本组件重渲染（不波及 App / 编辑器）。async 以
     满足 App 侧 await 契约。
+    update_raw_mode(enabled)：同步（编辑器 raw 模式上报 effect 直接调用）。
     """
 
-    __slots__ = ("update_counts", "update_cursor")
+    __slots__ = ("update_counts", "update_cursor", "update_raw_mode")
 
-    def __init__(self, update_cursor, update_counts):
+    def __init__(self, update_cursor, update_counts, update_raw_mode):
         self.update_cursor = update_cursor
         self.update_counts = update_counts
+        self.update_raw_mode = update_raw_mode

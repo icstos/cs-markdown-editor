@@ -284,6 +284,10 @@ def build_render(ctx) -> ui.Control:
     def _pane_cursor_cb(is_active: bool):
         return ctx.push_cursor_to_status if is_active else None
 
+    def _pane_raw_cb(is_active: bool):
+        """源码模式开关上报回调：仅焦点视口上报（同光标上报的焦点路由）。"""
+        return ctx.push_raw_mode_to_status if is_active else None
+
     def _pane_content_cb(is_active: bool):
         return ctx.schedule_status_count_update if is_active else None
 
@@ -317,10 +321,13 @@ def build_render(ctx) -> ui.Control:
         return ts[gi] if 0 <= gi < len(ts) else {}
 
     if ctx.is_diff_tab:
-        editor_body = _build_diff_area(ctx, sidebar_open, _pane_cursor_cb, _pane_content_cb)
+        editor_body = _build_diff_area(
+            ctx, sidebar_open, _pane_cursor_cb, _pane_content_cb, _pane_raw_cb
+        )
     elif ctx.split_editor:
         editor_body = _build_split_area(
-            ctx, _editor_common, _group_tab, _pane_cursor_cb, _pane_content_cb
+            ctx, _editor_common, _group_tab, _pane_cursor_cb, _pane_content_cb,
+            _pane_raw_cb,
         )
     else:
         _ed_sp, _ed_ver = _editor_search_props(ctx, ctx.document)
@@ -338,6 +345,7 @@ def build_render(ctx) -> ui.Control:
                 on_dirty_change=ctx.on_dirty_change,
                 on_cursor_move=ctx.push_cursor_to_status,
                 on_content_change=ctx.schedule_status_count_update,
+                on_raw_mode_change=ctx.push_raw_mode_to_status,
                 # 光标离开编辑器 → 即时自动保存（auto_save_on_blur 开关）
                 on_editor_blur=ctx.trigger_autosave_now,
                 # 编辑器获得焦点 → 清除侧边栏文件树焦点行（焦点不在文件/文件夹上）
@@ -512,6 +520,7 @@ def build_render(ctx) -> ui.Control:
             on_toggle_word_wrap=ctx.toggle_word_wrap,
             split_editor=_footer_split,
             on_toggle_split_editor=_footer_split_cb,
+            on_toggle_raw=ctx.toggle_raw_mode,
             # 大纲开合入口：状态栏最右侧（与左侧侧边栏切换对称）
             outline_open=outline_open,
             on_toggle_outline=ctx.toggle_outline,
@@ -676,7 +685,9 @@ def build_render(ctx) -> ui.Control:
     )
 
 
-def _build_diff_area(ctx, sidebar_open: bool, pane_cursor_cb, pane_content_cb) -> ui.Control:
+def _build_diff_area(
+    ctx, sidebar_open: bool, pane_cursor_cb, pane_content_cb, pane_raw_cb
+) -> ui.Control:
     """构造对比标签编辑区：双 MarkdownEditor 并排 + 行级 diff 背景着色 + 差异统计头部。
 
     左右各一个原生可编辑 MarkdownEditor，共享 diff_marks/diff_gaps 实现差异可视化。
@@ -780,6 +791,7 @@ def _build_diff_area(ctx, sidebar_open: bool, pane_cursor_cb, pane_content_cb) -
                             on_scroll_change=ctx.diff_sync.on_left_scroll,
                             on_cursor_move=pane_cursor_cb(ctx.diff_active_pane == 0),
                             on_content_change=pane_content_cb(ctx.diff_active_pane == 0),
+                            on_raw_mode_change=pane_raw_cb(ctx.diff_active_pane == 0),
                             search_hits=_lsp,
                             search_hits_version=_lver,
                             **_diff_common,
@@ -809,6 +821,7 @@ def _build_diff_area(ctx, sidebar_open: bool, pane_cursor_cb, pane_content_cb) -
                             keyboard_autofocus=False,
                             on_cursor_move=pane_cursor_cb(ctx.diff_active_pane == 1),
                             on_content_change=pane_content_cb(ctx.diff_active_pane == 1),
+                            on_raw_mode_change=pane_raw_cb(ctx.diff_active_pane == 1),
                             search_hits=_rsp,
                             search_hits_version=_rver,
                             **_diff_common,
@@ -826,7 +839,9 @@ def _build_diff_area(ctx, sidebar_open: bool, pane_cursor_cb, pane_content_cb) -
     )
 
 
-def _build_split_area(ctx, editor_common: dict, group_tab_fn, pane_cursor_cb, pane_content_cb) -> ui.Control:
+def _build_split_area(
+    ctx, editor_common: dict, group_tab_fn, pane_cursor_cb, pane_content_cb, pane_raw_cb
+) -> ui.Control:
     """构造拆分编辑区：左 + 分隔线 + 右，各组绑定本组激活标签的文档。
 
     左右两组独立标签列表（tab.group 0/1），各自激活标签的 document/file_path
@@ -862,6 +877,7 @@ def _build_split_area(ctx, editor_common: dict, group_tab_fn, pane_cursor_cb, pa
                     on_dirty_change=lambda d: ctx.on_dirty_change_pane(0, d),
                     on_cursor_move=pane_cursor_cb(ctx.active_pane == 0),
                     on_content_change=pane_content_cb(ctx.active_pane == 0),
+                    on_raw_mode_change=pane_raw_cb(ctx.active_pane == 0),
                     search_hits=_lsp2,
                     search_hits_version=_lver2,
                     **editor_common,
@@ -888,6 +904,7 @@ def _build_split_area(ctx, editor_common: dict, group_tab_fn, pane_cursor_cb, pa
                     on_dirty_change=lambda d: ctx.on_dirty_change_pane(1, d),
                     on_cursor_move=pane_cursor_cb(ctx.active_pane == 1),
                     on_content_change=pane_content_cb(ctx.active_pane == 1),
+                    on_raw_mode_change=pane_raw_cb(ctx.active_pane == 1),
                     search_hits=_rsp2,
                     search_hits_version=_rver2,
                     **editor_common,

@@ -226,6 +226,10 @@ def MarkdownEditor(
     # on_content_change():文档内容变化(mark_dirty)时触发,App 防抖重算字数。
     on_cursor_move: Callable[[int, int], Awaitable[None] | None] | None = None,
     on_content_change: Callable[[], None] | None = None,
+    # 源码模式上报：effective_raw_mode 变化（手动切换 / 撤销重做 / 大文件强制）
+    # 或回调身份变化（焦点切到 / 切离本视口）时通知 App 更新状态栏「源码」开关。
+    # 仅焦点视口传入；非焦点视口为 None。
+    on_raw_mode_change: Callable[[bool], None] | None = None,
     # 文档内搜索（浮层）：search_hits = {li: [(s, e, is_current), ...]}（raw 偏移，
     # is_current 标识当前选中匹配）；search_hits_version 数据变化时递增（行级
     # @ft.memo 失效兜底）。缺省/空 dict = 不渲染搜索高亮（纯装饰、不改文档）。
@@ -779,6 +783,16 @@ def MarkdownEditor(
     ui.use_effect(
         _report_cursor, [cursor_li, cursor_off, cursor_line, nav_seq, on_cursor_move]
     )
+
+    # ============ use_effect:状态栏源码模式开关上报 ============
+    # 依赖 effective_raw_mode（手动切换 / 撤销重做 / 大文件强制）与回调身份
+    # （焦点切到 / 切离本视口，同 _report_cursor 模式）。同值重复上报幂等，
+    # 状态栏内部只更新一个小 state。
+    def _report_raw_mode():
+        if on_raw_mode_change is not None:
+            on_raw_mode_change(effective_raw_mode)
+
+    ui.use_effect(_report_raw_mode, [effective_raw_mode, on_raw_mode_change])
 
     # ============ use_effect:聚焦公式 TextField ============
     ui.use_effect(focus_cbs["focus_math_field"], [math_focus_li])

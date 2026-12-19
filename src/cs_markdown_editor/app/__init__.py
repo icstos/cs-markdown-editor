@@ -729,6 +729,19 @@ def App():
 
     ctx.focus_mode = _toggle_focus_mode
 
+    # 源码模式开关：状态栏「源码」开关点击 → 路由到当前焦点编辑器的 toggle_raw
+    # （split / diff 下作用于焦点视口，与键盘 Ctrl+/ 同一条链路）。
+    def _toggle_raw_mode():
+        nav = ctx.get_active_nav()
+        if nav is None or nav.current is None:
+            return
+        fn = getattr(nav.current, "toggle_raw", None)
+        if fn is not None:
+            with contextlib.suppress(Exception):
+                fn()
+
+    ctx.toggle_raw_mode = _toggle_raw_mode
+
     diff_cbs = build_diff_controller(ctx)
 
     # ============ 状态栏消息推送桥接 ============
@@ -1000,6 +1013,17 @@ def App():
 
     ctx.push_cursor_to_status = ui.use_memo(_make_push_cursor, [])
     ctx.schedule_status_count_update = ui.use_memo(_make_schedule_count, [])
+
+    # 焦点视口源码模式变化上报：稳定化（仅读稳定 status_ref）→ 编辑器
+    # on_raw_mode_change prop 身份稳定，不击穿 MarkdownEditor memo。
+    def _make_push_raw_mode():
+        def _push(enabled: bool):
+            s = status_ref.current
+            if s is not None and hasattr(s, "update_raw_mode"):
+                s.update_raw_mode(bool(enabled))
+        return _push
+
+    ctx.push_raw_mode_to_status = ui.use_memo(_make_push_raw_mode, [])
 
     # 稳定化「关闭当前标签」：供 DiffHeader on_close 使用。@ft.memo 要求 prop 身份
     # 跨渲染不变，原 lambda: ctx.close_tab(ctx.active_index) 每次渲染新建会击穿 memo。

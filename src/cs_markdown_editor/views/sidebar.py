@@ -5,7 +5,8 @@
   settings.workspace_folder（显式「打开文件夹」锚定的工作区）>
   当前打开文件所在目录 > 最近文件列表（settings.recent_files）。
   工作区模式下打开子目录文件时文件树仍以工作区根排布，不随当前文件目录漂移；
-  顶部显示文件夹名头与关闭按钮，并在树中高亮当前打开的文件。
+  顶部显示文件夹标题带（文件夹名 + 关闭文件夹 / 新建文件 / 新建文件夹 /
+  全部收起 / 定位到当前文件，见 _folder_header），并在树中高亮当前打开的文件。
 - 大纲面板：从 document.lines 派生标题树，点击跳转到对应行。
 - 搜索面板：4 选项（区分大小写/整个单词/正则/搜索文件夹）行级匹配，关键词高亮预览，
   点击跳转到精确 offset；跨文件搜索按文件分组（VSCode 风格）。
@@ -19,7 +20,7 @@ editor.nav_ref.jump_to_line。跨文件结果点击通过 on_open_file_and_jump(
 import asyncio
 import contextlib
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import ui
@@ -56,9 +57,12 @@ from cs_markdown_editor.styles import (
     FONT_MAIN,
     FONT_MAIN_FALLBACK,
     FONT_MONO,
+    TOPBAR_H,
+    Colors,
     Radius,
     Spacing,
     _current_colors,
+    only_border,
 )
 from cs_markdown_editor.utils import text_formats
 from cs_markdown_editor.views._row_cache import RowCache
@@ -87,6 +91,18 @@ from cs_markdown_editor.views.native_scope import (
 # 一个文件分组几十条结果都读同一文件，缓存避免重复整篇解码（见 _file_lines）。
 _LINE_CACHE: dict[str, tuple[tuple[int, int], list[str]]] = {}
 
+# ---- 文件树行几何与定位滚动（声明式常量，供 ListView / 纯函数 / 测试共用）----
+# 行高定长（含上下内边距）：ListView.item_extent 据此精确算滚动范围与总高，
+# 「定位到当前文件」按 行高 × 行下标 直接算出目标偏移（tree_reveal_offset）。
+_TREE_ROW_H = 28
+_TREE_LIST_PAD = Spacing.XS  # 文件树 ListView 上下内边距（与 offset 换算共用同一值）
+_REVEAL_DURATION = 160  # 定位滚动动画时长（ms，与大纲跟随滚动一致）
+_REVEAL_SETTLE_S = 0.05  # 展开 / 清过滤后等客户端应用新行树的间隔（秒）
+
+# 工作区文件夹标题带按钮几何：24px 触控区 + 14px 图标，不撑高 32px 标题带。
+_TITLE_BTN = 24
+_TITLE_ICON = 14
+
 
 def _click_with_path(handler: Callable[[str], None], path: str) -> Callable[[object], None]:
     """返回绑定 path 的点击回调；path 在工厂里显式绑定，循环内也不会晚绑定。"""
@@ -106,6 +122,173 @@ def _display_file_name(name: str) -> str:
     return name
 
 
+def _path_in_root(path: str | None, root_dir: str | None) -> bool:
+    """path 是否位于 root_dir 目录树内（含 root_dir 自身）；跨盘符 / 根目录外返回 False。"""
+    if not path or not root_dir:
+        return False
+    try:
+        rel = os.path.relpath(path, root_dir)
+    except ValueError:
+        return False  # Windows 跨盘符 relpath 抛 ValueError
+    return not (rel == ".." or rel.startswith(".." + os.sep) or os.path.isabs(rel))
+
+
+def _ancestor_dirs_for(
+    path: str | None, root_dir: str | None, *, include_self: bool = False
+) -> frozenset[str]:
+    """path 位于 root_dir 树内时返回其祖先目录链（自根逐级拼接，不含 root 自身）。
+
+    默认用于文件路径（最后一段是文件名，不是目录）；``include_self=True`` 用于目录
+    目标（行内新建的落点目录自身也要展开，新行才会出现在它下面）。已在根级（含根
+    目录自身）或不在 root_dir 内时返回空集合。
+    """
+    if not path or not _path_in_root(path, root_dir) or not root_dir:
+        return frozenset()
+    rel = os.path.relpath(path, root_dir)
+    if rel in (".", ""):
+        return frozenset()
+    parts = rel.split(os.sep)
+    if not include_self:
+        parts = parts[:-1]
+    ancestors: set[str] = set()
+    cur = root_dir
+    for part in parts:
+        cur = os.path.join(cur, part)
+        ancestors.add(cur)
+    return frozenset(ancestors)
+
+
+def _flat_index_of(
+    flat: Sequence[tuple[str, str, str | None, int]], path: str | None
+) -> int | None:
+    """扁平行列表中 path 对应的行下标（normcase(abspath) 比对）；不在树中返回 None。"""
+    if not path:
+        return None
+    target = os.path.normcase(os.path.abspath(path))
+    for i, (_kind, _name, ab, _depth) in enumerate(flat):
+        if ab and os.path.normcase(os.path.abspath(ab)) == target:
+            return i
+    return None
+
+
+def tree_reveal_offset(index: int, *, offset: float, viewport: float) -> float | None:
+    """把文件树第 index 行带进视口所需的目标滚动偏移；该行仍露在视口内时返回 None。
+
+    纯函数（行高定长 ``_TREE_ROW_H``，全程乘法无实测）：``offset`` 为当前滚动像素，
+    ``viewport`` 为视口高度。判定口径与大纲跟随一致——只要目标行还露着一截就不动
+    （避免「定位」把已在眼前的列表无谓地跳一下）；完全在视口上方 → 贴顶，完全在
+    下方 → 贴底，两端各留 ``_TREE_LIST_PAD`` 呼吸位。视口高未知（<= 0，首帧尚未
+    量到）时退化为滚到该行贴顶。
+    """
+    top = _TREE_LIST_PAD + index * _TREE_ROW_H
+    bottom = top + _TREE_ROW_H
+    if viewport <= 0:
+        return float(max(0, top - _TREE_LIST_PAD))
+    if top < offset + viewport and bottom > offset:
+        return None  # 还露在视口里 → 不打扰
+    target = top - _TREE_LIST_PAD if top < offset else bottom + _TREE_LIST_PAD - viewport
+    return float(max(0, target))
+
+
+def _title_action(
+    icon: str,
+    tooltip: str,
+    on_click: Callable[[], None] | None,
+    c: Colors,
+    *,
+    enabled: bool = True,
+) -> ui.Control:
+    """文件夹标题带动作按钮：24px 紧凑图标按钮（与搜索选项行同款）；不可用时置灰禁用。"""
+    if enabled and on_click is not None:
+        cb = on_click
+
+        def _handle(_e: Any) -> None:
+            cb()
+
+        handler: Callable[[Any], None] | None = _handle
+    else:
+        handler = None
+    return _compact_btn(
+        icon,
+        tooltip,
+        handler,
+        c,
+        icon_size=_TITLE_ICON,
+        box=_TITLE_BTN,
+        disabled=handler is None,
+    )
+
+
+def _folder_header(
+    root_label: str,
+    c: Colors,
+    *,
+    on_close_folder: Callable[[], None] | None,
+    on_new_file: Callable[[], None] | None,
+    on_new_folder: Callable[[], None] | None,
+    on_collapse_all: Callable[[], None] | None,
+    on_reveal_current: Callable[[], None] | None,
+    can_collapse_all: bool,
+    can_reveal_current: bool,
+) -> ui.Control:
+    """工作区文件夹标题带（32px，与标签行 / 大纲头部同高同底色）：文件夹名 + 动作按钮组。
+
+    布局：[📁 文件夹名（省略）]  [✕ 关闭文件夹] │ [新建文件][新建文件夹][全部收起][定位到当前文件]
+    关闭按钮在左，其后 1px 发丝线分隔出对文件夹的四个动作（顺序固定，tooltip 即文案）；
+    按钮统一 24px 紧凑图标按钮，不撑高标题带。条件不满足的动作禁用置灰：
+    ``can_collapse_all``（无可收起的展开目录 / 无过滤词）、``can_reveal_current``
+    （当前文件不在工作区内）。
+    """
+    actions = ui.Row(
+        controls=[
+            _title_action(ui.Icons.CLOSE, "关闭文件夹", on_close_folder, c),
+            ui.Container(width=1, height=12, bgcolor=c.border),
+            _title_action(ui.Icons.NOTE_ADD, "新建文件", on_new_file, c),
+            _title_action(ui.Icons.CREATE_NEW_FOLDER, "新建文件夹", on_new_folder, c),
+            _title_action(
+                ui.Icons.UNFOLD_LESS, "全部收起", on_collapse_all, c,
+                enabled=can_collapse_all,
+            ),
+            _title_action(
+                ui.Icons.MY_LOCATION, "定位到当前文件", on_reveal_current, c,
+                enabled=can_reveal_current,
+            ),
+        ],
+        spacing=Spacing.XS,
+        vertical_alignment=ui.CrossAxisAlignment.CENTER,
+        tight=True,
+    )
+    row = ui.Row(
+        controls=[
+            ui.Icon(ui.Icons.FOLDER_OPEN, size=_TITLE_ICON, color=c.muted),
+            ui.Text(
+                root_label,
+                size=11,
+                color=c.muted,
+                font_family=FONT_MAIN,
+                weight=ui.FontWeight.W_600,
+                max_lines=1,
+                overflow=ui.TextOverflow.ELLIPSIS,
+                expand=True,
+                tooltip=root_label,
+            ),
+            actions,
+        ],
+        spacing=Spacing.SM,
+        vertical_alignment=ui.CrossAxisAlignment.CENTER,
+    )
+    return ui.Container(
+        border=only_border(bottom=ui.BorderSide(1, c.border)),
+        content=ui.Container(
+            height=TOPBAR_H,
+            bgcolor=c.toolbar_bg,
+            padding=ui.Padding.symmetric(horizontal=Spacing.LG, vertical=0),
+            alignment=ui.Alignment.CENTER_LEFT,
+            content=row,
+        ),
+    )
+
+
 def _file_row(
     name: str,
     name_tooltip: str,
@@ -113,8 +296,8 @@ def _file_row(
     icon_color: str,
     is_active: bool,
     indent: int,
-    c,
-    on_click: Callable | None,
+    c: Colors,
+    on_click: Callable[[Any], None] | None,
     *,
     focused: bool = False,
     rename_field: ui.Control | None = None,
@@ -123,6 +306,7 @@ def _file_row(
 
     .lnk 一律 SHORTCUT 图标，与 .md 文档图标一眼可分；当前文档用 link 主题色提示。
     参数全部显式传入（不在循环里闭包捕获），同一行可安全构造两次（行本体 + 拖拽占位）。
+    行高锁定 ``_TREE_ROW_H``：与 ListView.item_extent 同一口径，定位滚动可精确复算。
     """
     editing = rename_field is not None
     name_control: ui.Control = rename_field if rename_field is not None else ui.Text(
@@ -155,6 +339,7 @@ def _file_row(
         active=is_active,
         focused=focused,
         editing=editing,
+        height=_TREE_ROW_H,
     )
 
 
@@ -163,8 +348,8 @@ def _dir_row(
     chevron_icon: str,
     folder_icon: str,
     indent: int,
-    c,
-    on_click: Callable | None,
+    c: Colors,
+    on_click: Callable[[Any], None] | None,
     *,
     focused: bool = False,
     rename_field: ui.Control | None = None,
@@ -196,6 +381,7 @@ def _dir_row(
         indent=indent,
         focused=focused,
         editing=editing,
+        height=_TREE_ROW_H,
     )
 
 
@@ -349,7 +535,7 @@ def _render_files_panel(
     on_open_file: Callable[[str], None],
     on_file_context_action: Callable[[str, str], None],
     on_close_folder: Callable[[], None] | None,
-    c,
+    c: Colors,
     compare_source: str | None = None,
     expanded_dirs: frozenset[str] = frozenset(),
     on_toggle_dir: Callable[[str], None] | None = None,
@@ -391,6 +577,17 @@ def _render_files_panel(
     row_menu_holder_ref: ui.Ref | None = None,
     on_row_menu_request: Callable[[str, bool, Any], None] | None = None,
     on_row_menu_close: Callable[[Any], None] | None = None,
+    # ---- 工作区文件夹标题带动作（文件夹名行：关闭右侧的新建文件/新建文件夹/全部收起/定位到当前文件）----
+    on_new_file: Callable[[], None] | None = None,
+    on_new_folder: Callable[[], None] | None = None,
+    on_collapse_all: Callable[[], None] | None = None,
+    on_reveal_current: Callable[[], None] | None = None,
+    can_collapse_all: bool = False,
+    can_reveal_current: bool = False,
+    # ---- 文件树滚动跟踪（定位到当前文件用）：ListView 引用 + on_scroll / 容器 on_size_change ----
+    list_ref: ui.Ref | None = None,
+    on_tree_scroll: Callable[[Any], None] | None = None,
+    on_tree_resize: Callable[[Any], None] | None = None,
 ) -> ui.Control:
     """文件面板：有根目录显示文件树+过滤；否则显示最近文件列表。
 
@@ -959,12 +1156,23 @@ def _render_files_panel(
             _live_paths = {ab for _k, _n, ab, _d in flat}
             for _did in [k for k, v in drag_registry.items() if v not in _live_paths]:
                 del drag_registry[_did]
-        body = ui.ListView(
+        tree_list = ui.ListView(
             controls=rows,
             spacing=0,
             expand=True,
-            first_item_prototype=True,
-            padding=ui.Padding.symmetric(vertical=Spacing.XS), clip_behavior=ui.ClipBehavior.HARD_EDGE,
+            # 定长行（_list_item(height=_TREE_ROW_H)）+ item_extent：滚动范围精确，
+            # 「定位到当前文件」按 行高 × 下标 直接算偏移（tree_reveal_offset）。
+            item_extent=_TREE_ROW_H,
+            padding=ui.Padding.symmetric(vertical=_TREE_LIST_PAD),
+            clip_behavior=ui.ClipBehavior.HARD_EDGE,
+            on_scroll=on_tree_scroll,
+            ref=list_ref,
+        )
+        # 视口尺寸跟踪（Container.on_size_change）：供定位滚动判断目标行是否已在视口内
+        body = (
+            ui.Container(expand=True, on_size_change=on_tree_resize, content=tree_list)
+            if on_tree_resize is not None
+            else tree_list
         )
 
     # 工作区模式：空白区域右键菜单（新建文件/文件夹、复制路径、打开文件位置）
@@ -985,39 +1193,20 @@ def _render_files_panel(
             body, root_dir, on_file_context_action, c, menu_state
         )
 
-    # 工作区模式：顶部文件夹名头 + 关闭按钮（VSCode 风格资源管理器标题栏）
-    header_controls: list = []
+    # 工作区模式：顶部文件夹标题带（文件夹名 + 关闭/新建文件/新建文件夹/全部收起/定位当前文件）
+    header_controls: list[ui.Control] = []
     if is_workspace:
         header_controls.append(
-            ui.Container(
-                padding=ui.Padding.symmetric(horizontal=Spacing.XL, vertical=Spacing.LG),
-                content=ui.Row(
-                    controls=[
-                        ui.Icon(ui.Icons.FOLDER_OPEN, size=14, color=c.muted),
-                        ui.Text(
-                            root_label,
-                            size=11,
-                            color=c.muted,
-                            font_family=FONT_MAIN,
-                            weight=ui.FontWeight.W_600,
-                            max_lines=1,
-                            overflow=ui.TextOverflow.ELLIPSIS,
-                            expand=True,
-                        ),
-                        ui.IconButton(
-                            icon=ui.Icons.CLOSE,
-                            tooltip="关闭文件夹",
-                            on_click=lambda e: on_close_folder() if on_close_folder else None,
-                            icon_size=14,
-                            style=ui.ButtonStyle(
-                                color=c.muted,
-                                padding=Spacing.XS,
-                            ),
-                        ),
-                    ],
-                    spacing=Spacing.SM,
-                    vertical_alignment=ui.CrossAxisAlignment.CENTER,
-                ),
+            _folder_header(
+                root_label or "",
+                c,
+                on_close_folder=on_close_folder,
+                on_new_file=on_new_file,
+                on_new_folder=on_new_folder,
+                on_collapse_all=on_collapse_all,
+                on_reveal_current=on_reveal_current,
+                can_collapse_all=can_collapse_all,
+                can_reveal_current=can_reveal_current,
             )
         )
 
@@ -1837,6 +2026,13 @@ def Sidebar(
         if new_path:
             _set_focus(new_path)
 
+    def _commit_inline_edit() -> None:
+        """提交进行中的行内新建 / 重命名（整树动作前先落盘，避免输入被折叠吞掉）。"""
+        if creating_ref.current is not None:
+            _commit_inline_create()
+        if renaming_active_ref.current is not None:
+            _commit_inline_rename()
+
     # 派生数据
     recent_files = settings.get("recent_files", [])
     workspace_folder = settings.get("workspace_folder")
@@ -2262,8 +2458,30 @@ def Sidebar(
     # ref 持最新值供 toggle / reveal 闭包读取（避免 stale 闭包丢失用户已展开的目录）
     expanded_dirs_ref = ui.use_ref(frozenset())
     expanded_dirs_ref.current = expanded_dirs
+    # 「定位到当前文件」滚动序号：点击时 +1 → effect 在本次渲染（已含新展开/清过滤的 flat）
+    # 之后把当前文件行滚入视口
+    reveal_seq, set_reveal_seq = ui.use_state(0)
 
-    def _toggle_dir(dir_path: str):
+    # 文件树视口跟踪（ref，不进 state：滚动/尺寸变化不触发重渲染）：
+    # 「定位到当前文件」据此判断目标行是否已在视口内（在就一动不动）。
+    tree_list_ref = ui.use_ref(None)
+    tree_scroll_ref = ui.use_ref(lambda: {"offset": 0.0, "viewport": 0.0})
+
+    def _on_tree_scroll(e: Any) -> None:
+        """文件树滚动：只记滚动偏移与视口高（ref，不触发重渲染）。"""
+        st = tree_scroll_ref.current
+        st["offset"] = float(getattr(e, "pixels", 0.0) or 0.0)
+        vp = getattr(e, "viewport_dimension", None)
+        if vp:
+            st["viewport"] = float(vp)
+
+    def _on_tree_resize(e: Any) -> None:
+        """文件树容器尺寸变化：记录视口高（首帧量到之前视口高为 0，按贴顶处理）。"""
+        h = float(getattr(e, "height", 0.0) or 0.0)
+        if h > 0:
+            tree_scroll_ref.current["viewport"] = h
+
+    def _toggle_dir(dir_path: str) -> None:
         """切换目录展开/折叠（整行点击 chevron 或文件夹区域均触发）。"""
         current = set(expanded_dirs_ref.current)
         if dir_path in current:
@@ -2277,30 +2495,15 @@ def Sidebar(
 
     # reveal：当前文件变化时自动展开其祖先目录链（VSCode "Reveal in Explorer" 行为）
     # 让用户切标签打开深层文件时文件树自动定位到该文件所在目录。
-    def _reveal_current_file():
-        if not file_path or not root_dir:
-            return
-        try:
-            rel = os.path.relpath(file_path, root_dir)
-        except ValueError:
-            return  # Windows 跨盘符 relpath 抛 ValueError
-        if rel.startswith("..") or os.path.isabs(rel):
-            return  # 文件不在 root_dir 下（跨目录打开）
-        parts = rel.split(os.sep)
-        if len(parts) <= 1:
-            return  # 文件在根目录直接子项，无需展开祖先
-        # 构造祖先目录路径，与 flatten_tree 的 dir_path = os.path.join(root, name) 对齐
-        ancestors: set[str] = set()
-        cur = root_dir
-        for part in parts[:-1]:  # 不含文件名本身
-            cur = os.path.join(cur, part)
-            ancestors.add(cur)
+    def _reveal_current_file() -> None:
+        ancestors = _ancestor_dirs_for(file_path, root_dir)
         if not ancestors:
-            return
-        current = set(expanded_dirs_ref.current)
+            return  # 根级直接子项 / 不在工作区内：无需展开
+        current = expanded_dirs_ref.current
         if ancestors <= current:
             return  # 祖先已全部展开，无需更新
-        set_expanded_dirs(frozenset(current | ancestors))
+        expanded_dirs_ref.current = frozenset(current | ancestors)
+        set_expanded_dirs(expanded_dirs_ref.current)
 
     ui.use_effect(_reveal_current_file, [file_path, root_dir])
 
@@ -2319,6 +2522,37 @@ def Sidebar(
         ),
         [filtered, root_dir, expanded_dirs, _has_filter],
     )
+
+    # 标题带按钮可用性：无展开目录且无过滤词时无处可收；当前文件不在工作区时无处可定。
+    _can_collapse_all = bool(expanded_dirs) or _has_filter
+    _can_reveal_current = bool(
+        file_path
+        and _path_in_root(file_path, root_dir)
+        and os.path.exists(file_path)
+    )
+
+    # 「定位到当前文件」滚动落地：reveal_seq 变 → 本渲染的 flat 已含目标行 → 等客户端应用
+    # 新行树（展开 / 清过滤）后把当前文件行滚入视口；行仍露在视口内则不动。
+    async def _scroll_to_revealed_row() -> None:
+        if reveal_seq <= 0 or active_panel != "files":
+            return
+        view = tree_list_ref.current
+        idx = _flat_index_of(flat, file_path)
+        if view is None or idx is None:
+            return
+        st = tree_scroll_ref.current
+        target = tree_reveal_offset(idx, offset=st["offset"], viewport=st["viewport"])
+        if target is None:
+            return
+        await asyncio.sleep(_REVEAL_SETTLE_S)
+        st = tree_scroll_ref.current
+        target = tree_reveal_offset(idx, offset=st["offset"], viewport=st["viewport"])
+        if target is None:
+            return
+        with contextlib.suppress(Exception):  # 会话销毁 / 控件未挂载：静默跳过
+            await view.scroll_to(offset=target, duration=_REVEAL_DURATION)
+
+    ui.use_effect(_scroll_to_revealed_row, [reveal_seq])
 
     # ---- 文件树焦点 / 原位重命名（F2）----
     def _is_visible_path(path: str | None) -> bool:
@@ -2425,24 +2659,15 @@ def Sidebar(
             target = hint_dir or root_dir
         if not target or not os.path.isdir(target):
             return False
-        try:
-            rel = os.path.relpath(target, root_dir)
-        except ValueError:
-            return False  # Windows 跳盘符：不在工作区树内
-        if rel.startswith("..") or os.path.isabs(rel):
-            return False
+        if not _path_in_root(target, root_dir):
+            return False  # 不在工作区树内（跳盘符 / 根目录外）
         target = os.path.abspath(target)
-        # 展开目标目录的祖先链（含自身），确保新行出现
-        ancestors: set[str] = set()
-        if rel not in (".", ""):
-            cur = root_dir
-            for part in rel.split(os.sep):
-                cur = os.path.join(cur, part)
-                ancestors.add(cur)
-        if ancestors:
-            current = set(expanded_dirs_ref.current)
-            if not ancestors <= current:
-                set_expanded_dirs(frozenset(current | ancestors))
+        # 展开目标目录自身及其祖先链，确保新行出现
+        ancestors = _ancestor_dirs_for(target, root_dir, include_self=True)
+        current = expanded_dirs_ref.current
+        if ancestors and not ancestors <= current:
+            expanded_dirs_ref.current = frozenset(current | ancestors)
+            set_expanded_dirs(expanded_dirs_ref.current)
         if file_filter.strip():
             set_file_filter("")  # 过滤会藏起目标目录 → 清空保证新行可见
         seed = unique_new_name(target, kind)
@@ -2457,6 +2682,53 @@ def Sidebar(
         create_draft_ref.current = seed
         set_creating(state)
         return True
+
+    def _request_header_create(kind: str) -> None:
+        """标题带「新建文件 / 新建文件夹」：行内新建（按焦点定位，无焦点落根目录）。
+
+        与右键菜单的新建走同一入口（``_request_create``）；没有行内落盘通道（独立
+        预览场景）或行内新建不可行时回退到右键菜单同入口（App 会再补齐回退）。
+        """
+        if on_create_item is not None and _request_create(kind, root_dir):
+            return
+        if on_file_context_action is not None and root_dir:
+            on_file_context_action(
+                "new_file" if kind == "file" else "new_folder", root_dir
+            )
+
+    def _collapse_all_dirs() -> None:
+        """标题带「全部收起」：提交行内编辑 → 清过滤（过滤态强制全展开）→ 清空展开集合。"""
+        _commit_inline_edit()
+        if file_filter.strip():
+            set_file_filter("")
+        if expanded_dirs_ref.current:
+            expanded_dirs_ref.current = frozenset()
+            set_expanded_dirs(frozenset())
+        focused = focused_path_ref.current
+        if focused is not None and _ancestor_dirs_for(focused, root_dir):
+            _set_focus(None)  # 嵌套行随收起一并隐藏：清掉幽灵焦点
+
+    def _reveal_current_file_row() -> None:
+        """标题带「定位到当前文件」：展开祖先链 → 清过滤 → 聚焦该行 → 序号 +1（触发滚动）。
+
+        当前文件不在工作区（跳到别的目录打开 / 无路径新文档）时不动作，
+        对应按钮同样置灰为不可点（见 ``_can_reveal_current``）。
+        """
+        target = file_path
+        if not target or active_panel != "files" or not root_dir:
+            return
+        if not _path_in_root(target, root_dir) or not os.path.exists(target):
+            return
+        _commit_inline_edit()
+        ancestors = _ancestor_dirs_for(target, root_dir)
+        current = expanded_dirs_ref.current
+        if not ancestors <= current:
+            expanded_dirs_ref.current = frozenset(current | ancestors)
+            set_expanded_dirs(expanded_dirs_ref.current)
+        if file_filter.strip():
+            set_file_filter("")
+        _set_focus(target)
+        set_reveal_seq(lambda n: n + 1)
 
     def _clear_focus() -> None:
         if renaming_active_ref.current is not None:
@@ -2560,6 +2832,11 @@ def Sidebar(
         "on_filter_focus": _clear_focus,
         "on_row_menu_request": _request_row_menu,
         "on_row_menu_close": _close_row_menu,
+        # 工作区文件夹标题带动作（关闭按钮右侧）：新建文件 / 新建文件夹 / 全部收起 / 定位到当前文件
+        "on_new_file": lambda: _request_header_create("file"),
+        "on_new_folder": lambda: _request_header_create("folder"),
+        "on_collapse_all": _collapse_all_dirs,
+        "on_reveal_current": _reveal_current_file_row,
     }
     _PANEL_CB_KEYS = (
         "set_file_filter", "on_open_file", "on_file_context_action",
@@ -2568,6 +2845,7 @@ def Sidebar(
         "on_rename_change", "on_rename_commit",
         "on_create_change", "on_create_commit", "on_filter_focus",
         "on_row_menu_request", "on_row_menu_close",
+        "on_new_file", "on_new_folder", "on_collapse_all", "on_reveal_current",
     )
 
     def _make_panel_cbs():
@@ -2646,6 +2924,15 @@ def Sidebar(
             row_menu_holder_ref=row_menu_holder_ref,
             on_row_menu_request=_panel_cbs["on_row_menu_request"],
             on_row_menu_close=_panel_cbs["on_row_menu_close"],
+            on_new_file=_panel_cbs["on_new_file"],
+            on_new_folder=_panel_cbs["on_new_folder"],
+            on_collapse_all=_panel_cbs["on_collapse_all"],
+            on_reveal_current=_panel_cbs["on_reveal_current"],
+            can_collapse_all=_can_collapse_all,
+            can_reveal_current=_can_reveal_current,
+            list_ref=tree_list_ref,
+            on_tree_scroll=_on_tree_scroll,
+            on_tree_resize=_on_tree_resize,
         )
     elif active_panel == "git" and git_panel is not None:
         # 源代码管理：控件树由 App 构造（状态与差异视图 / 状态栏共享），

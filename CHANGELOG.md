@@ -4,6 +4,20 @@
 
 ## [未发布]
 
+### 2026-12-19 修复：关软换行（`word_wrap=False`）时光标控件下发 `width=Infinity` 引发 Flet 回调异常
+
+现象：崩溃快照「事件: Converting object to an encodable object failed: Infinity」（来源 Flet 客户端，前一步操作为「开始拖选」）。
+
+#### 根因
+
+关闭软换行时 editor 的 `content_width` 是 `float("inf")`（不换行口径），光标透明 TextField 的宽度按 `max(content_width - cursor_px_x, 200)` 计算——`inf - x` 仍是 inf，控件带 `width=Infinity` 下发。它在 Stack 里是 `Positioned(width: Infinity)`，Flutter 得到 tight 无限宽约束而抛布局异常，异常上报自身的 JSON 序列化又卡在 Infinity 上，最终以这条 Flet 回调错误报出。
+
+#### 修复
+
+- `views/cursor_layer.py::cursor_text_field`：`content_width`（或 cursor_x）非有限值时宽度回退 200px 保底，与 `content_width=None` 同口径；不再把 Infinity 当宽度下发到客户端。
+- 新增 `tests/test_cursor_width_nowrap.py`：`content_width=inf` 时光标 TextField 宽度有限且为 200；开软换行时仍按「行尾剩余宽度，保底 200px」计算。
+- 真客户端探针复验：`word_wrap=False` 下打开文档 / 光标激活 / 240 次跨行拖选 → 0 条客户端错误；`word_wrap=True` 同样 0 条。
+
 ### 2026-12-19 编辑区焦点按 `F2` 重命名当前文件
 
 诉求原文：「编辑文件时（焦点在编辑区），按F2快捷键，修改当前文件的文件名。」

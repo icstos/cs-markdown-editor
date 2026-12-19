@@ -24,6 +24,7 @@ IME 友好策略（key = li + nav_seq）：
 - cursor_h：光标高度 = base_size（与文字同高，视觉贴合）
 """
 
+import math
 from collections.abc import Callable
 
 import ui
@@ -150,7 +151,21 @@ def cursor_text_field(
     # content_width - cursor_px_x ≈ 0，极窄 TextField 会触发 Windows IME
     # composing text 翻倍 bug。Stack clip_behavior=NONE 不裁切，多出的宽度
     # 不影响视觉（TextField 文字透明），仅保证 IME 有足够空间管理组合文本。
-    w = max(content_width - cursor_px_x, 200.0) if content_width is not None else 200.0
+    #
+    # 关闭软换行（word_wrap=False）时 content_width 是 float("inf")
+    # （见 editor/__init__.py）：不能拿 inf 算宽度 —— width=Infinity 被下发为
+    # Positioned(width: Infinity)，Flutter 产生 tight 无限宽约束的布局异常，
+    # 而异常上报自身 JSON 序列化 Infinity 失败 → “Converting object to an
+    # encodable object failed: Infinity”（Flet 回调异常）。非有限宽度一律回退
+    # 200px 保底，与 content_width 缺失时同口径。
+    if (
+        content_width is not None
+        and math.isfinite(content_width)
+        and math.isfinite(cursor_px_x)
+    ):
+        w = max(content_width - cursor_px_x, 200.0)
+    else:
+        w = 200.0
     kwargs: dict = {
         # key = 行身份 + nav_seq：同行输入不重建（保 IME），切行/撤销/移动时重建
         "key": f"cursor-field-line-{line_uid}-seq-{nav_seq}",

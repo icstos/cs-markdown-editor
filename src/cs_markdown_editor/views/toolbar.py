@@ -112,7 +112,7 @@ def Toolbar(
             _divider(),
             _btn(ui.Icons.FORMAT_LIST_BULLETED, "无序列表", on_list),
             _btn(ui.Icons.CHECK_BOX_OUTLINED, _tip("任务列表", "format_task"), on_task),
-            _btn(ui.Icons.FORMAT_QUOTE, "引用", on_quote),
+            _btn(ui.Icons.FORMAT_QUOTE, _tip("引用", "format_quote"), on_quote),
             _btn(ui.Icons.CODE, "代码块", on_code_block),
             _btn(ui.Icons.FUNCTIONS, "公式块  Ctrl+Shift+M", on_math_block),
             _btn(ui.Icons.TABLE_CHART, _tip("表格", "format_table"), on_table),

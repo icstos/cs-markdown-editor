@@ -1001,6 +1001,11 @@ class KeyDispatcher:
             if actions is not None and not self._native_field_focused(actions):
                 actions.set_block(BlockType.LIST_UO)
             return
+        # Ctrl+Q：当前行转为引用块（浏览/编辑两态均生效）。
+        if matches(combo, shortcuts.get("format_quote", "ctrl+q")):
+            if actions is not None and not self._native_field_focused(actions):
+                actions.set_block(BlockType.QUOTE)
+            return
         # Ctrl+Shift+U：当前行转为水平分割线（浏览/编辑两态均生效）。
         if matches(combo, shortcuts.get("format_hr", "ctrl+shift+u")):
             if actions is not None and not self._native_field_focused(actions):

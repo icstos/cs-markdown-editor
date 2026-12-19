@@ -673,6 +673,17 @@ def test_ctrl_t_formats_table():
     assert "format_table" in calls
 
 
+# ---------------- Ctrl+Q 引用块 ----------------
+@pytest.mark.parametrize("cursor_li", [0, None])
+def test_ctrl_q_formats_quote_in_both_layers(cursor_li):
+    """Ctrl+Q 在编辑态（cursor_li=0）与浏览态（cursor_li=None）都切换为引用块。"""
+    calls: list = []
+    actions = make_actions(calls, cursor_li=cursor_li)
+    d, _, _ = make_dispatcher(actions, [])
+    d.handle(evt("q", ctrl=True))
+    assert "set_block" in calls
+
+
 def test_alt_c_toggles_task():
     calls: list = []
     actions = make_actions(calls, cursor_li=0)

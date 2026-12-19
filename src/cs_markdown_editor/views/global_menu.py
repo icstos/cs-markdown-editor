@@ -296,7 +296,7 @@ def GlobalMenu(
         _separator(c),
         _menu_item("表格", "Ctrl+T", on_click=lambda e: _do_editor("format_table"), c=c),
         _menu_item("代码块", on_click=lambda e: _do_editor("set_block", BlockType.CODE), c=c),
-        _menu_item("引用块", on_click=lambda e: _do_editor("set_block", BlockType.QUOTE), c=c),
+        _menu_item("引用块", "Ctrl+Q", on_click=lambda e: _do_editor("set_block", BlockType.QUOTE), c=c),
         _menu_item("公式块", on_click=lambda e: _do_editor("set_block", BlockType.MATH), c=c),
         _separator(c),
         _menu_item("有序列表", on_click=lambda e: _do_editor("set_block", BlockType.LIST_O), c=c),

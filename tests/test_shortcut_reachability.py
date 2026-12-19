@@ -68,7 +68,6 @@ _REMOVED_GHOSTS = (
     "format_h2",
     "format_h3",
     "format_paragraph",
-    "format_quote",
     "format_code_block",
 )
 
@@ -156,6 +155,15 @@ def test_no_duplicate_default_combos_per_layer():
             else:
                 seen[norm] = action_id
         assert not dups, f"[{layer}] 默认键冲突：{dups}"
+
+
+def test_format_quote_bound_to_ctrl_q_in_both_layers():
+    """引用块快捷键默认 Ctrl+Q，浏览/编辑两层一致，且注册表与配置同值。"""
+    for layer in ("browse", "edit"):
+        assert normalize(DEFAULT_SHORTCUTS[layer]["format_quote"]) == "ctrl+q"
+    action = next(a for a in ACTION_REGISTRY if a.id == "format_quote")
+    assert normalize(action.default["browse"]) == "ctrl+q"
+    assert normalize(action.default["edit"]) == "ctrl+q"
 
 
 # ---------------- B. Alt+Z 自动换行（用户报告的 BUG）----------------

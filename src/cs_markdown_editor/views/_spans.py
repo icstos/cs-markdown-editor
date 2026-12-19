@@ -474,6 +474,10 @@ def maybe_stack_multi(
             width=text_w,
             height=text_h,
             no_wrap=True,
+            # 宽约束下默认 overflow=clip 会裁掉紧贴行尾的最后一个字形（字形
+            # 越界/亚像素差异/行尾空白）。软换行每行已由 wrap 算法切好，这里
+            # 只阻止裁切，不让 Flutter 自己折行或加省略号。
+            overflow=ui.TextOverflow.VISIBLE,
             top=vline.vline_idx * text_h,
             left=0,
         ))

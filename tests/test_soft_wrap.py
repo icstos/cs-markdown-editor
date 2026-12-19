@@ -117,11 +117,10 @@ def test_wrap_cjk_break():
 
 
 def test_wrap_force_break_long_url():
-    """超长不可断词（URL）：强制字符级断行。"""
+    """超长不可断词（URL）：强制字符级断行（断在溢出字符之前，每行不超宽）。"""
     # "ABCDEFG" 无空格无 CJK，每字 10px，wrap_width=25
-    # i=3(advance=30)>25, last_break=0 → break_at=3(force), vline0=[0,3]
-    # i=6(advance=30 from vline_start=3)>25, last_break=3 → break_at=6(force), vline1=[3,6]
-    # 末行 vline2=[6,7]
+    # i=3(advance=30)>25 → 溢出字符 C 之前断：vline0=[0,2]（"AB"）
+    # 同理 vline1=[2,4]（"CD"）、vline2=[4,6]（"EF"）、末行 vline3=[6,7]（"G"）
     offsets = _make_offsets_x([10.0] * 7)
     vlines = _wrap_offsets_into_visual_lines(offsets, "ABCDEFG", 25.0)
     assert _vlines_cover_full(vlines, "ABCDEFG", 7), _dump_vlines(vlines, "ABCDEFG")

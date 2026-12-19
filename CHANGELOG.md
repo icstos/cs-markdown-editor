@@ -4,6 +4,24 @@
 
 ## [未发布]
 
+### 2026-12-19 修复：编辑换行的行时行末尾字符被遮挡
+
+诉求原文：「修复BUG：编辑换行的行时，换行的行的行末尾的字符会被遮挡。」
+
+#### 根因（两层）
+
+1. `views/pixel_layout.py::_wrap_offsets_into_visual_lines` 对长不可断词（英文长词 / URL）强制断行时把**导致溢出的字符**也放进当前视觉行（`break_at = i`），该行实际宽度超过 `wrap_width`；
+2. `views/_spans.py::maybe_stack_multi` 每个视觉行 `Text(width=wrap_width, no_wrap=True)` 未指定 overflow，Flutter 默认 clip 把超出宽度的行末尾字符裁掉——只有多视觉行（换行）走这条定宽分支，所以表现为“换行的行末尾字符被遮挡”。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/pixel_layout.py` | `_wrap_offsets_into_visual_lines` 强制断行改为**断在溢出字符之前**（`break_at = i - 1`），每行可见字符宽度 <= wrap_width；仅单字符宽于整行时独占一行（防死循环）；行尾空白仍留当前行（可见字符已装下） |
+| `views/_spans.py` | `maybe_stack_multi` 的视觉行 `Text` 显式 `overflow=ui.TextOverflow.VISIBLE`，禁止 Flutter 默认 clip 裁切行尾字形（换行点仍由算法决定，不触发自动折行/省略号） |
+| `tests/test_wrap_clip.py`（新） | 5 条：长不可断词每行 <= wrap_width、空格留行尾既有规则不变、超宽单字符推进、真实渲染视觉行 overflow=VISIBLE 且末字符不丢、激活行（编辑态）同样不裁切 |
+| `tests/test_soft_wrap.py` | 更新超长 URL 强制断行用例注释（新断行结果） |
+
 ### 2026-12-19 分隔线颜色与一级标题颜色保持一致
 
 诉求原文：「分隔线颜色与一级标题颜色保持一致」

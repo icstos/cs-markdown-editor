@@ -529,7 +529,11 @@ def _wrap_offsets_into_visual_lines(
     断行规则（确定性，渲染层与光标测量调用同一函数）：
     - ASCII 空格/tab 后可断（空格留在当前行，trailing space 不触发提前断行）
     - CJK 字符前可断（每字可断，模拟 Skia/Flutter CJK 换行行为）
-    - 超长不可断词（长 URL/代码）强制在当前 offset 断（字符级 force-break）
+    - 超长不可断词（长 URL/代码）强制在当前 offset 断（字符级 force-break）：
+      **断在溢出字符之前**，保证每行可见字符宽度不超过 wrap_width（否则渲染
+      层 Text 按 wrap_width 定宽会把行末尾字符裁掉/遮挡）。只有单字符本身宽于
+      wrap_width 时才让它独占一行（至少前进 1 字符，防止死循环）；行尾空白
+      可留在当前行（不可见，且仍保证可见字符已装下）。
     - min_break_off 之前不断（前缀段整段留在 vline 0）
 
     vline[k].end_raw == vline[k+1].start_raw（连续），边界 raw_off 归属靠前行
@@ -546,7 +550,19 @@ def _wrap_offsets_into_visual_lines(
         # 先判溢出（用上一次的 last_break，不含当前导致溢出的 char）
         advance = offsets_x[i] - offsets_x[vline_start]
         if advance > wrap_width:
-            break_at = last_break if last_break > vline_start else i
+            overflowing = raw_text[i - 1] if i - 1 < len(raw_text) else ""
+            if i - 1 > vline_start and overflowing in " \t":
+                # 行尾空白不可见：留当前行，可见字符已全部装下
+                break_at = i
+            elif last_break > vline_start:
+                # 已在合法断行点（空格后 / CJK 前）停下
+                break_at = last_break
+            elif i - 1 > vline_start:
+                # 长词强制断行：断在溢出字符之前，不让它超出 wrap_width 被裁
+                break_at = i - 1
+            else:
+                # 单字符宽于整行：独占一行（至少前进 1 字符，避免死循环）
+                break_at = i
             vlines.append(_make_visual_line(len(vlines), vline_start, break_at, offsets_x))
             vline_start = break_at
             last_break = break_at

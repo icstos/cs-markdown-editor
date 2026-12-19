@@ -80,12 +80,15 @@ def segment_to_span(
     base_size: int,
     heading_level: int = 0,
     highlight_bg: str | None = None,
+    link_click: bool = True,
 ) -> ui.TextSpan:
     """渲染态：段 -> TextSpan（可点击激活）。on_activate=None 时不绑定 on_click。
 
     heading_level > 0 时覆盖文字颜色为标题级别色（红橙绿青蓝紫）。
     无序列表前缀圆点按缩进级别复用同一套色阶。
     highlight_bg 非 None 时注入 bgcolor（用于向外选区高亮），覆盖段自身 bgcolor。
+    link_click=False 时不绑定链接打开回调（编辑器选区渲染用：点击应定位光标/清选区，
+    而不是绕过 Ctrl+Click 交互直接打开浏览器）。
     """
     c = _current_colors()  # 当前主题颜色（亮/暗）
     style = (
@@ -135,7 +138,8 @@ def segment_to_span(
         )
     kwargs: dict = {"text": display_text(seg), "style": style}
     if seg.seg_type == SegType.LINK and seg.url:
-        kwargs["on_click"] = _click_open_link(seg.url)
+        if link_click:
+            kwargs["on_click"] = _click_open_link(seg.url)
         # 悬停显示完整 URL（Typora 式链接预览）。Flet TextSpan.tooltip 底层
         # 依赖 Flutter TextSpan.tooltip，若该版本不支持则静默无效，不影响功能。
         kwargs["tooltip"] = seg.url
@@ -158,12 +162,20 @@ def segment_to_spans_partial(
     heading_level: int,
     hl_start_local: int,
     hl_end_local: int,
+    keep_markers: bool = False,
+    link_click: bool = True,
 ) -> list[ui.TextSpan]:
     """渲染段为多个 TextSpan，在 hl_start_local/hl_end_local 处做字符级高亮拆分。
 
     用于向外选区部分覆盖某内容段时，只高亮选中部分而非整段。
     hl_start_local/hl_end_local 为段内 raw 偏移（0 <= start < end <= len(raw)）。
     前缀段（HEADING_PREFIX/LIST_PREFIX/QUOTE_PREFIX）不做拆分，整段高亮。
+
+    keep_markers=True：保留段语法标记（链接的 `[` `](url)`、包裹段的 `**` 等）
+    并按 raw 字符参与高亮。编辑光标在段内时选区渲染必须开启——与
+    `_line_raw_offsets_x` 的测量口径一致，否则拖选瞬间标记折叠会切换成渲染态、
+    文本宽度跳变导致选区错位/无法选中（尤其超链接含 URL，跳动最大）。
+    link_click=False：不绑定链接打开回调（见 `segment_to_span`）。
     """
     # 前缀段：不做字符级拆分，整段高亮
     if seg.seg_type in PREFIX_SEGTYPES:
@@ -171,6 +183,7 @@ def segment_to_spans_partial(
             segment_to_span(
                 seg, seg_idx, on_activate, base_size, heading_level,
                 highlight_bg=selection_highlight_bg(),
+                link_click=link_click,
             )
         ]
 
@@ -209,17 +222,39 @@ def segment_to_spans_partial(
         bgcolor=hl_bg,
     )
 
+    # 标记样式（编辑态标记灰色，与 raw_to_visible_spans 一致）
+    marker_style = ui.TextStyle(
+        size=base_style.size,
+        weight=base_style.weight,
+        color=c.muted,
+        italic=base_style.italic,
+        font_family=base_style.font_family,
+    )
+    marker_hl_style = ui.TextStyle(
+        size=base_style.size,
+        weight=base_style.weight,
+        color=c.muted,
+        italic=base_style.italic,
+        font_family=base_style.font_family,
+        bgcolor=hl_bg,
+    )
+
     # on_click 处理
     on_click = None
     if seg.seg_type == SegType.LINK and seg.url:
-        on_click = _click_open_link(seg.url)
+        if link_click:
+            on_click = _click_open_link(seg.url)
     elif on_activate is not None:
         on_click = _click_activate(on_activate, seg_idx)
 
-    def _mk_span(text: str, style: ui.TextStyle, attach_click: bool) -> ui.TextSpan:
+    def _mk_span(text: str, style: ui.TextStyle, attach_click: bool,
+                 is_marker: bool = False) -> ui.TextSpan:
+        kwargs: dict = {"text": text, "style": style}
         if attach_click and on_click is not None:
-            return ui.TextSpan(text=text, style=style, on_click=on_click)
-        return ui.TextSpan(text=text, style=style)
+            kwargs["on_click"] = on_click
+        if seg.seg_type == SegType.LINK and seg.url and not is_marker:
+            kwargs["tooltip"] = seg.url
+        return ui.TextSpan(**kwargs)
 
     pieces = split_seg_for_display(seg)
     spans: list[ui.TextSpan] = []
@@ -229,18 +264,25 @@ def segment_to_spans_partial(
         piece_start = raw_offset
         piece_end = raw_offset + len(text)
 
-        if is_marker:
+        if is_marker and not keep_markers:
             # 标记在浏览态不显示，跳过（raw_offset 仍需推进以保持偏移对齐）
             raw_offset = piece_end
             continue
 
-        # 内容：按高亮范围拆分
+        normal_style = marker_style if is_marker else base_style
+        selected_style = marker_hl_style if is_marker else hl_style
+        # 标记不绑定点击激活/打开链接，内容段才绑定
+        attach_click = not is_marker
+
+        # 按高亮范围拆分
         inter_start = max(piece_start, hl_start_local)
         inter_end = min(piece_end, hl_end_local)
 
         if inter_start >= inter_end:
             # 不在高亮范围内
-            spans.append(_mk_span(text, base_style, attach_click=True))
+            spans.append(_mk_span(
+                text, normal_style, attach_click=attach_click, is_marker=is_marker,
+            ))
         else:
             # 部分或全部在高亮范围内：拆分为 before / highlight / after
             before_len = inter_start - piece_start
@@ -248,13 +290,20 @@ def segment_to_spans_partial(
             after_len = piece_end - inter_end
 
             if before_len > 0:
-                spans.append(_mk_span(text[:before_len], base_style, attach_click=True))
+                spans.append(_mk_span(
+                    text[:before_len], normal_style,
+                    attach_click=attach_click, is_marker=is_marker,
+                ))
             if in_len > 0:
                 spans.append(_mk_span(
-                    text[before_len:before_len + in_len], hl_style, attach_click=True,
+                    text[before_len:before_len + in_len], selected_style,
+                    attach_click=attach_click, is_marker=is_marker,
                 ))
             if after_len > 0:
-                spans.append(_mk_span(text[before_len + in_len:], base_style, attach_click=True))
+                spans.append(_mk_span(
+                    text[before_len + in_len:], normal_style,
+                    attach_click=attach_click, is_marker=is_marker,
+                ))
 
         raw_offset = piece_end
 
@@ -264,7 +313,7 @@ def segment_to_spans_partial(
         return [
             segment_to_span(
                 seg, seg_idx, on_activate, base_size, heading_level,
-                highlight_bg=hl_bg,
+                highlight_bg=hl_bg, link_click=link_click,
             )
         ]
 

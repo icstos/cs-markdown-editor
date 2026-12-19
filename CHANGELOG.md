@@ -4,6 +4,22 @@
 
 ## [未发布]
 
+### 2026-12-19 超链接语法编辑时拖拽选中不再异常切回渲染态
+
+诉求原文：「优化对超链接语法支持，避免编辑时异常切换至渲染状态（当前对超链接语法中的文字进行拖拽选中时会异常切换至渲染态导致无法选中文本）」
+
+#### 问题根因
+
+光标在超链接段内编辑时，`_line_raw_offsets_x` 按“光标段标记可见”测量（`[文本](url)` 全宽，含 URL）；但拖拽选区一覆盖该段，`spans_with_selection` 就无条件走 `segment_to_spans_partial` 跳过所有 marker——链接瞬间折叠成渲染态的“文本”样式，文本宽度跳变，选区偏移与测量/命中错位，表现为无法选中文本。同时选区态还给链接 span 绑定了 `on_click` 打开浏览器，绕过 Ctrl+Click 交互且容易与拖拽手势冲突。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/segment_view.py` | `segment_to_spans_partial` 新增 `keep_markers=True`：保留段语法标记并按 raw 字符参与字符级高亮（marker 用灰色样式，被选中时加选区底色）；新增 `link_click=False` 开关，`segment_to_span` / `segment_to_spans_partial` 可跳过绑定链接 `on_click`（仅保留 tooltip） |
+| `views/_spans.py` | `spans_with_selection` 与 `raw_to_visible_spans` / `pixel_layout` 统一 `cursor_in_seg` 判定：光标所在段被选区覆盖时传 `keep_markers=True`，其他段维持标记折叠；选区渲染一律 `link_click=False`。`build_raw_to_flat_map` 同步：光标在段内时无论有无选区交集都按 raw 逐字符平铺，保证 raw→flat 与可见 spans 同一真源 |
+| `tests/test_link_selection.py`（新） | 7 条：编辑态拖选保留完整语法且仅高亮选中文字、flat 映射恒等、选区 span 不绑 on_click、浏览态/光标在段外仍折叠链接、真实 `LineView` 渲染含完整链接语法、选区跨 URL 时 marker 参与高亮 |
+
 ### 2026-12-19 切换源码模式时保持「视图区域 + 光标位置」不变
 
 诉求原文：「切换源码模式时，保持视图区域、光标位置不变」

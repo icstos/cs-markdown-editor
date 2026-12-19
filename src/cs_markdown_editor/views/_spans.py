@@ -124,12 +124,17 @@ def spans_with_selection(
     """带向外选区高亮的 spans 构造（字符级拆分）。
 
     复用 segment_view.segment_to_spans_partial 做字符级高亮拆分。
+    标记可见性必须与 `_line_raw_offsets_x` 的测量口径一致：光标所在段即使
+    被选区覆盖也保留语法标记（keep_markers=True），否则拖选超链接等含长标记
+    的段会瞬间折叠成渲染态、文本宽度跳变，选区偏移错位导致无法选中文本。
+    选区渲染不绑定链接打开回调（点击应定位光标/清选区，而非误开浏览器）。
     """
     from cs_markdown_editor.views.segment_view import segment_to_span, segment_to_spans_partial
 
     hl_s, hl_e = outward_range
     spans: list[ui.TextSpan] = []
     raw_offset = 0
+    seg_count = len(line.segments)
     for seg_idx, seg in enumerate(line.segments):
         seg_start = raw_offset
         seg_end = raw_offset + len(seg.raw)
@@ -139,28 +144,36 @@ def spans_with_selection(
             raw_offset = seg_end
             continue
 
+        # 光标是否在本段（与 raw_to_visible_spans / pixel_layout 同一判定）
+        if cursor_off is None:
+            cursor_in_seg = False
+        elif seg_idx == seg_count - 1:
+            cursor_in_seg = seg_start <= cursor_off <= seg_end
+        elif is_prefix:
+            cursor_in_seg = seg_start <= cursor_off < seg_end
+        else:
+            cursor_in_seg = seg_start <= cursor_off <= seg_end
+
         inter_start = max(seg_start, hl_s)
         inter_end = min(seg_end, hl_e)
 
         if inter_start >= inter_end:
             # 不在高亮范围
-            # 段末尾也属于本段（与其他渲染路径一致用 <=，修复包裹段末尾标记折叠 Bug）；
-            # 块级前缀段例外：段末尾即内容起点，光标落在边界上视为已离开前缀
-            if cursor_off is not None and (
-                seg_start <= cursor_off <= seg_end
-                if not is_prefix
-                else seg_start <= cursor_off < seg_end
-            ):
+            if cursor_in_seg:
                 # 光标在段内：标记变灰
                 spans.extend(gray_marker_spans(seg, base, heading_level))
             else:
-                spans.append(segment_to_span(seg, seg_idx, None, base, heading_level))
+                spans.append(segment_to_span(
+                    seg, seg_idx, None, base, heading_level, link_click=False,
+                ))
         else:
-            # 有交集：字符级拆分高亮
+            # 有交集：字符级拆分高亮；光标所在段保留标记（编辑态不因拖选折叠）
             spans.extend(segment_to_spans_partial(
                 seg, seg_idx, None, base, heading_level,
                 hl_start_local=inter_start - seg_start,
                 hl_end_local=inter_end - seg_start,
+                keep_markers=bool(cursor_in_seg and not is_prefix),
+                link_click=False,
             ))
         raw_offset = seg_end
     return spans
@@ -190,8 +203,8 @@ def build_raw_to_flat_map(
       · HEADING_PREFIX 例外：光标在本行时 # 前缀可见（灰色）
     - 有选区：匹配 spans_with_selection
       · HEADING_PREFIX 始终折叠（display_text="" ）
-      · 有选区交集的段：标记折叠（segment_to_spans_partial 跳过标记）
-      · 无交集 + 光标在段：gray_marker_spans → 全可见
+      · 光标在段（无论是否被选区覆盖）：全可见（编辑态标记保留）
+      · 有选区交集 + 光标不在段：标记折叠（segment_to_spans_partial 跳过标记）
       · 无交集 + 光标不在段：segment_to_span → display_text
 
     前缀段（#/•/>）：所有 raw 偏移映射到同一 flat_pos（不拆分，整段留 vline 0），
@@ -202,7 +215,6 @@ def build_raw_to_flat_map(
     raw_offset = 0
     seg_count = len(line.segments)
     has_selection = outward_range is not None
-    hl_s, hl_e = outward_range if has_selection else (-1, -1)
 
     for seg_idx, seg in enumerate(line.segments):
         seg_start = raw_offset
@@ -230,14 +242,6 @@ def build_raw_to_flat_map(
             # 修复 Bug：光标在包裹段末尾时标记被折叠，flat 映射与可见标记不对齐
             cursor_in_seg = seg_start <= cursor_off <= seg_end
 
-        # 选区交集判断
-        if has_selection:
-            inter_start = max(seg_start, hl_s)
-            inter_end = min(seg_end, hl_e)
-            has_overlap = inter_start < inter_end
-        else:
-            has_overlap = False
-
         if is_prefix:
             if (
                 seg.seg_type == SegType.HEADING_PREFIX
@@ -258,8 +262,9 @@ def build_raw_to_flat_map(
                     if i == seg_raw_len - 1:
                         flat_pos += display_len
                     raw_to_flat.append(flat_pos)
-        elif cursor_in_seg and not has_overlap:
-            # 光标在段内 + 无选区交集：全字符可见（flat = seg.raw 逐字符）
+        elif cursor_in_seg:
+            # 光标在段内（无论有无选区交集）：全字符可见（flat = seg.raw 逐字符）
+            # 与 spans_with_selection 的 keep_markers 分支一致
             for _ in range(seg_raw_len):
                 flat_pos += 1
                 raw_to_flat.append(flat_pos)

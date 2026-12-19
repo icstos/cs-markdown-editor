@@ -80,6 +80,42 @@ def split_line_clipboard(clip_text: str) -> list[str] | None:
     return text[:-1].split("\n")
 
 
+def raw_offset_at(lines: list[Line], li: int | None, off: int) -> int:
+    """光标（行号 + 行内 raw 偏移）→ 整篇源码文本里的偏移（源码模式切换用）。
+
+    整篇文本 = ``"
+".join(line.raw)``（parser.serialize 的口径）：第 i 行首偏移
+    = 前 i 行的 (len(raw) + 1) 之和。``li`` 为 None（浏览态 / 未定位光标）时退回
+    文档开头 0。
+    """
+    if li is None or not (0 <= li < len(lines)):
+        return 0
+    total = 0
+    for i in range(li):
+        total += len(lines[i].raw) + 1
+    raw_len = len(lines[li].raw)
+    return total + max(0, min(off, raw_len))
+
+
+def line_col_at_raw_offset(lines: list[Line], offset: int) -> tuple[int, int]:
+    """整篇源码文本偏移 → (行号, 行内 raw 偏移)：``raw_offset_at`` 的逆映射。
+
+    偏移落在行尾（该行 raw 末）→ 该行行尾；落在行间换行符上/越界 → 贴到相邻
+    行的行首 / 末行行尾（不越界）。空文档返回 (0, 0)。
+    """
+    if not lines:
+        return 0, 0
+    offset = max(0, offset)
+    acc = 0
+    for i, line in enumerate(lines):
+        raw_len = len(line.raw)
+        if offset <= acc + raw_len:
+            return i, offset - acc
+        acc += raw_len + 1  # 跨过本行 + 它的换行符
+    last = len(lines) - 1
+    return last, len(lines[last].raw)
+
+
 def _fix_ime_doubling(value: str, last_value: str) -> str:
     """修正 Windows IME composing/commit text 完美翻倍（value = X + X）。
 

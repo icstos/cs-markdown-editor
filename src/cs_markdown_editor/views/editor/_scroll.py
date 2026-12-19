@@ -371,7 +371,8 @@ def build_scroll(ctx: ScrollEnv):
         return (first, last)
 
     async def _safe_scroll_to(li: int, to_top: bool = False,
-                              cursor_y_in_line: float = 0.0):
+                              cursor_y_in_line: float = 0.0,
+                              top_offset: float = 0.0):
         """异步滚动：Flet 的 scroll_to 是协程，需 await。
 
         Args:
@@ -379,6 +380,9 @@ def build_scroll(ctx: ScrollEnv):
             to_top: True=滚动到视口顶部（大纲跳转），False=仅在不可见时滚动（光标导航）
             cursor_y_in_line: 光标在行内的 Y 偏移（vline_idx * text_h），
                 to_top=False 时用于 vline 级精确滚动（软换行：长行只滚到光标所在视觉行）
+            top_offset: to_top=True 时目标行顶部离视口顶的像素距离（默认 0 = 贴顶）。
+                用于「退出源码模式后把光标摆回屏幕上原来的相对位置」——偏移多少
+                就少滚多少，行的屏幕位置与切换前一致。
 
         两步滚动（to_top=True 且目标行未构建时）：
         build_controls_on_demand 下视口外的行尚未构建，无实测高度缓存。
@@ -400,7 +404,7 @@ def build_scroll(ctx: ScrollEnv):
                 cache = ctx.line_heights_ref.current
                 already_built = cache.get(li, 0.0) > 0
                 est_y = _estimate_line_offset(li)
-                target_scroll = max(0, est_y - top_padding)
+                target_scroll = max(0, est_y - top_padding - top_offset)
                 if already_built:
                     # 缓存命中：目标行已构建，一步精确到位
                     await ctx.list_view_ref.current.scroll_to(target_scroll, duration=200)
@@ -411,7 +415,7 @@ def build_scroll(ctx: ScrollEnv):
                 await asyncio.sleep(0.15)
                 # 第二步：用缓存中的实测高度重新累加，精确贴顶
                 precise_y = _estimate_line_offset(li)
-                precise_scroll = max(0, precise_y - top_padding)
+                precise_scroll = max(0, precise_y - top_padding - top_offset)
                 if abs(precise_scroll - target_scroll) > 4:
                     await ctx.list_view_ref.current.scroll_to(
                         precise_scroll, duration=120

@@ -12,6 +12,7 @@
 """
 
 from collections.abc import Callable
+from typing import Any
 
 import ui
 
@@ -28,12 +29,39 @@ def RawEditor(
     content_padding: int,
     content_padding_top: int,
     body_font_size: int,
+    selection: ui.TextSelection | None = None,
+    on_selection_change: Callable[[Any], None] | None = None,
+    field_ref: ui.Ref | None = None,
 ):
     """原文模式：等宽字体的多行 TextField，受控于 raw_draft。
 
     on_change(value) 由调用方实现文档同步（set_raw_draft + 重解析 + mark_dirty）。
+
+    selection：一次性光标 / 选区（进入源码模式时把光标放在与所见即所得同一处；
+    客户端应用、编辑器重新聚焦（把光标滚进视口）之后由调用方清回 None —— 之后
+    不再携带 selection，客户端收到 null 不动控制器选区，不影响用户继续输入）。
+    on_selection_change：光标 / 选区变化回调（调用方据此记下源码光标偏移，
+    退出源码模式时把光标还原到所见即所得的对应位置）。
+    field_ref：TextField 引用（调用方据此 focus()，Flutter 聚焦会把光标滚进视口）。
     """
     c = get_colors(theme_mode)
+    field = ui.TextField(
+        value=raw_draft,
+        multiline=True,
+        min_lines=20,
+        border=ui.NoInputBorder(),
+        text_size=body_font_size,
+        text_style=ui.TextStyle(font_family=FONT_MONO, color=c.text),
+        on_change=lambda e: on_change(e.control.value),
+        content_padding=ui.Padding.symmetric(
+            horizontal=content_padding, vertical=Spacing.SM
+        ),
+        selection=selection,
+        on_selection_change=on_selection_change,
+        expand=True,
+    )
+    if field_ref is not None:
+        field_ref.current = field
 
     return ui.Container(
         expand=True,
@@ -42,17 +70,5 @@ def RawEditor(
         # 垂直留白固定不随内容滚动；水平内边距移入 TextField（content_padding），
         # 使滚动条贴紧列最右缘，与所见即所得模式一致
         padding=ui.Padding.symmetric(vertical=content_padding_top),
-        content=ui.TextField(
-            value=raw_draft,
-            multiline=True,
-            min_lines=20,
-            border=ui.NoInputBorder(),
-            text_size=body_font_size,
-            text_style=ui.TextStyle(font_family=FONT_MONO, color=c.text),
-            on_change=lambda e: on_change(e.control.value),
-            content_padding=ui.Padding.symmetric(
-                horizontal=content_padding, vertical=Spacing.SM
-            ),
-            expand=True,
-        ),
+        content=field,
     )

@@ -295,22 +295,34 @@ class FenceEnv(Protocol):
 
 
 class RawModeEnv(Protocol):
-    """原文模式 / 聚焦模式 的依赖契约（build_raw_mode 实际读取的 13 个字段）。"""
+    """原文模式 / 聚焦模式 的依赖契约（build_raw_mode 实际读取的全部字段）。"""
 
+    cursor_li: int | None
+    cursor_off: int
     document: Document
     end_input_session: Callable[..., Any]
+    estimate_line_offset: Callable[..., Any]
+    get_top_line: Callable[..., Any]
     mark_dirty: Callable[..., None]
     on_editor_blur: Callable[..., Any]
     on_editor_focus: Callable[..., Any]
     push_history: Callable[..., Any]
+    raw_caret_ref: ui.Ref
     raw_draft: str
+    raw_exit_seq: int
     raw_mode: bool
+    raw_view_anchor_ref: ui.Ref
+    scroll_offset_ref: ui.Ref
     selection_text_ref: ui.Ref
+    set_cursor: Callable[..., None]
     set_cursor_li: Callable[..., None]
     set_raw_draft: Callable[..., None]
+    set_raw_exit_seq: Callable[..., None]
     set_raw_mode: Callable[..., None]
+    set_raw_seed: Callable[..., None]
     suppress_blur: Any
     undo_push_pending: Any
+    viewport_h_ref: ui.Ref
 
 
 class FocusEnv(Protocol):

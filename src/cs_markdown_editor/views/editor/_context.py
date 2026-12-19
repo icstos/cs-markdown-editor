@@ -104,6 +104,10 @@ class EditorContext:
     cursor_field_value: str
     raw_mode: bool
     raw_draft: str
+    # 源码模式切换：进入时的一次性光标种子（整篇源码偏移；None = 无待定位）+
+    # 退出序号（每次退出源码模式递增 → 宿主 effect 据此恢复光标 / 视图）
+    raw_seed: int | None
+    raw_exit_seq: int
     viewport_w: float
     outward_sel: tuple[int, int, int, int] | None
     flash_li: int
@@ -128,6 +132,8 @@ class EditorContext:
     set_cursor_field_value: Callable[[str], None]
     set_raw_mode: Callable[[bool], None]
     set_raw_draft: Callable[[str], None]
+    set_raw_seed: Callable[[int | None], None]
+    set_raw_exit_seq: Callable[[int], None]
     set_viewport_w: Callable[[float], None]
     set_flash_li: Callable[[int], None]
     set_table_focus_li: Callable[[int | None], None]
@@ -152,6 +158,9 @@ class EditorContext:
     offset_prefix_ref: ui.Ref  # list[float] | None
     preferred_col_ref: ui.Ref  # float | None
     selection_text_ref: ui.Ref  # str
+    # 源码模式光标（整篇源码偏移 int | None）+ 切换前的视图锚点（见 _raw_mode._view_anchor）
+    raw_caret_ref: ui.Ref
+    raw_view_anchor_ref: ui.Ref
     history_ref: ui.Ref  # EditHistory
     restoring: ui.Ref  # bool
     undo_push_pending: ui.Ref  # bool

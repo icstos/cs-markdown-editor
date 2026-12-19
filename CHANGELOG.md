@@ -4,6 +4,31 @@
 
 ## [未发布]
 
+### 2026-12-19 切换源码模式时保持「视图区域 + 光标位置」不变
+
+诉求原文：「切换源码模式时，保持视图区域、光标位置不变」
+
+#### 改前
+
+- 进源码模式：`toggle_raw` 只是 `set_cursor_li(None)` + 塞整篇草稿 → RawEditor 是全新的 TextField，
+  **光标在文档末尾、视图回到文档开头**（刚读到/写到哪全丢了）；
+- 退源码模式：光标 `cursor_li` 仍是 None（所见即所得里没有光标），新 ListView 从顶部开始 → 同样跳回开头。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/_editor_helpers.py` | 新增纯函数 `raw_offset_at(lines, li, off)` / `line_col_at_raw_offset(lines, offset)`：(行, 行内偏移) ↔ 整篇源码偏移的双向映射（`serialize` 口径 `"
+".join(line.raw)`，含围栏块跨行 raw）；往返对任意偏移可逆 |
+| `views/editor/_raw_mode.py` | `toggle_raw`：**进**源码 → 把光标换算成整篇偏移作 `raw_seed` 种子（`raw_caret_ref` 同步记下）+ 记「视图锚点」（光标在视口里时记它距视口顶的像素距离；光标不在视口里时记视口顶部行）；**退**源码 → 按源码光标（`on_selection_change` 实时记在 `raw_caret_ref`）换算回新文档的 (行, 偏移) 并 `set_cursor`，同时递增 `raw_exit_seq` |
+| `views/raw_editor.py` | 新增 `selection`（一次性选区）/ `on_selection_change`（记录源码光标）/ `field_ref`（聚焦用）三个可选 prop |
+| `views/editor/__init__.py` | 新 state `raw_seed` / `raw_sel` / `raw_exit_seq` + ref `raw_field_ref` / `raw_caret_ref` / `raw_view_anchor_ref`；effect **`_apply_raw_seed`**：进源码时先 `focus()` 再把 `raw_sel` 设到种子偏移（flet 口径：TextField 聚焦后 selection 才被客户端接受）→ **`_refocus_raw_after_sel`**：等选区应用上后 blur+focus 一次（Flutter 聚焦会把已就位的光标滚进视口 → 源码视图落在光标附近），随后清空 `raw_sel`（一次性：`selection` 带 ClientPolicy.WRITABLE，不清会把用户挪开的光标拽回种子处，同 `wrap_sel_seq` 套路）；**`_restore_view_after_raw`**：退源码后按锚点调 `safe_scroll_to(行, to_top, top_offset)` 把光标/正在读的行摆回切换前在屏幕上的相对位置 |
+| `views/editor/_scroll.py` | `_safe_scroll_to` 新增 `top_offset` 参数（`to_top` 时目标行顶距视口顶的像素数：偏移多少就少滚多少，两步滚动都计入） |
+| `views/editor/_context.py` / `_contracts.py` | `EditorContext` 加 `raw_seed` / `raw_exit_seq` / `set_raw_seed` / `set_raw_exit_seq` / `raw_caret_ref` / `raw_view_anchor_ref`；`RawModeEnv` 契约同步补齐 |
+| `tests/test_raw_mode_position.py`（新） | 7 条：偏移映射往返（含跨行围栏）、无光标回退文档头 / 越界钳制、进源码时 TextField 拿到的 selection = 同一逻辑偏移、退源码按源码光标还原 (行, 偏移)、退源码按锚点滚回视图、滚动过的视口落点随锚点走 |
+
+桌面客户端真机核验：文档读/编辑在「小节 18」处按状态栏「源码」开关 → 源码视图落在光标附近（不再回到开头，光标在同一处，直接打字『x』正好接在「## 小节 18」之后）；再切回 → 光标仍在「## 小节 18x」列 10，视图还是 小节 16–20 那片（与切换前 小节 16–21 一致）。
+
 ### 2026-12-19 右键菜单性能：菜单改成右键那一刻才构（文件树 / 表格），不再每行每格预建
 
 诉求原文：「优化右键菜单性能，保证极速响应」

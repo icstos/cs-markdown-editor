@@ -27,6 +27,7 @@
 """
 
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable
 
 import ui
@@ -305,6 +306,17 @@ def MarkdownEditor(
     # 原文模式
     raw_mode, set_raw_mode = ui.use_state(False)
     raw_draft, set_raw_draft = ui.use_state("")
+    # 源码模式切换的位置保持（切换源码模式时视图区域 / 光标位置不变）：
+    # raw_seed：进入源码模式时的光标种子（整篇源码偏移；toggle_raw 写入，effect 消费）。
+    # raw_sel：渲染给 RawEditor 的一次性选区（聚焦之后才设——flet 口径要求先聚焦，
+    #   选区才可见、才会把光标滚进视口；设完即复位为 None，之后不再携带 selection）。
+    # raw_exit_seq：退出源码模式的序号（递增 → effect 里滚动回原视图位置）。
+    raw_seed, set_raw_seed = ui.use_state(None)
+    raw_sel, set_raw_sel = ui.use_state(None)
+    raw_exit_seq, set_raw_exit_seq = ui.use_state(0)
+    raw_field_ref = ui.use_ref(None)  # 源码 TextField 引用（聚焦 → 滚到光标）
+    raw_caret_ref = ui.use_ref(None)  # 源码光标（整篇偏移；on_selection_change 写入）
+    raw_view_anchor_ref = ui.use_ref(None)  # 切换前的视图锚点（_raw_mode._view_anchor）
     # ListView ref + 滚动跟踪
     list_view_ref = ui.use_ref(None)
     scroll_offset_ref = ui.use_ref(0.0)
@@ -508,6 +520,8 @@ def MarkdownEditor(
         cursor_field_value=cursor_field_value,
         raw_mode=raw_mode,
         raw_draft=raw_draft,
+        raw_seed=raw_seed,
+        raw_exit_seq=raw_exit_seq,
         viewport_w=viewport_w,
         outward_sel=outward_sel,
         flash_li=flash_li,
@@ -530,6 +544,8 @@ def MarkdownEditor(
         set_cursor_field_value=set_cursor_field_value,
         set_raw_mode=set_raw_mode,
         set_raw_draft=set_raw_draft,
+        set_raw_seed=set_raw_seed,
+        set_raw_exit_seq=set_raw_exit_seq,
         set_viewport_w=set_viewport_w,
         set_flash_li=set_flash_li,
         set_table_focus_li=set_table_focus_li,
@@ -554,6 +570,8 @@ def MarkdownEditor(
         offset_prefix_ref=_offset_prefix_ref,
         preferred_col_ref=preferred_col_ref,
         selection_text_ref=selection_text_ref,
+        raw_caret_ref=raw_caret_ref,
+        raw_view_anchor_ref=raw_view_anchor_ref,
         history_ref=history_ref,
         restoring=restoring,
         undo_push_pending=undo_push_pending,
@@ -794,6 +812,72 @@ def MarkdownEditor(
 
     ui.use_effect(_report_raw_mode, [effective_raw_mode, on_raw_mode_change])
 
+    # ============ use_effect: 源码模式切换的位置保持（光标 / 视图不变）============
+    # 进入源码模式：raw_seed（整篇源码偏移的光标种子）→ 先聚焦源码 TextField，再把
+    # 选区设到该偏移（flet 口径：TextField 聚焦后 selection 才被客户端接受）→ 在下一拍
+    # 重新聚焦一次（blur+focus）：Flutter 聚焦时会把光标滚进视口 → 源码视图落在光标
+    # 附近（而不是跳回文档开头），光标也在所见即所对的同一逻辑位置。
+    async def _apply_raw_seed():
+        seed = raw_seed
+        if seed is None:
+            return
+        if not effective_raw_mode:
+            set_raw_seed(None)
+            return
+        field = raw_field_ref.current
+        if field is None:
+            return
+        with contextlib.suppress(Exception):
+            await field.focus()
+        set_raw_sel(ui.TextSelection(seed, seed))
+        set_raw_seed(None)
+
+    ui.use_effect(_apply_raw_seed, [raw_seed])
+
+    async def _refocus_raw_after_sel():
+        """选区就位后重新聚焦一次（滚到光标），然后把一次性选区清掉。
+
+        清掉（→ selection=None）是必须的：selection 字段带 ClientPolicy.WRITABLE，
+        客户端选区变化会回写它；不清的话之后每次重渲染都会把旧选区再发一次，把用户
+        挪开的光标拽回种子处（同 wrap_sel_seq 的一次性选区套路：null 等于不动选区）。
+        """
+        sel = raw_sel
+        if sel is None or not effective_raw_mode:
+            return
+        field = raw_field_ref.current
+        if field is None:
+            return
+        await asyncio.sleep(0.08)  # 等客户端把选区应用上（caret 就位）
+        with contextlib.suppress(Exception):
+            await field.blur()
+            await field.focus()
+        set_raw_sel(None)
+
+    ui.use_effect(_refocus_raw_after_sel, [raw_sel])
+
+    # 退出源码模式：toggle_raw 已把光标放回对应的 (行, 偏移)，这里等新的 ListView
+    # 落地后把视图滚回切换前的位置（锚点：光标距视口顶的距离；光标不在视口里时
+    # 则记的是原顶部行 —— 见 views.editor._raw_mode._view_anchor）。
+    async def _restore_view_after_raw():
+        if raw_exit_seq == 0 or effective_raw_mode:
+            return
+        anchor = raw_view_anchor_ref.current
+        li = cursor_li
+        if anchor is not None and anchor[0] == "line":
+            target_line, top_offset = int(anchor[1]), 0.0
+        else:
+            if li is None or not (0 <= li < len(document.lines)):
+                return
+            target_line = li
+            top_offset = float(anchor[1]) if anchor is not None else 0.0
+        await asyncio.sleep(0.08)  # 等首帧布局（新 ListView 挂载 / 视口宽度回报）
+        with contextlib.suppress(Exception):
+            await scroll_cbs["safe_scroll_to"](
+                target_line, to_top=True, top_offset=top_offset
+            )
+
+    ui.use_effect(_restore_view_after_raw, [raw_exit_seq])
+
     # ============ use_effect:聚焦公式 TextField ============
     ui.use_effect(focus_cbs["focus_math_field"], [math_focus_li])
 
@@ -888,6 +972,24 @@ def MarkdownEditor(
     )
 
     # ============ 回调稳定化:ToolArea / RawEditor 回调 ============
+    def _on_raw_selection(e) -> None:
+        """源码 TextField 光标 / 选区变化：记下源码光标（整篇偏移）。
+
+        退出源码模式时按它换算回新文档的 (行, 行内偏移)，光标位置保持不变。
+        """
+        sel = getattr(e, "selection", None)
+        if sel is None:
+            sel = getattr(getattr(e, "control", None), "selection", None)
+        if sel is None:
+            return
+        base = getattr(sel, "base_offset", None)
+        if base is None:
+            base = getattr(sel, "base", None)
+        if base is None:
+            return
+        with contextlib.suppress(TypeError, ValueError):
+            raw_caret_ref.current = int(base)
+
     _tool_cb_ref = ui.use_ref({})
     _tool_cb_ref.current = {
         "on_new": on_new or _noop,
@@ -905,13 +1007,14 @@ def MarkdownEditor(
         "toggle_focus_mode": raw_mode_cbs["toggle_focus_mode"],
         "on_toggle_theme": on_toggle_theme or _noop,
         "on_raw_change": raw_mode_cbs["on_raw_change"],
+        "on_raw_selection": _on_raw_selection,
     }
     _TOOL_CB_KEYS = (
         "on_new", "on_open", "on_open_folder", "on_save", "on_open_settings",
         "set_block", "apply_inline_format", "toggle_raw",
         "on_export", "on_export_html", "on_export_docx", "on_export_pdf",
         "toggle_focus_mode", "on_toggle_theme",
-        "on_raw_change",
+        "on_raw_change", "on_raw_selection",
     )
     _tool_stable = ui.use_memo(
         lambda: {k: _make_stable_cb(_tool_cb_ref, k) for k in _TOOL_CB_KEYS},
@@ -1003,6 +1106,11 @@ def MarkdownEditor(
                     content_padding=content_padding,
                     content_padding_top=content_padding_top,
                     body_font_size=body_font_size,
+                    # 进入源码模式的一次性选区（聚焦之后才设；见 _apply_raw_seed）
+                    selection=raw_sel,
+                    on_selection_change=_tool_stable["on_raw_selection"],
+                    # 聚焦源码 TextField（Flutter 会把已设好的光标滚进视口）
+                    field_ref=raw_field_ref,
                 )
                 if effective_raw_mode
                 # 正文外层**不能**再包 ui.SelectionArea：Flutter 框架 bug

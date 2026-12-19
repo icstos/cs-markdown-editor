@@ -413,6 +413,7 @@ class ActionsEnv(Protocol):
     cursor_off: int
     cursor_ref: ui.Ref
     cut_current_line: Any
+    copy_current_line: Any
     cut_multi_cursor_selection: Any
     delete_core: Callable[..., None]
     document: Document

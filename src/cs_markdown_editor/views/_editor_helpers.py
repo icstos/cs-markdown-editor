@@ -65,6 +65,21 @@ def _shift_cursor_off(cur_off: int, old_prefix_len: int, new_prefix_len: int, ne
     return max(0, min(off, new_raw_len))
 
 
+def split_line_clipboard(clip_text: str) -> list[str] | None:
+    """整行剪贴板判定：以换行结尾 → 返回去掉末尾换行后的行列表；否则 None。
+
+    整行复制（Ctrl+C）/整行剪切（Ctrl+X）写入剪贴板的文本是「行 raw + 末尾换行」，
+    末尾换行即整行剪贴板的标记（VSCode 约定）。handle_paste 据此把整行插到光标
+    所在整行之前，而不是插进光标处把行劈开。
+    """
+    if not clip_text:
+        return None
+    text = clip_text.replace("\r\n", "\n").replace("\r", "\n")
+    if not text.endswith("\n"):
+        return None
+    return text[:-1].split("\n")
+
+
 def _fix_ime_doubling(value: str, last_value: str) -> str:
     """修正 Windows IME composing/commit text 完美翻倍（value = X + X）。
 

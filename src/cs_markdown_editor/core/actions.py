@@ -134,6 +134,7 @@ class EditorActions:
     clear_outward_sel: Callable[[], None] | None = None
     select_all: Callable[[], None] | None = None  # Ctrl+A：全选文档
     cut_current_line: Callable[[], Awaitable[None]] | None = None  # async：无选区时剪切当前行（VSCode 行为）
+    copy_current_line: Callable[[], Awaitable[None]] | None = None  # async：无选区时复制当前行（VSCode 行为）
 
     # ---- 向外选区打字替换（通用基础编辑行为：浏览态选中→输入即替换）----
     # 链接编辑回归常规文本编辑：光标在链接段内时渲染层显示完整语法，离开则折叠；

@@ -4,6 +4,18 @@
 
 ## [未发布]
 
+### 2026-12-19 整行复制 / 剪切后的粘贴：整行插到光标所在整行之前（VSCode 式）
+
+诉求原文：「Ctrl+C、Ctrl+X整行复制、剪切时，粘贴时为在光标所在的整行之前插入整行（而不是粘贴在光标处）」
+
+#### 改动
+
+- **新增编辑态整行复制（Ctrl+C）**：光标所在整行的 raw + 末尾换行写入剪贴板（`views/editor/_clipboard.py::copy_current_line`）；围栏块（代码/表格/公式/HR/TOC）不处理，与剪切同口径；不改文档、不入历史。
+- **整行剪切的剪贴板同口径**：`cut_current_line` 写入 `raw + "\n"`（空行也写 `"\n"`）——末尾换行即整行剪贴板标记。
+- **整行粘贴**：新增纯函数 `split_line_clipboard(clip_text)`（`views/_editor_helpers.py`）——以换行结尾则返回去掉末尾换行的行列表（判定整行剪贴板）；`handle_paste` 命中则把整行插到光标所在行**之前**（当前行不被劈开），光标留在原行（被新行推到下方）、列位置不变；Ctrl+Shift+V（纯文本粘贴）同样生效。不以换行结尾的普通文本仍按旧行为在光标处插入。
+- 接线：`EditorActions.copy_current_line` / `EditorContext.copy_current_line` / `ClipboardEnv` / `_actions.py`；`KeyDispatcher` 编辑层 Ctrl+C → 调度 `_do_copy_current_line`（延迟 0.05s 避开原生 TextField 复制，同 `_do_copy` 套路）；浏览态 Ctrl+C 仍走 SelectionArea 路径。
+- 新增 `tests/test_line_clipboard_paste.py`（10 条）：整行剪贴板判定、整行粘贴插入位置与光标列不变、空行/多行/纯文本粘贴、`copy_current_line` 与 `cut_current_line` 剪贴板口径、快捷键路由、App 级接线。
+
 ### 2026-12-19 修复：连按两下上键时光标异常持续往上走
 
 #### 根因

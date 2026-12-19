@@ -1,7 +1,8 @@
 """剪贴板 / SelectionArea 选区工厂（从 views/editor.py 闭包抽取）。
 
 闭包组：compute_markdown_from_text / handle_delete_selection / handle_cut /
-cut_current_line / apply_inline_format_to_selection / on_selection_area_change
+cut_current_line / copy_current_line / apply_inline_format_to_selection /
+on_selection_area_change
 
 跨组依赖（通过 ctx 装配槽，调用时读取）：
 - push_history / mark_dirty（history / 共享组）
@@ -74,6 +75,25 @@ def build_clipboard(ctx: ClipboardEnv):
                 await clipboard.set(plain_text)
         handle_delete_selection(plain_text)
 
+    async def copy_current_line():
+        """无选区时复制当前行（VSCode 行为：Ctrl+C 复制光标所在整行）。
+
+        - 围栏块（代码/表格/公式/HR/TOC）不处理（与 cut_current_line 一致）
+        - 写入剪贴板的是「行 raw + 末尾换行」：末尾换行是整行剪贴板的标记，
+          粘贴时（handle_paste）据此把整行插到光标所在行之前，而不是插进
+          光标处把行劈开（VSCode 式整行粘贴）
+        """
+        li = ctx.cursor_li if ctx.cursor_li is not None else ctx.cursor_line
+        if li is None or not (0 <= li < len(ctx.document.lines)):
+            return
+        line = ctx.document.lines[li]
+        if _is_fence(line):
+            return
+        clipboard = ctx.clipboard_ref.current if ctx.clipboard_ref is not None else None
+        if clipboard is not None:
+            with contextlib.suppress(Exception):
+                await clipboard.set(_line_raw(line) + "\n")
+
     async def cut_current_line():
         """无选区时剪切当前行（VSCode 行为：Ctrl+X 剪切光标所在行）。
 
@@ -95,9 +115,12 @@ def build_clipboard(ctx: ClipboardEnv):
         # 匹配，但 raw 含语法标记与 display_text（去语法纯文本）不匹配，
         # 该调用必然返回空串后回退用 raw —— 纯粹白费 O(n) 开销。
         clipboard = ctx.clipboard_ref.current if ctx.clipboard_ref is not None else None
-        if clipboard is not None and raw:
+        if clipboard is not None:
+            # 「行 raw + 末尾换行」= 整行剪贴板标记（与 copy_current_line 同口径）：
+            # 粘贴时整行插到光标所在行之前（见 handle_paste 的整行剪贴板分支）。
+            # 空行也写 "\n"，粘贴得到一个空行。
             with contextlib.suppress(Exception):
-                await clipboard.set(raw)
+                await clipboard.set(raw + "\n")
         # 删除当前行（或清空唯一行）
         if len(ctx.document.lines) <= 1:
             _reparse_atomic(line, "")
@@ -210,6 +233,7 @@ def build_clipboard(ctx: ClipboardEnv):
         "handle_delete_selection": handle_delete_selection,
         "handle_cut": handle_cut,
         "cut_current_line": cut_current_line,
+        "copy_current_line": copy_current_line,
         "apply_inline_format_to_selection": apply_inline_format_to_selection,
         "on_selection_area_change": on_selection_area_change,
         "insert_text": insert_text,

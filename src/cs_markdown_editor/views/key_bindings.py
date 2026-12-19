@@ -1050,6 +1050,9 @@ class KeyDispatcher:
         elif matches(combo, shortcuts.get("copy", "ctrl+c")):
             if actions is None or actions.cursor_li is None:
                 page.run_task(self._do_copy)
+            elif actions.copy_current_line is not None:
+                # 编辑态（无行内选区）：复制光标所在整行（VSCode 行为）
+                page.run_task(self._do_copy_current_line)
         elif matches(combo, shortcuts.get("cut", "ctrl+x")):
             # 编辑态走 cut_current_line（剪切当前行），浏览态走 handle_cut（选区剪切）
             page.run_task(self._do_cut)
@@ -1091,6 +1094,21 @@ class KeyDispatcher:
                     await clipboard.set(md)
         except Exception:
             return
+
+    async def _do_copy_current_line(self) -> None:
+        """编辑态 Ctrl+C（无选区）：复制光标所在整行（VSCode 行为）。
+
+        与 _do_copy 同样延迟 0.05s 再写剪贴板：让聚焦的透明 TextField 先完成自己
+        的原生复制（其 value 为空/IME 镜像），避免我们写入的整行被它覆盖。
+        写入内容是「行 raw + 末尾换行」，即整行剪贴板标记（见 handle_paste）。
+        """
+        await asyncio.sleep(0.05)
+        actions = self._actions_ref.current
+        if actions is None or actions.cursor_li is None:
+            return
+        if actions.copy_current_line is not None:
+            with contextlib.suppress(RuntimeError):
+                await actions.copy_current_line()
 
     async def _do_cut(self) -> None:
         """Ctrl+X：有选区时剪切选区；无选区时剪切当前行（VSCode 行为）。"""

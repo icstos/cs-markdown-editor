@@ -109,6 +109,7 @@ def build_actions(ctx: ActionsEnv) -> EditorActions | None:
         clear_outward_sel=ctx.clear_outward_sel,
         select_all=ctx.select_all,
         cut_current_line=ctx.cut_current_line,
+        copy_current_line=ctx.copy_current_line,
         handle_outward_type_char=ctx.handle_outward_type_char,
         # ---- 多光标 ----
         has_secondary_cursors=ctx.has_secondary_cursors,

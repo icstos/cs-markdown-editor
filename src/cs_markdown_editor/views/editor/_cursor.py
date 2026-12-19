@@ -37,7 +37,7 @@ from cs_markdown_editor.styles import block_text_size
 from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
-from cs_markdown_editor.views._editor_helpers import _fix_ime_doubling
+from cs_markdown_editor.views._editor_helpers import _fix_ime_doubling, split_line_clipboard
 from cs_markdown_editor.views.editor._contracts import CursorEnv
 from cs_markdown_editor.views.editor._helpers import (
     _RE_FENCE_TRIGGER,
@@ -504,7 +504,11 @@ def build_cursor(ctx: CursorEnv):
             ctx.set_nav_seq(ctx.nav_seq + 1)
 
     def handle_paste(clip_text: str, old_draft: str = ""):
-        """多行粘贴：在光标处插入 clip_text，多行时拆分为新行。
+        """粘贴：在光标处插入 clip_text，多行时拆分为新行。
+
+        整行剪贴板（整行复制 Ctrl+C / 整行剪切 Ctrl+X 写入的是「行 raw + 末尾换行」，
+        见 split_line_clipboard）：不做光标处插入，而是把整行插到光标所在整行之前
+        （VSCode 式整行粘贴），光标仍留在原来那行（被新行推到下方）、列位置不变。
 
         paste_in_progress 路径（Ctrl+V / Ctrl+Shift+V）：
         - 插入完成后重置 paste_in_progress_ref（恢复 on_change 处理）
@@ -546,6 +550,20 @@ def build_cursor(ctx: CursorEnv):
         ctx.undo_push_pending.current = True
         raw = _line_raw(line)
         off = _cursor_base(len(raw))
+        # ===== 整行剪贴板：整行插到光标所在行之前（VSCode 式） =====
+        # 整行复制/剪切写入的是「行 raw + 末尾换行」；末尾换行即标记。
+        # 整行插到当前行之前（不把内容拆进当前行的光标处），当前行原样保留；
+        # 光标跟着原行下移 len(new_lines) 行、列位置不变。
+        line_clip = split_line_clipboard(clip_text)
+        if line_clip is not None:
+            new_lines = list(parser.parse_markdown("\n".join(line_clip)).lines)
+            # 原地插入（切片赋值）+ notify()，避免 O(N) 列表重建
+            ctx.document.lines[li:li] = new_lines
+            ctx.document.notify()
+            ctx.mark_dirty()
+            ctx.suppress_blur.current = True
+            _set_cursor(li + len(new_lines), off)
+            return
         parts = clip_text.split("\n")
         if len(parts) == 1:
             new_raw = raw[:off] + parts[0] + raw[off:]

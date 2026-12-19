@@ -304,6 +304,7 @@ class EditorContext:
     handle_delete_selection: Callable[[str], None] = field(default=lambda *a: None)
     handle_cut: Any = field(default=None)
     cut_current_line: Any = field(default=None)
+    copy_current_line: Any = field(default=None)
     apply_inline_format_to_selection: Callable[[str, str], None] = field(default=lambda *a: None)
     on_selection_area_change: Callable[[Any], None] = field(default=lambda *a: None)
 
@@ -440,6 +441,7 @@ _WIRING_SLOTS: frozenset[str] = frozenset({
     "apply_inline_format", "insert_inline_at", "apply_outward_wrap", "handle_outward_type_char",
     # clipboard 组
     "compute_markdown_from_text", "handle_delete_selection", "handle_cut", "cut_current_line",
+    "copy_current_line",
     "apply_inline_format_to_selection", "on_selection_area_change",
     # fence 组
     "on_change_code", "on_code_focus", "on_code_blur", "on_code_selection",

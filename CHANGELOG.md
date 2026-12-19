@@ -4,6 +4,48 @@
 
 ## [未发布]
 
+### 2026-12-19 修复：连按两下上键光标持续往上走（问题仍存在）· 拖选超链接文字时切回渲染态
+
+#### 根因（本轮真机复现定位）
+
+**1) 上/下键重复：KeyUp 会丢，重复任务没人叫停**
+
+- 光标每上/下移动一次，透明 TextField 就重建一次（行身份/seq 进 key）：重建→重新聚焦的
+  窗口期里 Flutter 没有焦点承载者，落进窗口的 **KeyUp 被丢**（拆分编辑器必现，单编辑器
+  视速度偶发）。KeyUp 一丢，`arrow_repeat_ref` 永远没人清 → 自驱动定时器一直把光标往
+  上推，直到文档边界（=「连按两下上键光标持续往上走」）。
+- 叠加上一轮的漏洞：`_render.py` 只给**单编辑器**传了 `arrow_repeat_ref`，拆分 / 对比
+  编辑器漏传 → 编辑器自建局部 ref，KeyUp 清的是局部 ref，KeyDispatcher 里的任务完全
+  没受影响（拆分模式实测：按两下上键 → 一路走到第 0 行）。
+
+**2) 拖选超链接文字「切回渲染态」：前缀段可见性漏了选区这一路**
+
+- 上一轮修了「光标所在段被选区覆盖也保留链接标记（keep_markers）」，但 `spans_with_selection`
+  对**前缀段**仍走 `segment_to_span`（按渲染态折叠）：标题行光标在本行时 `## ` 本该可见
+  （`raw_to_visible_spans` 的规则），一拖选就消失 → 整行看起来「切回渲染态」（标题含
+  链接时最明显：`[链接文字](url)` 还在，`## ` 没了）。`build_raw_to_flat_map` 同步修：
+  有选区时标题前缀也按 raw 逐字符平铺（否则 raw→flat 与可见 spans 错位）。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/key_bindings.py` | 新增 `_arrow_key_still_down(norm)`（Windows `GetAsyncKeyState` 物理按键查询；其他平台返回 `None`=未知）；重复循环每一拍先查「键还按着吗」，已松开立即退出（不再只靠 KeyUp）；新增 `import sys` |
+| `app/_render.py` | `_editor_common`（单/拆分共用）与 `_diff_common`（对比）都带 `arrow_repeat_ref=ctx.arrow_repeat_ref`（单编辑器不再重复显式传） |
+| `views/editor/__init__.py` | 兜底局部 ref 改为**无条件** `ui.use_ref(None)`（钩子调用不许放进条件表达式）；注释说明漏传即复原该 BUG |
+| `views/editor/_key.py` | `on_key_up` 清 ref 的同时对任务 `cancel()`（立即停，不等下一拍） |
+| `views/_spans.py` | `spans_with_selection`：`prefix_visible = 光标在该前缀段内 or（HEADING_PREFIX 且光标在本行）`，非重叠走 `gray_marker_spans`、重叠走 `segment_to_spans_partial(keep_markers=True)`；`build_raw_to_flat_map` 同一规则（去掉 `not has_selection` 限制） |
+| `views/segment_view.py` | `segment_to_spans_partial` 前缀段分支支持 `keep_markers=True`：按 `raw_to_visible_spans` 同款灰标记样式逐字符渲染，被选区覆盖的字符加高亮底色 |
+| `tests/test_key_repeat.py` | 新增 `_arrow_held` 桩（测试进程里没真按方向键）；新增 3 条：KeyUp 丢了也能被物理键查询叫停、按着时照常重复/松开下一拍即停、`_render.py` 各编辑器都共享 `arrow_repeat_ref`；既有定时器用例套桩并把固定 sleep 改轮询（Windows 定时精度 ~15ms 偶发） |
+| `tests/test_link_selection.py` | 新增 2 条：各类块（段落/标题/列表/引用/任务/加粗）拖选链接时可见文本与编辑态逐字一致；标题行拖选保留 `## ` 前缀且与测量逐字符对齐 |
+
+#### 验证
+
+- 真机（桌面客户端 + 日志插桩）：拆分模式下「Ctrl+反斜杠 → 连按两下上键」修复前光标一路走到 0 行，
+  修复后每下只走 1 行即停；长按 0.8s 仍连续移动、松手即停；单编辑器长按/连按照常。
+- 真机截图：标题行里拖选链接文字——`## 标题 [链接文字](url) 尾` 全程保持，选区只覆盖选中的文字。
+- 相关测试 253 条全过（新增 5 条），`ruff` 通过。
+
 ### 2026-12-19 工作区文件夹行新增：新建文件 / 新建文件夹 / 全部收起 / 定位到当前文件
 
 诉求原文：「左侧边栏，当前打开文件夹行，在关闭文件夹按钮右侧添加：新建文件、新建文件夹、全部收起、定位到当前文件按钮，并配置对应功能。要求采用最佳实践，所有函数添加完整类型注解，参数与返回值明确标注，遵循软件交互直觉，实现简洁、易理解、高性能的声明式程序。面向用户（效果与文案密度）、开发者（可读可测）、AI智能体（可查可复算）三者的体验进行优化，不破坏现有的功能。界面美观、大气、科学、清晰，操作自然」

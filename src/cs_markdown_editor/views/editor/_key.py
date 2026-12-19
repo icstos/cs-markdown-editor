@@ -18,6 +18,8 @@
 - 无模块级 helper
 """
 
+import contextlib
+
 from cs_markdown_editor.views.editor._contracts import KeyEnv
 
 # 长按重复导航的方向键
@@ -69,7 +71,14 @@ def build_key(ctx: KeyEnv):
         # 释放方向键 → 停止上/下键自驱动重复（KeyDispatcher 的定时器读此标志）
         nk = key.replace(" ", "")
         if nk in _REPEAT_NAV_KEYS and ctx.arrow_repeat_ref is not None:
+            task = ctx.arrow_repeat_ref.current
             ctx.arrow_repeat_ref.current = None
+            # 立即取消重复任务（ref 与 KeyDispatcher 共用 → 里面就是它那只任务）：
+            # 不等它下一次醒来才发现身份不符再退出（少最多 40ms 的“多走一格”）。
+            cancel = getattr(task, "cancel", None)
+            if cancel is not None:
+                with contextlib.suppress(Exception):
+                    cancel()
 
     def _on_key_repeat(e):
         """长按左/右键：持续移动光标。

@@ -305,6 +305,10 @@ def build_render(ctx) -> ui.Control:
         "on_export_pdf": lambda: ctx.page_ref.current.run_task(ctx.export_doc, "pdf"),
         "clipboard_ref": ctx.clipboard_holder,
         "picker_ref": ctx.picker_holder,
+        # 上/下键长按重复的任务槽：必须与 App 的 KeyDispatcher 共用同一个 ref。
+        # 不给（编辑器会自己建一个局部 ref）→ KeyUp 清的是局部 ref，KeyDispatcher
+        # 里的重复任务没人叫停 → 光标持续往上/下走（拆分编辑器实测复现）。
+        "arrow_repeat_ref": ctx.arrow_repeat_ref,
         "theme_mode": ctx.theme_mode,
         "on_toggle_theme": ctx.toggle_theme,
         "settings": ctx.settings,
@@ -337,7 +341,6 @@ def build_render(ctx) -> ui.Control:
                 # 非拆分态激活标签=左组激活（不变式），session_left 随激活变化递增
                 key=f"{ctx.session_left}-0",
                 nav_ref=ctx.nav_ref,
-                arrow_repeat_ref=ctx.arrow_repeat_ref,
                 document=ctx.document,
                 file_path=ctx.file_path,
                 # 收起拆分时单编辑器会重建 → 继承左视口浏览位置（见 _anchor_line）
@@ -734,6 +737,8 @@ def _build_diff_area(
         "on_export_pdf": lambda: ctx.page_ref.current.run_task(ctx.export_doc, "pdf"),
         "clipboard_ref": ctx.clipboard_holder,
         "picker_ref": ctx.picker_holder,
+        # 同 _editor_common：上/下键长按重复的任务槽必须与 KeyDispatcher 共用
+        "arrow_repeat_ref": ctx.arrow_repeat_ref,
         "theme_mode": ctx.theme_mode,
         "on_toggle_theme": ctx.toggle_theme,
         "settings": ctx.settings,

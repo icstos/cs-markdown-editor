@@ -301,8 +301,13 @@ def MarkdownEditor(
     suppress_blur = ui.use_ref(False)
     # 同行移动脉冲节流时间戳(monotonic):_set_cursor 窗口内只重建一次 TextField
     cursor_pulse_ref = ui.use_ref(0.0)
-    # 上/下键自驱动重复标志:由 App 传入(KeyDispatcher 与 editor _on_key_up 共享)
-    arrow_repeat_ref = arrow_repeat_ref if arrow_repeat_ref is not None else ui.use_ref(None)
+    # 上/下键自驱动重复标志:由 App 传入(KeyDispatcher 与 editor _on_key_up 共享)。
+    # 兜底用的局部 ref 无条件建：hook 调用不能放进条件表达式（钩子顺序必须稳定）；
+    # App 没传（拆分 / 对比编辑器曾经漏传）时它就是 KeyUp 碰不到的那只 ref →
+    # KeyDispatcher 的重复任务永远停不下来（光标持续往上走），故各处都必须传。
+    _arrow_repeat_local_ref = ui.use_ref(None)
+    if arrow_repeat_ref is None:
+        arrow_repeat_ref = _arrow_repeat_local_ref
     # 原文模式
     raw_mode, set_raw_mode = ui.use_state(False)
     raw_draft, set_raw_draft = ui.use_state("")

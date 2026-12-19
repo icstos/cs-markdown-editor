@@ -178,3 +178,60 @@ def test_editing_link_selection_with_partial_url_highlight():
         if s.style is not None and s.style.bgcolor == highlight
     )
     assert "链接文字](https://exa" in highlighted
+
+
+def _edit_vs_sel(block_src: str):
+    """返回 (edit 可见文本, 拖选可见文本)：光标放在链接文字里，选区覆盖链接文字前两字。"""
+    from cs_markdown_editor.views._spans import spans_with_highlight
+
+    doc = parse_markdown(block_src)
+    line = doc.lines[0]
+    raw = line.raw
+    i1 = raw.index("](")
+    i0 = raw.rindex("[", 0, i1)
+    cursor = i0 + 1
+    heading_level = line.level if line.block_type.name == "HEADING" else 0
+    skip = bool(line.task)
+    edit = _visible_text(
+        spans_with_highlight(line, BASE, cursor, heading_level, None, skip_prefix=skip)
+    )
+    hm = _build_highlight_map(doc.lines, (0, i0 + 1, 0, i0 + 3)).get(0)
+    sel = _visible_text(
+        spans_with_selection(line, BASE, cursor, heading_level, hm, skip_prefix=skip)
+    )
+    return edit, sel
+
+
+def test_drag_selection_does_not_change_visible_text_in_any_block():
+    """拖选超链接文字不得让行内任何语法折叠/展开（可见文本与编辑态逐字一致）。
+
+    回归：`spans_with_selection` 漏了「标题行光标在本行 → `# ` 前缀可见」的规则，
+    拖选标题行（含标题里的链接）时 `## ` 会瞬间消失 → 整行看起来「切回渲染态」。
+    """
+    cases = [
+        "前文 [链接文字](https://example.com/a) 后文",
+        "## 标题 [链接文字](https://example.com/a) 尾",
+        "# [链接文字](https://example.com/a)",
+        "- 列表 [链接文字](https://example.com/a) 尾",
+        "> 引用 [链接文字](https://example.com/a)",
+        "- [ ] 任务 [链接文字](https://example.com/a)",
+        "**加粗 [链接文字](https://example.com/a)**",
+    ]
+    for src in cases:
+        edit, sel = _edit_vs_sel(src)
+        assert sel == edit, f"{src!r}\n  edit={edit!r}\n  sel ={sel!r}"
+
+
+def test_heading_drag_selection_keeps_hash_prefix_and_measures_equal():
+    """标题行拖选：`## ` 前缀仍在（灰色），且与测量口径逐字符对齐。"""
+    src = "## 标题 [链接文字](https://example.com/a) 尾"
+    edit, sel = _edit_vs_sel(src)
+    assert "## " in sel, "拖选标题行时 # 前缀不得消失"
+    assert sel == edit
+
+    doc = parse_markdown(src)
+    line = doc.lines[0]
+    i1 = line.raw.index("](")
+    i0 = line.raw.rindex("[", 0, i1)
+    cursor = i0 + 1
+    assert len(_line_raw_offsets_x(line, BASE, cursor_raw_offset=cursor)) - 1 == len(sel)

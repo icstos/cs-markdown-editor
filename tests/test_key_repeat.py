@@ -18,6 +18,7 @@ import asyncio
 import os
 import sys
 import types
+from contextlib import contextmanager
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -229,16 +230,36 @@ def _make_dispatcher(actions, arrow_ref):
     return d
 
 
+@contextmanager
+def _arrow_held(held=None):
+    """把「物理键是否还按着」的查询桩掉（None=未知/True=按着/False=松开）。
+
+    生产实现在 Windows 上调 GetAsyncKeyState；测试进程里没真按方向键，不桩掉
+    循环会立刻按「已松开」退出，测不到自驱动重复本身。
+    """
+    with patch(
+        "cs_markdown_editor.views.key_bindings._arrow_key_still_down",
+        return_value=held,
+    ):
+        yield
+
+
 def test_dispatcher_vertical_timer_continuous_until_stop():
     """上/下 KeyDown → KeyDispatcher 启动定时器 → 持续移动 → KeyUp 停止。"""
     actions, arrow_ref = _make_dispatcher_ctx()
     d = _make_dispatcher(actions, arrow_ref)
 
     async def _drive():
-        with patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.01), \
+        with _arrow_held(True), \
+             patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.01), \
              patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
             d._start_arrow_repeat("arrowdown")
-            await asyncio.sleep(0.08)
+            # 轮询等「至少走 3 步」（Windows 上 sleep 定时精度 ~15ms，固定睡 0.08s
+            # 在机器繁忙时会偶发只走 2 步）
+            for _ in range(200):
+                if actions.calls.count("move_down") >= 3:
+                    break
+                await asyncio.sleep(0.01)
             d._stop_arrow_repeat()
             await asyncio.sleep(0.02)
             assert arrow_ref.current is None
@@ -254,7 +275,8 @@ def test_dispatcher_vertical_timer_stops_at_boundary():
     d = _make_dispatcher(actions, arrow_ref)
 
     async def _drive():
-        with patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.01), \
+        with _arrow_held(True), \
+             patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.01), \
              patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
             d._start_arrow_repeat("arrowdown")
             # 轮询等待自停（Windows 上 asyncio.sleep 定时精度 ~15ms，固定睡 0.1s 偶发不够）
@@ -273,7 +295,8 @@ def test_dispatcher_vertical_timer_stopped_by_other_key():
     d = _make_dispatcher(actions, arrow_ref)
 
     async def _drive():
-        with patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.01), \
+        with _arrow_held(True), \
+             patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.01), \
              patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
             d._start_arrow_repeat("arrowdown")
             await asyncio.sleep(0.04)
@@ -300,7 +323,8 @@ def test_stale_repeat_task_does_not_resume_after_keyup():
     d = _make_dispatcher(actions, arrow_ref)
 
     async def _drive():
-        with patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.02), \
+        with _arrow_held(True), \
+             patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.02), \
              patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
             d._start_arrow_repeat("arrowup")
             await asyncio.sleep(0.005)
@@ -321,7 +345,8 @@ def test_stale_task_ignores_foreign_task_in_ref():
     d = _make_dispatcher(actions, arrow_ref)
 
     async def _drive():
-        with patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.02), \
+        with _arrow_held(True), \
+             patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.02), \
              patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
             d._start_arrow_repeat("arrowup")
             await asyncio.sleep(0.005)
@@ -342,7 +367,8 @@ def test_stop_cancels_repeat_task():
     d = _make_dispatcher(actions, arrow_ref)
 
     async def _drive():
-        with patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.02), \
+        with _arrow_held(True), \
+             patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.02), \
              patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
             d._start_arrow_repeat("arrowdown")
             task = arrow_ref.current
@@ -353,3 +379,79 @@ def test_stop_cancels_repeat_task():
             assert actions.calls.count("move_down") == 0
 
     asyncio.run(_drive())
+
+
+# ================ 物理键「还按着吗」兜底（KeyUp 丢失时的停止信号） ================
+
+def test_repeat_stops_when_key_released_without_keyup():
+    """KeyUp 丢了也能停：物理键已松开 → 循环自己退出（不再推到文档边界）。
+
+    复现背景：光标每次上/下移动都会重建透明 TextField（行身份/seq 进 key），
+    重建→重新聚焦的窗口期里 Flutter 没有焦点承载者，落进窗口的 KeyUp 会丢
+    （拆分编辑器必现）。丢了 KeyUp 的重复任务会一直把光标往上推，
+    即「连按两下上键光标持续往上走」。
+    """
+    actions, arrow_ref = _make_dispatcher_ctx(start_li=5)
+    d = _make_dispatcher(actions, arrow_ref)
+
+    async def _drive():
+        with _arrow_held(False), \
+             patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.01), \
+             patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
+            d._start_arrow_repeat("arrowup")
+            for _ in range(100):
+                if arrow_ref.current is None:
+                    break
+                await asyncio.sleep(0.02)
+            assert arrow_ref.current is None
+            assert actions.calls.count("move_up") == 0, "键已松开就不该再移动"
+
+    asyncio.run(_drive())
+
+
+def test_repeat_continues_while_key_is_held_and_stops_on_release():
+    """按着时照常重复；模拟「松开」（物理查询变 False）→ 下一拍即停。"""
+    actions, arrow_ref = _make_dispatcher_ctx(start_li=5)
+    d = _make_dispatcher(actions, arrow_ref)
+    state = {"down": True}
+
+    def _query(_norm):
+        return state["down"]
+
+    async def _drive():
+        with patch("cs_markdown_editor.views.key_bindings._arrow_key_still_down", _query), \
+             patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.01), \
+             patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
+            d._start_arrow_repeat("arrowup")
+            await asyncio.sleep(0.06)
+            assert actions.calls.count("move_up") >= 2, "按着期间应持续移动"
+            state["down"] = False   # 松开（且假定 KeyUp 丢了：ref 没人清）
+            for _ in range(100):
+                if arrow_ref.current is None:
+                    break
+                await asyncio.sleep(0.02)
+            assert arrow_ref.current is None, "物理键松开后重复任务必须自停"
+            n = actions.calls.count("move_up")
+            await asyncio.sleep(0.05)
+            assert actions.calls.count("move_up") == n, "松手后不得再移动"
+
+    asyncio.run(_drive())
+
+
+def test_all_editors_share_arrow_repeat_ref():
+    """拆分 / 对比编辑器也必须拿到 App 共享的 arrow_repeat_ref。
+
+    只给单编辑器传（拆分/对比漏传）→ 编辑器自己建局部 ref，KeyUp 清的是局部
+    ref，KeyDispatcher 里的重复任务没人叫停 → 光标持续往上/下走（拆分实测复现）。
+    """
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    src = (root / "src" / "cs_markdown_editor" / "app" / "_render.py").read_text(
+        encoding="utf-8"
+    )
+    assert src.count('"arrow_repeat_ref": ctx.arrow_repeat_ref') >= 2, (
+        "_editor_common（单/拆分共用）与 _diff_common（对比）都要带上共享 ref"
+    )
+    # 单编辑器不得再显式重复传（否则 **dict 展开会触发 duplicate kwarg）
+    assert src.count("arrow_repeat_ref=ctx.arrow_repeat_ref,") == 0

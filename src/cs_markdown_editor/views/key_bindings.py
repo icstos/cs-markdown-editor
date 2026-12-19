@@ -19,6 +19,7 @@
 import asyncio
 import contextlib
 import logging
+import sys
 from collections.abc import Callable
 from datetime import datetime
 
@@ -34,6 +35,29 @@ from cs_markdown_editor.views._combo import extract_printable_char
 from cs_markdown_editor.views.native_scope import DOMAIN_FILE_RENAME, DOMAIN_GIT_COMMIT
 
 log = logging.getLogger(__name__)
+
+# 上/下键长按重复的「物理键是否还按着」查询（Windows GetAsyncKeyState）。
+# 为什么需要它：KeyUp 靠编辑器 KeyboardListener 送达，而光标每次上/下移动都会
+# 重建透明 TextField（行身份/seq 进 key），重建→重新聚焦的窗口期里 Flutter 没有
+# 焦点承载者，落进窗口的 KeyUp 会丢（拆分编辑器必现；单编辑器视速度偶发）。
+# 丢了 KeyUp 的重复任务会一直把光标往上/下推直到文档边界，即「连按两下上键光标
+# 持续往上走」。这里加一道物理键查询：键一松开就停，不依赖 KeyUp 是否送达。
+_IS_WIN = sys.platform == "win32"
+_VK_ARROW = {"arrowup": 0x26, "arrowdown": 0x28}
+
+
+def _arrow_key_still_down(norm: str) -> bool | None:
+    """物理上/下方向键是否仍被按着。非 Windows / 查询失败返回 None（未知）。"""
+    if not _IS_WIN:
+        return None
+    vk = _VK_ARROW.get(norm)
+    if vk is None:
+        return None
+    try:
+        import ctypes
+        return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
+    except Exception:
+        return None
 
 # 不应触发"打字替换 outward 选区"的按键（修饰/导航/功能键等）
 
@@ -179,6 +203,10 @@ class KeyDispatcher:
                     self._arrow_repeat_ref is not None
                     and self._arrow_repeat_ref.current is asyncio.current_task()
                 ):
+                    # 键已松开（物理查询）→ 立刻停：KeyUp 可能在 TextField 重建的
+                    # 焦点空档里丢了，不能只靠它来叫停。
+                    if _arrow_key_still_down(norm) is False:
+                        break
                     actions = self._actions_ref.current
                     if actions is None or getattr(actions, "cursor_li", None) is None:
                         break

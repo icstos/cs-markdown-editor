@@ -157,22 +157,32 @@ def spans_with_selection(
         inter_start = max(seg_start, hl_s)
         inter_end = min(seg_end, hl_e)
 
+        # 前缀段在编辑态的可见性规则（与 raw_to_visible_spans 逐条一致）：
+        # 光标在该前缀段内 → 可见；HEADING_PREFIX 例外 —— 光标在本行任意位置
+        # 即显示 `# ` 前缀（Typora 式最小语法）。缺了这条，拖选标题行时 `## `
+        # 会瞬间消失 → 整行看起来「切回渲染态」。
+        prefix_visible = is_prefix and (
+            cursor_in_seg
+            or (seg.seg_type == SegType.HEADING_PREFIX and cursor_off is not None)
+        )
+
         if inter_start >= inter_end:
             # 不在高亮范围
-            if cursor_in_seg:
-                # 光标在段内：标记变灰
+            if cursor_in_seg or prefix_visible:
+                # 光标在段内 / 标题行前缀：标记变灰（保持编辑态可见性）
                 spans.extend(gray_marker_spans(seg, base, heading_level))
             else:
                 spans.append(segment_to_span(
                     seg, seg_idx, None, base, heading_level, link_click=False,
                 ))
         else:
-            # 有交集：字符级拆分高亮；光标所在段保留标记（编辑态不因拖选折叠）
+            # 有交集：字符级拆分高亮；编辑态可见的段保留标记（不因拖选折叠）
+            keep = prefix_visible if is_prefix else cursor_in_seg
             spans.extend(segment_to_spans_partial(
                 seg, seg_idx, None, base, heading_level,
                 hl_start_local=inter_start - seg_start,
                 hl_end_local=inter_end - seg_start,
-                keep_markers=bool(cursor_in_seg and not is_prefix),
+                keep_markers=bool(keep),
                 link_click=False,
             ))
         raw_offset = seg_end
@@ -214,7 +224,6 @@ def build_raw_to_flat_map(
     flat_pos = 0
     raw_offset = 0
     seg_count = len(line.segments)
-    has_selection = outward_range is not None
 
     for seg_idx, seg in enumerate(line.segments):
         seg_start = raw_offset
@@ -243,12 +252,13 @@ def build_raw_to_flat_map(
             cursor_in_seg = seg_start <= cursor_off <= seg_end
 
         if is_prefix:
-            if (
-                seg.seg_type == SegType.HEADING_PREFIX
-                and cursor_off is not None
-                and not has_selection
-            ):
-                # 无选区 + 光标在本行：# 前缀可见（逐字符，flat = seg.raw）
+            # 前缀是否可见的判定与 spans_with_selection 的 prefix_visible 同一条：
+            # 光标在该前缀段内；或 HEADING_PREFIX 且光标在本行（有选区也照样可见 ——
+            # 拖选标题行时 `## ` 不消失，flat 也要逐字符对齐）。
+            heading_visible = (
+                seg.seg_type == SegType.HEADING_PREFIX and cursor_off is not None
+            )
+            if cursor_in_seg or heading_visible:
                 for _ in range(seg_raw_len):
                     flat_pos += 1
                     raw_to_flat.append(flat_pos)

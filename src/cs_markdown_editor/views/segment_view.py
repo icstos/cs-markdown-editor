@@ -177,18 +177,52 @@ def segment_to_spans_partial(
     文本宽度跳变导致选区错位/无法选中（尤其超链接含 URL，跳动最大）。
     link_click=False：不绑定链接打开回调（见 `segment_to_span`）。
     """
-    # 前缀段：不做字符级拆分，整段高亮
+    c = _current_colors()
+    hl_bg = selection_highlight_bg()
+
+    # 前缀段：浏览态折叠 → 整段高亮（display 文本）。
+    # keep_markers=True（编辑态该前缀可见：光标在段内 / 标题行光标在本行）→
+    # 与 raw_to_visible_spans 一致按 raw 原样渲染，被选区覆盖的字符加高亮底色
+    # （否则拖选标题行时 `## ` 消失 → 整行看起来切回渲染态）。
     if seg.seg_type in PREFIX_SEGTYPES:
+        if keep_markers:
+            ps = prefix_style(seg, base_size)
+            style = ui.TextStyle(
+                size=ps.size,
+                weight=ps.weight,
+                color=c.muted,
+                italic=ps.italic,
+                font_family=ps.font_family,
+            )
+            raw = seg.raw or ""
+            n = len(raw)
+            s0 = max(0, min(hl_start_local, n))
+            e0 = max(0, min(hl_end_local, n))
+            out: list[ui.TextSpan] = []
+            if s0 > 0:
+                out.append(ui.TextSpan(text=raw[:s0], style=style))
+            if e0 > s0:
+                out.append(ui.TextSpan(
+                    text=raw[s0:e0],
+                    style=ui.TextStyle(
+                        size=style.size,
+                        weight=style.weight,
+                        color=style.color,
+                        italic=style.italic,
+                        font_family=style.font_family,
+                        bgcolor=hl_bg,
+                    ),
+                ))
+            if e0 < n:
+                out.append(ui.TextSpan(text=raw[e0:], style=style))
+            return out
         return [
             segment_to_span(
                 seg, seg_idx, on_activate, base_size, heading_level,
-                highlight_bg=selection_highlight_bg(),
+                highlight_bg=hl_bg,
                 link_click=link_click,
             )
         ]
-
-    c = _current_colors()
-    hl_bg = selection_highlight_bg()
 
     # 基础样式（不含 highlight_bg）
     base_style = segment_style(seg, base_size)

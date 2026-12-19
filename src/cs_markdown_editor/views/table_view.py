@@ -38,6 +38,7 @@
 """
 
 import asyncio
+import contextlib
 from collections.abc import Callable
 
 import ui
@@ -310,6 +311,55 @@ def TableView(
     # on_blur 退出编辑模式（Tab/Enter 导航、点击新单元格均会触发重渲染→旧 field 卸载）。
     # 0.1s 后自动复位，允许真正的失焦（点击表格外部）正常退出。
     nav_guard_ref = ui.use_ref(False)
+
+    # ---- 单元格右键菜单：惰性构建 + 共享载体（性能）----
+    # 旧做法：每个单元格预建一套 ContextMenu（11 项 ≈ 52 个控件）—— 8 列 × 20 行的表
+    # 一次渲染要白付 1659 次 menu_item（实测 ~525ms），而菜单只有右键那一刻才看得到。
+    # 现在：单元格只挂 GestureDetector 上报右键 → 记下「哪一格 + 指针位置」→ 重渲染
+    # （只有 1 份菜单是新控件）→ effect 调共享载体 open()。
+    # cell_menu：None 或 {"li","ci","is_header","pos","seq"}。
+    cell_menu, set_cell_menu = ui.use_state(None)
+    cell_menu_ref = ui.use_ref(None)
+    cell_menu_ref.current = cell_menu
+    cell_menu_seq_ref = ui.use_ref(0)
+    cell_menu_holder_ref = ui.use_ref(None)
+
+    def _request_cell_menu(li: int, ci: int, is_header: bool, e) -> None:
+        """单元格右键：记下菜单目标 + 指针位置（菜单控件与 open 由 effect 做）。
+
+        指针位置存事件里那个 global_position 对象本身（flet 的 Offset），effect 里
+        原样传回 open() —— 这样菜单正好弹在右键的那一点。
+        """
+        cell_menu_seq_ref.current += 1
+        set_cell_menu({
+            "li": li,
+            "ci": ci,
+            "is_header": bool(is_header),
+            "pos": getattr(e, "global_position", None),
+            "seq": cell_menu_seq_ref.current,
+        })
+
+    def _close_cell_menu(_e=None) -> None:
+        """菜单选中 / 关闭：清空目标（菜单控件随之释放，不留在树里）。"""
+        if cell_menu_ref.current is not None:
+            set_cell_menu(None)
+
+    async def _open_cell_menu():
+        """菜单目标变化（seq 变）→ 共享载体在下一次渲染后 open() 到指针位置。
+
+        open 必须放在 effect 里：先让带新 items 的载体渲染并下发，否则客户端弹出的
+        会是上一份（或空）菜单。
+        """
+        target = cell_menu
+        if target is None:
+            return
+        holder = cell_menu_holder_ref.current
+        if holder is None:
+            return
+        with contextlib.suppress(Exception):
+            await holder.open(global_position=target["pos"])
+
+    ui.use_effect(_open_cell_menu, [cell_menu["seq"] if cell_menu else 0])
 
     # ---- 辅助方法 ----
     def _cell_value(li: int, ci: int) -> str:
@@ -727,6 +777,23 @@ def TableView(
         )
         return items
 
+    # ---- 单元格右键菜单：条目 + 共享载体 ----
+    # 条目只在「右键目标非空」时才构（~1ms）；平时是空列表。
+    cell_menu_items: list = []
+    if cell_menu is not None:
+        cell_menu_items = _cell_context_items(
+            cell_menu["li"], cell_menu["ci"], cell_menu["is_header"]
+        )
+    # 零尺寸载体（不占布局、不可命中）：全表只这一份菜单控件，右键时由 effect open()。
+    cell_menu_holder = ui.ContextMenu(
+        content=ui.Container(width=0, height=0),
+        items=cell_menu_items,
+        key="cell-menu",
+        on_select=_close_cell_menu,
+        on_dismiss=_close_cell_menu,
+    )
+    cell_menu_holder_ref.current = cell_menu_holder
+
     # ---- 渲染：列头 ----
     columns: list = []
     for ci in range(col_count):
@@ -762,15 +829,16 @@ def TableView(
                 # 之间有 column_spacing 的缝隙，逐格铺色会断成一串小方块，看不出是一列。
                 bgcolor=_safe_color(c.link, 0.10) if ci == active_ci else None,
             )
-            label = ui.ContextMenu(
-                content=ui.GestureDetector(
-                    content=inner,
-                    on_tap=lambda e, ci=ci: _start_edit(header_idx, ci),
-                    # 编辑区内的点击入口一律文本选择光标（表头同样是"点进去改字"，
-                    # 不是跳链接）；DataColumn 默认的 clickable 光标在外层，最内层优先。
-                    mouse_cursor=ui.MouseCursor.TEXT,
+            label = ui.GestureDetector(
+                content=inner,
+                on_tap=lambda e, ci=ci: _start_edit(header_idx, ci),
+                # 右键：请求共享单元格菜单（不再每格预建一套菜单控件）
+                on_secondary_tap_down=(
+                    lambda e, ci=ci: _request_cell_menu(header_idx, ci, True, e)
                 ),
-                secondary_items=_cell_context_items(header_idx, ci, is_header=True),
+                # 编辑区内的点击入口一律文本选择光标（表头同样是"点进去改字"，
+                # 不是跳链接）；DataColumn 默认的 clickable 光标在外层，最内层优先。
+                mouse_cursor=ui.MouseCursor.TEXT,
             )
         columns.append(ui.DataColumn(label=label))
 
@@ -830,11 +898,12 @@ def TableView(
                 # 手势识别器，既不抢 DataCell.on_tap 的整格命中，又因"最内层优先"
                 # 把内容区光标钉成文本选择样式。
                 content = ui.GestureDetector(
-                    content=ui.ContextMenu(
-                        content=inner,
-                        secondary_items=_cell_context_items(
-                            source_li, ci, is_header=False
-                        ),
+                    content=inner,
+                    # 右键：请求共享单元格菜单（不再每格预建一套菜单控件）
+                    on_secondary_tap_down=(
+                        lambda e, li=source_li, ci=ci: _request_cell_menu(
+                            li, ci, False, e
+                        )
                     ),
                     mouse_cursor=ui.MouseCursor.TEXT,
                 )
@@ -1117,7 +1186,8 @@ def TableView(
     # 扁平化：无阴影，边界只有一条 1px 线（`block_edging`）；圆角与代码块卡片同值。
     content = ui.Container(
         content=ui.Column(
-            controls=[toolbar, table],
+            # 末项：单元格右键菜单共享载体（零尺寸，不占布局）
+            controls=[toolbar, table, cell_menu_holder],
             spacing=0,
         ),
         width=float("inf"),

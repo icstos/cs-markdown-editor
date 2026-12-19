@@ -215,10 +215,9 @@ def test_popup_menu_theme_is_wired_into_page_themes():
 def test_sidebar_file_menu_is_compact_and_marks_delete_danger():
     actions: list[tuple[str, str]] = []
     path = "C:/proj/a.md"
-    menu = _widgets._wrap_context_menu(
-        ui.Container(), path, False, lambda action, p: actions.append((action, p))
+    items = _widgets.file_context_items(
+        path, False, lambda action, p: actions.append((action, p))
     )
-    items = menu.secondary_items
     rows = [i for i in items if not is_separator(i)]
     seps = [i for i in items if is_separator(i)]
 
@@ -244,10 +243,10 @@ def test_sidebar_file_menu_is_compact_and_marks_delete_danger():
 
 def test_sidebar_folder_menu_is_compact():
     """文件夹菜单：无「比较 / 创建副本」项，其余与文件菜单同一套紧凑样式。"""
-    menu = _widgets._wrap_context_menu(
-        ui.Container(), "C:/proj/dir", True, lambda action, path: None
+    items = _widgets.file_context_items(
+        "C:/proj/dir", True, lambda action, path: None
     )
-    rows = [i for i in menu.secondary_items if not is_separator(i)]
+    rows = [i for i in items if not is_separator(i)]
     labels = [item_label(i) for i in rows]
     assert "选择以进行比较" not in labels
     assert "创建副本" not in labels

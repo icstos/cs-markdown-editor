@@ -4,6 +4,35 @@
 
 ## [未发布]
 
+### 2026-12-19 右键菜单性能：菜单改成右键那一刻才构（文件树 / 表格），不再每行每格预建
+
+诉求原文：「优化右键菜单性能，保证极速响应」
+
+#### 问题（先量再改）
+
+右键菜单此前是**每一行 / 每一格**预建一套 `ContextMenu`（14 项 ≈ 52 个控件）：
+
+- 文件树 300 个文件 → 300 套菜单 ≈ **1.5 万个控件**随行一起构出来、发给客户端：实测「300 行出现」要 **~1.25s**，其中 **~1.08s** 全花在菜单控件上；
+- 8 列 × 20 行的表一次渲染跑 **1659 次 `menu_item`**（~525ms）——每次选格 / 进入编辑触发重渲染都要白付一遍。
+
+而这些菜单只有用户真去右键那一刻才看得到。
+
+#### 改动：惰性构建 + 一份共享菜单载体
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/_widgets.py` | 拆出 `file_context_items(path, is_dir, on_action, compare_source)`（纯条目工厂，只在右键时调）；`_wrap_context_menu` 变成「右键触发器」GestureDetector（`on_secondary_tap_down` → 上报目标，置 `inner_active`、先聚焦该行）；`_wrap_row_gesture` 增加 `on_secondary` 参数（拖拽模式下 DragTarget 吞掉行内 GD 的右键 → 请求挂在这一层） |
+| `views/sidebar.py` | Sidebar 持有 state（`row_menu` = 目标 + 指针位置 + seq）+ ref + 一份零尺寸共享载体 `ContextMenu(key="row-menu")`（挂在文件面板 Column 末尾）；行右键 → `_request_row_menu` 记目标 → 重渲染（行控件命中 RowCache，只有 1 份菜单是新控件）→ `use_effect` 调 `holder.open(global_position=指针)`；`on_select / on_dismiss` → 清目标并复位 `inner_active` 分流标志（否则下一次右键空白区会被吞掉）；只在该行被右键时才调 `file_context_items` |
+| `views/table_view.py` | 同一套：单元格的 `ContextMenu` 换成 `GestureDetector(on_secondary_tap_down=…)`，TableView 持有 `cell_menu` state + 共享载体 `ContextMenu(key="cell-menu")` + effect open；表头 / 数据格共用 |
+| `tests/test_context_menu_lazy.py`（新） | 护栏：未右键时不预建任何菜单（树里只有两份共享载体、items 为空）；右键 → 条目出现 + open 到指针位置 + 点「打开」照常打开文件；关闭后条目清空且空白区右键菜单仍能弹；触发器只上报事件不携带菜单项 |
+| `tests/test_context_menu_style.py` / `tests/test_table_view_native.py` | 改走 `file_context_items` / 右键触发器模拟（原来直接取每格 `ContextMenu.secondary_items`） |
+
+#### 效果（进程内渲染实测）
+
+- 文件树 300 个文件：「行出现」**1255ms → 约 430ms**（菜单 0 预建；耗时回到行控件本身）；
+- 表格 8 列 × 20 行：渲染 **~525ms → ~98ms**，`menu_item` 调用 1659 → 3；
+- 真机（桌面客户端）核验：行右键菜单、表头 / 数据格右键菜单照常弹出且位置正确；行菜单 Esc 关闭后空白区右键菜单照常弹；点「打开」正常打开文件。
+
 ### 2026-12-19 文件树右键菜单改用标签右键菜单的样式（同一套浮层语言）
 
 诉求原文：「功能区文件上的右键菜单样式风格参考标签的，保持整体一致性、美观、大气、清晰」

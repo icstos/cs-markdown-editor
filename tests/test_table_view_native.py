@@ -18,6 +18,7 @@
 """
 
 import sys
+import types
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
@@ -30,7 +31,7 @@ from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
 from cs_markdown_editor.parser import parse_markdown
 from cs_markdown_editor.views import table_view as tv
 from cs_markdown_editor.views._menu_items import ITEM_HEIGHT, is_separator, item_label
-from tests.harness import RenderHarness, invoke
+from tests.harness import RenderHarness, invoke, walk
 
 CONTENT_WIDTH = 800.0
 # 4 列（左 / 中 / 左 / 右）、3 行（1 表头 + 2 数据）
@@ -448,33 +449,69 @@ def test_delete_table_button_emits_op():
         assert ("delete_table", {"table_start": 0}) in ops, ops
 
 
-def _descend_to_context_menu(node):
-    """沿 content 向下找到第一个 ContextMenu。
+def _secondary_trigger(node):
+    """沿 content 向下找单元格的「右键触发器」GestureDetector（on_secondary_tap_down）。
 
-    数据单元格的 content 外面还套着一层**只设光标、不绑事件**的 GestureDetector
-    （把 DataCell 写死的 clickable 光标钉成文本选择样式），右键菜单在它里面。
+    右键菜单已改为**惰性构建**（不再每格预建一套菜单控件）：单元格只挂一个
+    GestureDetector 上报右键 → 组件的 state 记下目标 → 共享菜单载体（key="cell-menu"）
+    的 items 随之换成该格的条目 → effect 调 open()。
     """
-    for _ in range(4):
-        if isinstance(node, ft.ContextMenu):
+    for _ in range(5):
+        if (
+            isinstance(node, ft.GestureDetector)
+            and node.on_secondary_tap_down is not None
+        ):
             return node
         node = getattr(node, "content", None)
         if node is None:
             break
-    raise AssertionError("未找到单元格的右键菜单")
+    raise AssertionError("未找到单元格的右键触发器")
+
+
+def _cell_menu_holder(h: RenderHarness) -> ft.ContextMenu:
+    """共享单元格菜单载体（全表一份，零尺寸挂在卡片 Column 末尾）。"""
+    menus = [
+        n for n in walk(h.tree)
+        if isinstance(n, ft.ContextMenu) and getattr(n, "key", None) == "cell-menu"
+    ]
+    assert len(menus) == 1, f"应有且仅有一份共享单元格菜单载体，实际 {len(menus)}"
+    return menus[0]
+
+
+def _right_click_menu_items(h: RenderHarness, node) -> list:
+    """对单元格（或表头）模拟右键 → 返回共享载体里该格的菜单条目。
+
+    注意：`walk` 只沿 content/controls/actions/title 下钻，`DataRow.cells` /
+    `DataColumn.label` 不在其中 → 节点的触发器与菜单载体都要从 DataTable 对象上取。
+    """
+    trigger = _secondary_trigger(node)
+    evt = types.SimpleNamespace(
+        global_position=types.SimpleNamespace(x=10.0, y=20.0)
+    )
+    h.interact(invoke, trigger.on_secondary_tap_down, evt)
+    return _cell_menu_holder(h).items
+
+
+def test_cell_menus_are_built_lazily_on_right_click():
+    """右键菜单惰性构建：未右键时共享载体为空；右键某格后才出现该格条目。
+
+    性能护栏：旧做法每格预建一套 ContextMenu（8 列 × 20 行 ≈ 1659 次 menu_item、
+    实测 ~525ms）——菜单却只在右键那一刻才看得到。
+    """
+    with _rendered() as (h, _ops):
+        assert _cell_menu_holder(h).items == [], "未右键时不应预建任何菜单项"
+        items = _right_click_menu_items(h, _cell(h, 0, 0).content)
+        assert items, "右键单元格后共享菜单载体应换上该格的条目"
 
 
 def test_context_menu_has_delete_table():
     """右键菜单最后一项是「删除表格」（用分隔线与删行/删列隔开）。"""
     with _rendered() as (h, _ops):
-        # 注意：`walk` 只沿 content/controls/actions/title 下钻，**不会进入**
-        # `DataRow.cells` / `DataColumn.label`，所以右键菜单必须从 DataTable 对象上
-        # 直接取（不能靠 h.find）。
-        menus = [
-            _descend_to_context_menu(_cell(h, 0, 0).content),  # 数据单元格的右键菜单
-            _descend_to_context_menu(_data_table(h).columns[2].label),  # 表头
-        ]
-        for menu in menus:
-            items = menu.secondary_items
+        for node in (
+            _cell(h, 0, 0).content,  # 数据单元格
+            _data_table(h).columns[2].label,  # 表头
+        ):
+            items = _right_click_menu_items(h, node)
             # 菜单项文字在自绘 Row 里（views/_menu_items.menu_item），用工厂的
             # item_label 取回；分隔线（is_separator）item_label 返回 ""。
             labels = [item_label(i) for i in items if not is_separator(i)]
@@ -485,8 +522,8 @@ def test_context_menu_has_delete_table():
 def test_context_menu_items_are_compact_and_deletes_are_marked_danger():
     """右键菜单项：32 行高 / 图标 + 文字 / 删除类动作走错误色。"""
     with _rendered() as (h, _ops):
-        menu = _descend_to_context_menu(_cell(h, 0, 0).content)
-        rows = [i for i in menu.secondary_items if not is_separator(i)]
+        items = _right_click_menu_items(h, _cell(h, 0, 0).content)
+        rows = [i for i in items if not is_separator(i)]
         assert rows
         for item in rows:
             assert item.height == ITEM_HEIGHT

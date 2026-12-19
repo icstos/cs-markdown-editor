@@ -7,6 +7,7 @@
 
 import os
 from collections.abc import Callable
+from typing import Any
 
 import ui
 
@@ -17,17 +18,13 @@ from cs_markdown_editor.views.native_scope import native_focus_hooks
 # ---- 通用控件工厂 ----
 
 
-def _wrap_context_menu(
-    content: ui.Control,
+def file_context_items(
     path: str,
     is_dir: bool,
     on_action: Callable[[str, str], None],
     compare_source: str | None = None,
-    key: str | None = None,
-    menu_state: dict | None = None,
-    on_focus: Callable[[], None] | None = None,
-) -> ui.ContextMenu:
-    """将列表项包裹在右键菜单中。
+) -> list[ui.PopupMenuItem]:
+    """文件 / 文件夹行的右键菜单条目（**惰性构建**：只在右键那一刻调一次）。
 
     文件菜单：打开 / 选择以进行比较 / 与已选项目进行比较 /
             新建文件 / 新建文件夹 / 复制路径 / 打开文件位置 / 重命名 / 创建副本 / 删除
@@ -35,12 +32,10 @@ def _wrap_context_menu(
     （文件夹无"比较"和"创建副本"）
     「打开」语义：文件 → 编辑器（.md）/ 系统默认程序（非 .md）；文件夹 → 资源管理器打开。
     compare_source 非空时，文件项显示「与已选项目进行比较」。
-    key 透传至 ft.ContextMenu，供 ListView 按路径复用项实例（虚拟化 reconciliation）。
 
-    menu_state 非空时（工作区模式，外层有空白菜单 GestureDetector），用
-    GestureDetector 监听 on_secondary_tap_down（按下阶段）置 inner_active 标志位，
-    供外层在 on_secondary_tap_up（抬起阶段）判断右键是否命中文件项——
-    避免右键文件项时内外两层菜单同时弹出。
+    性能：这套条目（14 项 ≈ 52 个控件）不随每一行预建——旧做法 300 个文件要白付
+    1.5 万个控件（首次渲染 ~1.2s 里 1.1s 花在这上面）；现在只在右键时对「被右键的
+    那一行」构一次（~1ms）。样式口径见 views._menu_items。
     """
     # 菜单项统一走 _menu_items 工厂（32px 行高 / 16 图标 / 14 号字 / 危险色），
     # 与标签右键菜单（cs-ui AdvancedTabs）同一套比例，不再逐项手写 PopupMenuItem。
@@ -130,44 +125,40 @@ def _wrap_context_menu(
             danger=True,
         )
     )
+    return items
 
-    if menu_state is None:
-        # 最近文件列表模式：无外层空白菜单，保持默认自动触发即可（
-        # 可选 on_focus：右键按下时先把焦点落到该行，随后 F2 才有作用对象）。
-        content_ctl = content
-        if on_focus is not None:
-            content_ctl = ui.GestureDetector(
-                content=content,
-                on_secondary_tap_down=lambda _e: on_focus(),
-            )
-        return ui.ContextMenu(
-            content=content_ctl,
-            secondary_items=items,
-            key=key,
-        )
 
-    # 工作区模式：行菜单由 ContextMenu 原生 down 触发（Listener 实现）。
-    # 此标志 GD 仅在非拖拽模式生效（拖拽模式下被行 DragTarget 吞掉，天然
-    # 失效但无害——行/空白分流由手势竞技场与行占位 GD 完成，见 _wrap_row_gesture）。
-    # 回调仅置标志位，不消费事件，不影响左键点击与列表滚动。
-    def _on_inner_secondary(_e):
-        menu_state["inner_active"] = True
+def _wrap_context_menu(
+    content: ui.Control,
+    on_menu: Callable[[Any], None],
+    *,
+    key: str | None = None,
+    menu_state: dict | None = None,
+    on_focus: Callable[[], None] | None = None,
+) -> ui.GestureDetector:
+    """把行包成「右键菜单触发器」：只挂 secondary_tap_down，不预建菜单项。
+
+    右键按下 → ``on_menu(e)``（e 带 global_position）→ 调用方（Sidebar）构菜单并
+    打开共享菜单载体（见 ``Sidebar._request_row_menu``）；菜单控件只保留一份，
+    不再每行一份。
+
+    on_focus：右键时先把焦点落到该行（随后 F2 才有作用对象）。
+    menu_state：工作区模式（外层有空白菜单 GestureDetector）下置 inner_active 标志，
+    供外层判断右键是否命中文件项——避免右键文件项时内外两层菜单同时弹出。
+    key 透传至 GestureDetector，供 ListView 按路径复用行实例（虚拟化 reconciliation）。
+    """
+
+    def _on_secondary(e):
+        if menu_state is not None:
+            menu_state["inner_active"] = True
         if on_focus is not None:
             on_focus()
+        on_menu(e)
 
-    def _on_inner_close(_e):
-        menu_state["inner_active"] = False
-
-    detector = ui.GestureDetector(
+    return ui.GestureDetector(
         content=content,
-        on_secondary_tap_down=_on_inner_secondary,
-    )
-    return ui.ContextMenu(
-        content=detector,
-        secondary_items=items,
+        on_secondary_tap_down=_on_secondary,
         key=key,
-        on_dismiss=_on_inner_close,
-        on_select=_on_inner_close,
     )
 
 
@@ -191,13 +182,13 @@ def _wrap_blank_context_menu(
     - holder：零尺寸 ContextMenu 载体，不参与命中测试（自动触发物理上不可能），
       仅在 open() 时显示 items——不依赖客户端对 secondary_trigger=None 的支持。
 
-    行/空白分流机制（拖拽模式）：行级菜单由行 ContextMenu 原生 down 触发
-    （Listener 实现，不受 DragTarget 影响）；行的最外层「竞技场占位 GD」
-    （见 _wrap_row_gesture）以更深的识别器在右键行时赢得手势竞技场，本 GD
-    被竞技场拒绝——只有右键空白区域时本 GD 才是唯一识别器而获胜并弹菜单。
+    行/空白分流机制（拖拽模式）：行的最外层「竞技场占位 GD」（见
+    _wrap_row_gesture）以更深的识别器在右键行时赢得手势竞技场，本 GD 被竞技场
+    拒绝——只有右键空白区域时本 GD 才是唯一识别器而获胜并弹菜单。行的右键菜单
+    请求走 _wrap_context_menu 的 GD / 共享菜单载体（惰性构建），不再每行预建一套。
 
     inner_active 标志为非拖拽模式的兜底（无 DragTarget 时行内标志 GD 存活，
-    置位后此处跳过；行菜单 on_dismiss/on_select 复位，无残留）。
+    置位后此处跳过；行菜单关闭时由 Sidebar 的 on_row_menu_close 复位，无残留）。
     """
     items: list[ui.PopupMenuItem] = [
         menu_item(
@@ -368,23 +359,27 @@ def _wrap_drop_target(
     )
 
 
-def _wrap_row_gesture(row: ui.Control, key: str | None = None) -> ui.GestureDetector:
+def _wrap_row_gesture(
+    row: ui.Control,
+    key: str | None = None,
+    on_secondary: Callable[[Any], None] | None = None,
+) -> ui.GestureDetector:
     """行级「竞技场占位」GestureDetector（拖拽模式下行的最外层包装）。
 
-    背景（Flet / Flutter 实测行为）：DragTarget 会吞掉其子孙
-    GestureDetector 的右键 tap 识别器——行内各 GD 的 secondary_tap_down
-    均无法送达 Python；行级菜单靠 ContextMenu 原生 down 触发（Listener
-    实现，不受影响）。但若行上无任何存活的 secondary tap 识别器，右键行
-    时外层空白菜单 GD 将成为手势竞技场中唯一识别器而获胜，误弹空白菜单。
+    背景（Flet / Flutter 实测行为）：DragTarget 会吞掉其子孙 GestureDetector
+    的右键 tap 识别器——行内各 GD 的 secondary_tap_down 均无法送达 Python。
+    因此拖拽模式下行的右键菜单请求挂在这一层（on_secondary）。此 GD 位于行
+    DragTarget 外层（识别器存活）、比外层空白菜单 GD 更深（先加入竞技场，
+    右键行时获胜）——外层空白 GD 被竞技场拒绝，空白菜单只在真正的空白区域
+    触发。key 供 ListView 按路径复用行实例（虚拟化 reconciliation）。
 
-    此占位 GD 位于行 DragTarget 外层（识别器存活）、比外层空白菜单 GD
-    更深（先加入竞技场，右键行时获胜），回调为空操作——实际菜单由行级
-    ContextMenu 原生弹出，外层空白 GD 被竞技场拒绝，空白菜单只在真正
-    的空白区域触发。key 供 ListView 按路径复用行实例（虚拟化 reconciliation）。
+    on_secondary=None 时退化为无操作占位（只需赢得竞技场、不需要弹菜单的场景）。
     """
     return ui.GestureDetector(
         content=row,
-        on_secondary_tap_down=lambda _e: None,
+        on_secondary_tap_down=(
+            on_secondary if on_secondary is not None else (lambda _e: None)
+        ),
         key=key,
     )
 

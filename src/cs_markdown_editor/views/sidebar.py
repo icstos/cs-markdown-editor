@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import os
 from collections.abc import Callable
+from typing import Any
 
 import ui
 
@@ -73,6 +74,7 @@ from cs_markdown_editor.views._widgets import (
     _wrap_draggable,
     _wrap_drop_target,
     _wrap_row_gesture,
+    file_context_items,
 )
 from cs_markdown_editor.views.native_scope import (
     DOMAIN_FILE_RENAME,
@@ -380,13 +382,23 @@ def _render_files_panel(
     # 行内输入框（重命名 / 新建共用）的控件引用：Sidebar 的 effect 据此主动聚焦
     inline_field_ref: ui.Ref | None = None,
     on_filter_focus: Callable[[], None] | None = None,
+    # ---- 行右键菜单（惰性构建 + 共享载体）----
+    # row_menu_items：当前「被右键的那一行」的菜单条目（Sidebar 构好传入；未右键时为空）。
+    # row_menu_holder_ref：零尺寸 ContextMenu 载体引用（Sidebar 的 effect 据此 open()）。
+    # on_row_menu_request(path, is_dir, e)：行右键 → Sidebar 记录菜单目标 + 指针位置。
+    # on_row_menu_close(e)：菜单选中 / 关闭 → Sidebar 清空目标（释放菜单控件）。
+    row_menu_items: list | None = None,
+    row_menu_holder_ref: ui.Ref | None = None,
+    on_row_menu_request: Callable[[str, bool, Any], None] | None = None,
+    on_row_menu_close: Callable[[Any], None] | None = None,
 ) -> ui.Control:
     """文件面板：有根目录显示文件树+过滤；否则显示最近文件列表。
 
     文件树扫描与扁平化由 Sidebar 异步预计算后传入（flat），本函数仅负责
     渲染：根目录模式渲染搜索框 + ListView（虚拟化，仅构建可见行）；
-    无根目录模式渲染最近文件 ListView。每个文件/文件夹项包裹
-    ft.ContextMenu 提供右键菜单；compare_source 非空时文件项显示「比较」。
+    无根目录模式渲染最近文件 ListView。每个文件/文件夹项的右键由行上的
+    GestureDetector 上报给 Sidebar（row_menu_items 惰性构建 + 一份共享菜单载体）；
+    compare_source 非空时文件项显示「比较」。
     flat 为空且 root_dir 存在时显示「无匹配 / 无文件」或异步加载提示。
 
     VSCode 风格文件树：
@@ -450,6 +462,15 @@ def _render_files_panel(
                 _h(e)
 
         return _on_click
+
+    def _menu_request(path: str | None, is_dir: bool) -> Callable[[Any], None]:
+        """行右键 → 请求弹菜单（只上报「哪一行 + 指针位置」，菜单控件由 Sidebar 共享一份）。"""
+
+        def _on_menu(e):
+            if on_row_menu_request is not None:
+                on_row_menu_request(path or "", is_dir, e)
+
+        return _on_menu
 
     def _name_field(path: str | None) -> ui.Control | None:
         """正在重命名的行：名称控件换成预填全选输入框；其余行为 None。
@@ -564,10 +585,7 @@ def _render_files_panel(
                         focused=is_focused,
                         editing=editing,
                     ),
-                    p,
-                    is_dir=False,
-                    on_action=on_file_context_action,
-                    compare_source=compare_source,
+                    _menu_request(p, False),
                     key=f"recent-{p}",
                     on_focus=(
                         (lambda p=p: on_focus_item(p))
@@ -793,12 +811,10 @@ def _render_files_panel(
                     icon_color=icon_color,
                     drag_enabled=drag_enabled,
                 ) -> ui.Control:
+                    _menu_req = _menu_request(abspath, False)
                     inner = _wrap_context_menu(
                         _file_row(**row_args),
-                        abspath or "",
-                        is_dir=False,
-                        on_action=on_file_context_action,
-                        compare_source=compare_source,
+                        _menu_req,
                         key=f"tree-{abspath}" if not drag_enabled else None,
                         menu_state=menu_state,
                         on_focus=(
@@ -829,6 +845,8 @@ def _render_files_panel(
                                 _set_hl,
                             ),
                             key=f"tree-{abspath}",
+                            # 拖拽模式下 DragTarget 吞掉行内 GD 的右键 → 菜单请求挂这层
+                            on_secondary=_menu_req,
                         )
                     return inner
 
@@ -889,11 +907,10 @@ def _render_files_panel(
                     dir_row = _dir_row(**dir_args)
                     if highlighted:
                         dir_row.bgcolor = ui.Colors.with_opacity(0.18, c.link)
+                    _menu_req = _menu_request(abspath, True)
                     inner = _wrap_context_menu(
                         dir_row,
-                        abspath or "",
-                        is_dir=True,
-                        on_action=on_file_context_action,
+                        _menu_req,
                         key=f"tree-{abspath}" if not drag_enabled else None,
                         menu_state=menu_state,
                         on_focus=(
@@ -921,6 +938,8 @@ def _render_files_panel(
                                 _set_hl,
                             ),
                             key=f"tree-{abspath}",
+                            # 拖拽模式下 DragTarget 吞掉行内 GD 的右键 → 菜单请求挂这层
+                            on_secondary=_menu_req,
                         )
                     return inner
 
@@ -1002,6 +1021,20 @@ def _render_files_panel(
             )
         )
 
+    # 行右键菜单共享载体（零尺寸、不占布局、不可命中）：全列表只这一份菜单控件，
+    # 不再每一行预建一套（300 行 ≈ 1.5 万控件 → 1 份 ≈ 52 个）；右键时由 Sidebar
+    # 换掉 items 再 effect open()。
+    row_menu_holder: ui.Control | None = None
+    if row_menu_holder_ref is not None:
+        row_menu_holder = ui.ContextMenu(
+            content=ui.Container(width=0, height=0),
+            items=list(row_menu_items or []),
+            key="row-menu",
+            on_select=on_row_menu_close,
+            on_dismiss=on_row_menu_close,
+        )
+        row_menu_holder_ref.current = row_menu_holder
+
     return ui.Column(
         controls=[
             *header_controls,
@@ -1019,6 +1052,8 @@ def _render_files_panel(
             body,
             # 空白菜单零尺寸载体（不占布局、不可命中），供手动 open() 显示
             *( [blank_holder] if blank_holder is not None else [] ),
+            # 行菜单共享载体（同上，零尺寸）
+            *( [row_menu_holder] if row_menu_holder is not None else [] ),
         ],
         spacing=0,
         expand=True,
@@ -1597,6 +1632,63 @@ def Sidebar(
     create_token_ref = ui.use_ref(0)
     focused_path_ref.current = focused_path
     creating_ref.current = creating
+
+    # ---- 行右键菜单：惰性构建 + 共享载体（性能）----
+    # 旧做法：每行预建一套 ContextMenu（14 项 ≈ 52 个控件）。300 个文件 = 1.5 万个
+    # 控件随行一起构出来并发给客户端（实测首次渲染 1207ms，其中 ~1076ms 全花在
+    # 菜单控件上——菜单却要等用户真去右键才看得到）。
+    # 现在：行只挂 GestureDetector 上报右键 → 记下「哪一行 + 指针位置」→ 重渲染
+    # （行控件命中 RowCache，只有 1 份菜单是新控件）→ effect 调共享载体 open()。
+    # row_menu：None 或 {"path", "is_dir", "pos", "seq"}（seq 连点同一行也要重开）。
+    row_menu, set_row_menu = ui.use_state(None)
+    row_menu_ref = ui.use_ref(None)
+    row_menu_ref.current = row_menu
+    row_menu_seq_ref = ui.use_ref(0)
+    row_menu_holder_ref = ui.use_ref(None)
+
+    def _request_row_menu(path: str, is_dir: bool, e) -> None:
+        """行右键：记下菜单目标 + 指针位置（菜单控件与 open 由 effect 做）。
+
+        指针位置存事件里那个 global_position 对象本身（flet 的 Offset），effect 里
+        原样传回 open() —— 这样菜单正好弹在右键的那一点。
+        """
+        row_menu_seq_ref.current += 1
+        set_row_menu({
+            "path": path or "",
+            "is_dir": bool(is_dir),
+            "pos": getattr(e, "global_position", None),
+            "seq": row_menu_seq_ref.current,
+        })
+
+    def _close_row_menu(_e=None) -> None:
+        """菜单选中 / 关闭：清空目标（菜单控件随之释放，不留在树里）。
+
+        同时复位行 / 空白右键分流标志 ``menu_state["inner_active"]``：行右键时由行
+        GD 置位（防外层空白 GD 同时弹菜单），旧实现靠行 ContextMenu 的 on_select /
+        on_dismiss 复位；现在菜单是共享载体，就在同一个「菜单关闭」回调里复位。
+        """
+        session = _panel_session_ref.current
+        if session is not None:
+            session["menu_state"]["inner_active"] = False
+        if row_menu_ref.current is not None:
+            set_row_menu(None)
+
+    async def _open_row_menu():
+        """菜单目标变化（seq 变）→ 共享载体在下一次渲染后 open() 到指针位置。
+
+        谓词放在 effect 里（不是右键回调里直接 open）：open 前必须先让带新 items 的
+        载体渲染并下发到客户端，否则弹出的会是上一份（或空）菜单。
+        """
+        target = row_menu
+        if target is None:
+            return
+        holder = row_menu_holder_ref.current
+        if holder is None:
+            return
+        with contextlib.suppress(Exception):
+            await holder.open(global_position=target["pos"])
+
+    ui.use_effect(_open_row_menu, [row_menu["seq"] if row_menu else 0])
 
     # 行内输入框引用（重命名 / 行内新建共用）：进入修改态后由 effect 主动聚焦。
     # autofocus 不够用——Flutter 的 autofocus 只在焦点域里没有其他焦点时才生效，
@@ -2466,6 +2558,8 @@ def Sidebar(
         "on_create_change": _on_create_change,
         "on_create_commit": _commit_inline_create,
         "on_filter_focus": _clear_focus,
+        "on_row_menu_request": _request_row_menu,
+        "on_row_menu_close": _close_row_menu,
     }
     _PANEL_CB_KEYS = (
         "set_file_filter", "on_open_file", "on_file_context_action",
@@ -2473,6 +2567,7 @@ def Sidebar(
         "on_file_drop", "set_highlight_dir", "on_focus_item",
         "on_rename_change", "on_rename_commit",
         "on_create_change", "on_create_commit", "on_filter_focus",
+        "on_row_menu_request", "on_row_menu_close",
     )
 
     def _make_panel_cbs():
@@ -2498,6 +2593,16 @@ def Sidebar(
 
     # ---- 面板选择 ----
     if active_panel == "files":
+        # 行右键菜单条目：只有「右键目标非空」时才构（~1ms），平时是空列表
+        # （不再每行预建一套菜单控件，见 _request_row_menu 上方注释）。
+        row_menu_items: list = []
+        if row_menu is not None and on_file_context_action is not None:
+            row_menu_items = file_context_items(
+                row_menu["path"],
+                row_menu["is_dir"],
+                on_file_context_action,
+                compare_source,
+            )
         panel: ui.Control = _render_files_panel(
             file_path,
             recent_files,
@@ -2537,6 +2642,10 @@ def Sidebar(
             on_create_commit=_panel_cbs["on_create_commit"],
             inline_field_ref=inline_field_ref,
             on_filter_focus=_panel_cbs["on_filter_focus"],
+            row_menu_items=row_menu_items,
+            row_menu_holder_ref=row_menu_holder_ref,
+            on_row_menu_request=_panel_cbs["on_row_menu_request"],
+            on_row_menu_close=_panel_cbs["on_row_menu_close"],
         )
     elif active_panel == "git" and git_panel is not None:
         # 源代码管理：控件树由 App 构造（状态与差异视图 / 状态栏共享），

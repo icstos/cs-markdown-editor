@@ -2260,7 +2260,8 @@ def Sidebar(
         active = renaming_active_ref.current
         if active is not None:
             if _path_is_same(active, target):
-                return False
+                # 已在改这一行：视为已处理（保持输入态，不触发调用方回退弹窗）
+                return True
             _commit_inline_rename()  # 先提交上一个，再改目标行
         # 键盘焦点在别的原生输入框（搜索 / 对话框等）时不得误触：仅允许无焦点域
         # 或本重命名输入框自身的 token。
@@ -2282,8 +2283,9 @@ def Sidebar(
         set_renaming_path(target)
         return True
 
-    def _rename_focused() -> None:
-        _request_rename_path(None)
+    def _rename_focused() -> bool:
+        """F2：让当前焦点行进入原位重命名；成功（或已在改该行）返回 True。"""
+        return _request_rename_path(None)
 
     def _dir_is_visible(dir_path: str | None) -> bool:
         """目录当前是否在文件树里有行（根目录自身视为可见）。"""

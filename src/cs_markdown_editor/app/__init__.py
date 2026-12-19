@@ -851,11 +851,55 @@ def App():
 
     # ---- 文件树动作桥接（F2 重命名 / 右键原位重命名 / Esc 取消 / 清焦点）----
     def _make_rename_focused_item():
+        def _current_editor_file_path() -> str | None:
+            """当前焦点编辑视口正在编辑的文件路径（未保存的新文件返回 None）。"""
+            ts = tabs_ref.current
+            if not ts:
+                return None
+            if is_diff_tab_ref.current:
+                ai = active_index_ref.current
+                if not (0 <= ai < len(ts)):
+                    return None
+                tab = ts[ai]
+                return (
+                    tab.get("right_path")
+                    if diff_active_pane_ref.current == 1
+                    else tab.get("left_path")
+                )
+            # 拆分时按焦点视口取对应组的激活标签（非拆分 active_pane 恒为 0）
+            gi = 1 if active_pane_ref.current == 1 else 0
+            idx = (
+                active_index_right_ref.current
+                if gi == 1
+                else active_index_left_ref.current
+            )
+            if not (0 <= idx < len(ts)):
+                idx = active_index_ref.current
+            if not (0 <= idx < len(ts)):
+                return None
+            tab = ts[idx]
+            if tab.get("type") == "diff":
+                return (
+                    tab.get("right_path")
+                    if diff_active_pane_ref.current == 1
+                    else tab.get("left_path")
+                )
+            return tab.get("file_path")
+
         def _rename():
+            # 1) 焦点在文件树行上：重命名聚焦的文件/文件夹（原有语义）
             actions = sidebar_tree_ref.current
             fn = actions.get("rename_focused") if actions else None
-            if fn is not None:
-                fn()
+            if fn is not None and fn():
+                return
+            # 2) 焦点在编辑区（侧边栏无焦点行）：重命名当前编辑的文件。
+            #    优先侧边栏原位输入框，侧边栏不可用（关闭 / 非文件面板 / 未在树中
+            #    可见）时由同一入口回退重命名对话框——与右键「重命名」一致。
+            path = _current_editor_file_path()
+            if not path:
+                return
+            with contextlib.suppress(Exception):
+                ctx.on_sidebar_context_action("rename", path)
         return _rename
 
     def _make_request_sidebar_rename():

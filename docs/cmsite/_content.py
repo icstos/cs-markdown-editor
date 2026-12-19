@@ -354,7 +354,6 @@ class TechItem:
 TECH_STACK: tuple[TechItem, ...] = (
     TechItem("cs-ui", "1.2 dev", "唯一 UI 门面：flet 1.2 声明式原语 + 公共组件"),
     TechItem("flet", "1.2 dev", "声明式 UI：@ft.component / use_state / observable / memo"),
-    TechItem("mistune", ">= 3.3.4", "行内与块级解析、HTML 导出"),
     TechItem("font_shaper", "内置", "原生 OpenType 整形：自己解析字体 cmap / hmtx / GSUB / GPOS，零第三方依赖"),
     TechItem("Pygments", ">= 2.19", "代码分词，未知语言回退纯文本"),
     TechItem("image_size", "内置", "原生读图片格式与尺寸：只读文件头，不解码、不依赖图像库"),
@@ -370,7 +369,7 @@ pip install -e .
 python main.py
 
 # 方式二：只装运行时依赖
-pip install "cs-ui>=1.2.0.dev0,<1.3" mistune pygments watchdog
+pip install "cs-ui>=1.2.0.dev0,<1.3" pygments watchdog
 python main.py"""
 
 # ---------------------------------------------------------------------------
@@ -577,7 +576,7 @@ $$
 | 依赖 | 作用 | 版本 |
 | --- | --- | --- |
 | flet | 声明式 UI | 1.0.4 |
-| mistune | 解析 | 3.3.4 |
+| Markdown 解析（内置） | 行内语法树 + HTML 渲染 | — |
 | 原生 OpenType 整形（内置） | 文本测量 | — |
 
 行高恒定，整段内容放在悬停提示里，
@@ -617,7 +616,7 @@ ABOUT_FACTS: tuple[tuple[str, str], ...] = (
     ("作者", APP_COMPANY),
     ("组织", APP_AUTHOR),
     ("许可", APP_LICENSE),
-    ("技术栈", "Python · Flet · mistune · 原生 OpenType 整形"),
+    ("技术栈", "Python · Flet · 纯标准库解析 · 原生 OpenType 整形"),
 )
 
 FOOTER_NOTE = "这个介绍页也是 Flet 写的，配色和字体跟编辑器共用一套。"

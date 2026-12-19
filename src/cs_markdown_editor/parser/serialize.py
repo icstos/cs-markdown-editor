@@ -1,7 +1,7 @@
 """文档序列化与 HTML 导出。
 
 依赖项：
-- parser._engine（_get_html_md 惰性实例）
+- parser.html（markdown_to_html 纯 Python HTML 渲染器）
 - parser.block（parse_markdown）
 - models（BlockType / Document / SegType）
 
@@ -12,16 +12,16 @@
 
 设计要点：
 - serialize 直接拼接 line.raw，保证序列化稳定（不依赖 segments 重建）。
-- to_html 用惰性 _get_html_md：仅导出时才构造 mistune HTML 实例
-  （含 footnotes/task_lists 插件链），启动期不加载。
+- to_html 走纯 Python 渲染器（parser.html），无第三方依赖，与行内解析
+  共用同一套语法树，避免编辑器与导出行为分歧。
 - strip_markdown 用于 Ctrl+Shift+V 纯文本粘贴：解析 Markdown 后提取可见文本，
   seg.text 已去除行内语法标记（** / * / ` / $ 等），只需跳过块级前缀段
   并对围栏块（CODE/MATH/TABLE/TOC/HR）做特殊处理。
 """
 
 from cs_markdown_editor.models.document import BlockType, Document, SegType
-from cs_markdown_editor.parser._engine import _get_html_md
 from cs_markdown_editor.parser.block import parse_markdown
+from cs_markdown_editor.parser.html import markdown_to_html
 
 
 def serialize(doc: Document) -> str:
@@ -41,7 +41,7 @@ def serialize(doc: Document) -> str:
 
 def to_html(text: str) -> str:
     """Markdown 文本转 HTML（用于导出）。"""
-    return _get_html_md()(text)
+    return markdown_to_html(text)
 
 
 def strip_markdown(text: str) -> str:

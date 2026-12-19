@@ -935,7 +935,7 @@ def build_file_io_ops(ctx: FileIoEnv):
 
         fmt: html / docx / pdf（默认 html）
         对比标签不支持导出（两侧均可独立导出，请切到对应编辑标签）。
-        pandoc 不可用时，HTML 回退 mistune 渲染，docx/pdf 给出安装提示。
+        pandoc 不可用时，HTML 回退纯 Python 渲染，docx/pdf 给出安装提示。
         """
         if ctx.is_diff_tab_ref.current:
             ctx.show_snack("对比标签不支持导出，请切换到普通编辑标签")

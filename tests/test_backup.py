@@ -46,7 +46,7 @@ def _mock_doc(raw_lines: list[str]) -> MagicMock:
     """构造模拟 Document：仅需 .lines[i].raw 属性。
 
     backup._extract_first_line_preview 用 getattr(line, "raw", "") 读取，
-    用 MagicMock 比 parse_markdown 更轻量且不依赖 mistune。
+    用 MagicMock 比 parse_markdown 更轻量且不依赖 ui 模型层。
     """
     lines = [MagicMock(raw=raw) for raw in raw_lines]
     doc = MagicMock()

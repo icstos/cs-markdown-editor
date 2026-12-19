@@ -6,7 +6,7 @@
 - **技术栈与版本**：
   - Python ≥ 3.12（`requires-python`，模型层用 `StrEnum`）
   - **cs-ui ≥ 1.2.0.dev0，< 1.3**（唯一 UI 依赖；它自带受版本约束的 flet 1.2.x。声明式原语 `@ui.component` + `use_state`/`use_effect` + `@ui.observable`/`@ui.memo`，启动 `ui.run(main)` + `page.render(App)`；`ui.DataTable` 的滚动模式已并入原独立表格扩展引擎，表格不再有独立依赖）
-  - mistune ≥ 3.3.4（行内 AST 解析 + HTML 导出）
+  - Markdown 解析与 HTML 导出：纯标准库实现，零第三方依赖（`parser/_inline.py` 行内语法树 + `parser/html.py` 块级/行内渲染）
   - Pygments ≥ 2.19.0（代码块语法分词，`services/code_highlight.py`；惰性导入）
   - watchdog ≥ 4.0.0（外部修改检测，原生文件通知）
 - **UI 门面约定（改 UI 前必读，事实源 `.workbuddy/probe/ui_semantics_audit.py`）**：
@@ -25,7 +25,7 @@
 | 光标/IME 输入体验修改 | `views/editor/_cursor.py`、`views/cursor_layer.py`、`views/editor/_focus.py` | `.trae/documents/fix-stack-overlay-bugs.md`、`.trae/documents/input-layer-simplification-plan.md`、`.trae/documents/stack-cursor-refactor-plan.md` |
 | 光标导航（方向键/Home/End/翻页/记忆列） | `views/editor/_navigation.py`、`views/key_bindings.py` | `.trae/documents/cursor-selection-system-refinement.md` |
 | 像素对齐/命中测试/软换行 | `views/pixel_layout.py`、`utils/text_layout.py`、`views/editor/_scroll.py` | `.trae/documents/soft-wrap-2d-cursor.md` |
-| Markdown 解析/序列化/HTML 导出 | `parser/`（`_engine.py`/`inline.py`/`block.py`/`reparse.py`/`selection.py`/`serialize.py`/`plain.py`） | `parser/__init__.py` 模块文档字符串、`README.md` |
+| Markdown 解析/序列化/HTML 导出 | `parser/`（`_engine.py`/`_inline.py`/`inline.py`/`html.py`/`block.py`/`reparse.py`/`selection.py`/`serialize.py`/`plain.py`） | `parser/__init__.py` 模块文档字符串、`README.md` |
 | 数据模型变更（Segment/Line/Document） | `models/document.py`（`Document` 的 `plain` / `eol` / `encoding` 三个字段只服务于纯文本文档的写回还原） | `README.md`「三级状态模型」 |
 | 撤销/重做 | `core/history.py`、`views/editor/_history.py` | `README.md`「撤销/重做（混合快照）」 |
 | 快捷键路由/自定义键位 | `views/key_bindings.py`、`views/editor/_key.py`、`services/shortcuts.py`、`views/settings_dialog.py` | `.trae/documents/快捷键自定义功能实现计划.md`、`README.md`「键盘事件分发」 |

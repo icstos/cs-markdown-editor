@@ -2,18 +2,18 @@
 
 依赖项：
 - 标准库 shutil / subprocess / os / tempfile
-- parser._engine（_get_html_md 用于 pandoc 不可用时的 HTML 回退）
+- parser.html（markdown_to_html 用于 pandoc 不可用时的 HTML 回退）
 
 对外接口：
 - detect_pandoc() -> str | None：检测 pandoc 可执行路径，失败返回 None
-- export_to_html(md_text, path, title) -> None：导出 HTML（pandoc 优先，回退 mistune）
+- export_to_html(md_text, path, title) -> None：导出 HTML（pandoc 优先，回退纯 Python 渲染）
 - export_to_docx(md_text, path) -> None：导出 Word（pandoc）
 - export_to_pdf(md_text, path) -> None：导出 PDF（pandoc + wkhtmltopdf/LaTeX 引擎）
 - build_standalone_html(md_text, title) -> str：构建完整 HTML 文档（含 CSS/字体）
 
 设计要点：
 - pandoc 检测惰性缓存（一次检测，多次复用），避免每次导出重复 spawn 进程
-- HTML 导出在 pandoc 不可用时回退到 mistune 内置渲染器，并封装为完整文档
+- HTML 导出在 pandoc 不可用时回退到纯 Python 渲染器，并封装为完整文档
 - PDF 导出使用 --pdf-engine=wkhtmltopdf（HTML 转 PDF，无需 LaTeX 环境，
   与中文字符兼容性最好），不可用时回退 pdflatex/xelatex
 - 所有导出失败抛出带明确原因的 RuntimeError，由调用方 catch 后向用户提示
@@ -28,7 +28,7 @@ import tempfile
 
 import ui
 
-from cs_markdown_editor.parser._engine import _get_html_md
+from cs_markdown_editor.parser.html import markdown_to_html
 
 # pandoc 路径缓存（None=未检测/不可用，str=可执行路径）
 _pandoc_cache: list[str | None] = [None]
@@ -231,7 +231,7 @@ _DEFAULT_HTML_CSS = _DEFAULT_HTML_CSS.replace(
 def build_standalone_html(body_html: str, title: str = "文档") -> str:
     """把 HTML 片段封装为完整 HTML 文档（含 DOCTYPE/head/CSS）。
 
-    pandoc 不可用时的 HTML 回退路径，以及 mistune 渲染结果的统一封装。
+    pandoc 不可用时的 HTML 回退路径，以及纯 Python 渲染结果的统一封装。
     CSS 内联，确保单文件导出即可在浏览器中看到完整样式（Typora 式体验）。
     """
     safe_title = (title or "文档").replace("<", "&lt;").replace(">", "&gt;")
@@ -255,7 +255,7 @@ def export_to_html(md_text: str, path: str, title: str = "文档") -> None:
     """导出为 HTML 文件。
 
     pandoc 可用 → pandoc -s --metadata title=... -o path（生成完整文档）
-    pandoc 不可用 → 回退 mistune 渲染 + build_standalone_html 封装
+    pandoc 不可用 → 回退纯 Python 渲染 + build_standalone_html 封装
     """
     pandoc = detect_pandoc()
     tmp_md = _write_temp_md(md_text)
@@ -268,8 +268,8 @@ def export_to_html(md_text: str, path: str, title: str = "文档") -> None:
             ]
             _run_pandoc(args, tmp_md)
         else:
-            # 回退：mistune 渲染 + 完整 HTML 封装
-            body = _get_html_md()(md_text)
+            # 回退：纯 Python 渲染 + 完整 HTML 封装
+            body = markdown_to_html(md_text)
             html = build_standalone_html(body, title)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(html)

@@ -3,7 +3,7 @@
 验证：
 - detect_pandoc：检测结果缓存、reset_pandoc_cache 重置
 - build_standalone_html：完整 HTML 文档结构（DOCTYPE/head/CSS/body）
-- export_to_html：pandoc 不可用时回退 mistune + 封装为完整文档
+- export_to_html：pandoc 不可用时回退纯 Python 渲染 + 封装为完整文档
 - export_to_docx / export_to_pdf：pandoc 不可用时抛 RuntimeError 含安装指引
 - 临时 .md 文件写入 UTF-8 BOM（Windows 中文兼容）
 """
@@ -105,7 +105,7 @@ def test_build_standalone_html_has_dark_mode_css():
 # ================ export_to_html ================
 
 def test_export_to_html_writes_file():
-    """export_to_html 写入 HTML 文件（pandoc 不可用时回退 mistune）。"""
+    """export_to_html 写入 HTML 文件（pandoc 不可用时回退纯 Python 渲染）。"""
     md = "# 标题\n\n这是一段**加粗**文本。\n\n- 列表项 1\n- 列表项 2"
     with tempfile.NamedTemporaryFile(
         mode="w", suffix=".html", delete=False, encoding="utf-8"

@@ -4,6 +4,28 @@
 
 ## [未发布]
 
+### 2026-12-19 彻底去除 mistune 依赖：纯标准库 Markdown 行内解析与 HTML 导出
+
+诉求原文：「彻底去除mistune依赖，采用Python原生或标准库实现相关功能，保证功能不受影响、高性能。要求采用最佳实践，实现简洁、易理解、高性能的声明式程序。面向用户（效果与文案密度）、开发者（可读可测）、AI智能体（可查可复算）三者的体验进行优化，不破坏现有的功能」
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `parser/_inline.py`（新增） | 纯标准库行内解析器：声明式规则表 `_RULES` + 单条主正则一次扫描 + CommonMark 分隔符栈（左右邻接 / 3 取模 / 嵌套深度 20）处理 `*` / `_` 强调；覆盖转义、行内代码、删除线、高亮、上下标、链接 / 图片、自动链接、行内 HTML、脚注引用、引用式链接；`InlineToken` 作为统一行内语法树 |
+| `parser/inline.py` | `parse_inline` 改为 `_inline.parse_inline_tokens` → Segment 语义映射，保持 marks 顺序 / 嵌套 raw 重建 / `$...$` 拆段 / 首尾空白与未闭合反引号的既有行为 |
+| `parser/html.py`（新增） | 纯标准库 Markdown → HTML 渲染器：围栏 / 缩进代码、ATX / Setext 标题、引用、紧凑 / 松散 / 嵌套 / 任务列表、对齐表格、分隔线、引用式链接、脚注区、自动链接、原始 HTML 转义、危险协议 URL 拦截；行内渲染复用 `_inline` 同一棵语法树 |
+| `parser/_engine.py` / `serialize.py` / `services/export.py` | 移除 `_get_md` / `_get_html_md` mistune 实例；`to_html` 与 pandoc 不可用时的 HTML 回退统一走 `markdown_to_html` |
+| `pyproject.toml` / `README.md` / `AGENT.md` / `docs/cmsite/_content.py` / `config/sample.py` | 移除 mistune 运行时依赖与文档描述；示例文案改为纯 Python 原生解析渲染 |
+| `tests/test_native_markdown.py`（新增，38 条） | 行内解析语义、HTML 渲染结构化断言，以及「源码无 mistune 导入 / pyproject 无 mistune 依赖」护栏 |
+
+#### 验证
+
+- 130 条行内对照用例（组合格式 / 链接图片 / 强调边界 / 转义 / 代码 / 上下标）逐一与旧 mistune 输出一致。
+- 39 条 HTML 特性用例中，除示例文档因旧 mistune 引用块输出顺序反常外全部逐字符一致；示例文档导出内容完整、源序正确。
+- `tests/test_native_markdown.py` 38 条全过；`ruff check` 通过。
+- 同机微基准（重复 3 轮取平均）：行内 token 化 95.1 µs vs mistune AST 104.0 µs；示例文档 `to_html` 5.1 ms vs mistune 10.6 ms（约 2 倍快）。
+
 ### 2026-12-19 修复：连按两下上键光标持续往上走（问题仍存在）· 拖选超链接文字时切回渲染态
 
 #### 根因（本轮真机复现定位）

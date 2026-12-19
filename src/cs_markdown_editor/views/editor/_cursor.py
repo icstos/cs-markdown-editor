@@ -883,14 +883,12 @@ def build_cursor(ctx: CursorEnv):
             ctx.set_cursor_li(None)
             return
 
-        # 标题：before 空 → 清空前缀；否则分割成两行
+        # 标题：一律在光标处分割成两行
+        # （旧逻辑在 before 为空即光标在标题行首时，试图「清空前缀」：用
+        #  after.lstrip() 重解析——但 after 仍以 "# " 开头，重解析后还是标题，
+        #  整行毫无变化 → 回车无法换行。现统一走分割：行首回车时上方得到空
+        #  段落，标题（含前缀）完整移到新行，与普通段落行首回车一致。）
         if line.block_type == BlockType.HEADING:
-            if not before.strip():
-                ctx.clear_secondary_cursors()
-                _reparse_atomic(line, after.lstrip())
-                ctx.mark_dirty()
-                _set_cursor(li, 0)
-                return
             ctx.clear_secondary_cursors()
             _reparse_atomic(line, before, notify=False)
             new_line = parser.parse_markdown(after).lines[0]

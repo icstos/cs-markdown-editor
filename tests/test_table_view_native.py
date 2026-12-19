@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
 from cs_markdown_editor.parser import parse_markdown
 from cs_markdown_editor.views import table_view as tv
-from cs_markdown_editor.views._menu_items import ITEM_HEIGHT, item_label
+from cs_markdown_editor.views._menu_items import ITEM_HEIGHT, is_separator, item_label
 from tests.harness import RenderHarness, invoke
 
 CONTENT_WIDTH = 800.0
@@ -476,17 +476,17 @@ def test_context_menu_has_delete_table():
         for menu in menus:
             items = menu.secondary_items
             # 菜单项文字在自绘 Row 里（views/_menu_items.menu_item），用工厂的
-            # item_label 取回；分隔项 content=None，item_label 返回 ""。
-            labels = [item_label(i) for i in items if i.content is not None]
+            # item_label 取回；分隔线（is_separator）item_label 返回 ""。
+            labels = [item_label(i) for i in items if not is_separator(i)]
             assert labels[-1] == "删除表格", labels
-            assert items[-2].content is None, "删除表格前应有分隔线"
+            assert is_separator(items[-2]), "删除表格前应有分隔线"
 
 
 def test_context_menu_items_are_compact_and_deletes_are_marked_danger():
     """右键菜单项：32 行高 / 图标 + 文字 / 删除类动作走错误色。"""
     with _rendered() as (h, _ops):
         menu = _descend_to_context_menu(_cell(h, 0, 0).content)
-        rows = [i for i in menu.secondary_items if i.content is not None]
+        rows = [i for i in menu.secondary_items if not is_separator(i)]
         assert rows
         for item in rows:
             assert item.height == ITEM_HEIGHT

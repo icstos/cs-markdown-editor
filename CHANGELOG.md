@@ -4,6 +4,26 @@
 
 ## [未发布]
 
+### 2026-12-19 文件树右键菜单改用标签右键菜单的样式（同一套浮层语言）
+
+诉求原文：「功能区文件上的右键菜单样式风格参考标签的，保持整体一致性、美观、大气、清晰」
+
+#### 问题（真机对比后定位）
+
+标签右键菜单是 cs-ui `AdvancedTabs` 自绘的浮层卡片（近白底 + 1px 发丝边 + 8px 圆角 + 轻阴影 + 4px 内边距 + 32px 行高 + 8px 分隔）；而文件树 / 表格 / 图片 / Git「⋯」等右键菜单是 Flet 原生 `ContextMenu`（Flutter `PopupMenu`），`page.theme` 里**没装 `popup_menu_theme`**，于是落到 Material 默认值：一块 `#F2F2F2` 灰底、方角、无描边、8px 内边距、16px 分隔，宽度还随最长项收缩（文件菜单 173 vs 标签 212）——同一份条目在文件树和标签上右键看到的是两套样子。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `styles.py` | 新增 `popup_menu_theme()` + `MENU_PANEL_PAD = 4`：`SURFACE_CONTAINER_LOWEST` 底 / `elevation 3` / `RoundedRectangleBorder(radius=Radius.LG, side=1px OUTLINE_VARIANT)` / 行圆角 `Radius.MD` / `menu_padding 4` / label 文案 14 号走 cs-ui 字体 —— 与 cs-ui `build_theme` 的同名主题同口径，颜色全走角色色（明暗共用一份，ColorScheme 运行时解析） |
+| `bootstrap.py` | `page.theme` 与 `page.dark_theme` 都装上 `popup_menu_theme=popup_menu_theme()`（此前只给了 color_scheme / scrollbar_theme） |
+| `views/_menu_items.py` | 行左右内边距 10→8（+ 面板 4 = 图标距面板左缘 12，与标签菜单对齐）；行内容定宽 `ITEM_CONTENT_WIDTH = 188`（+ 16 行内边距 + 8 面板内边距 = 菜单面板 212，与标签菜单 `MENU_WIDTH` 同宽，不再随最长项忽宽忽窄）；`menu_separator()` 不用 `content=None`（客户端会画固定 16px 的 `PopupMenuDivider`、不认 `height`），改自绘 1px 发丝 + 定高 8px + 左右 8 缩进（同标签菜单 `Divider(height=8, indent=8)`）；新增 `is_separator(item)` 判定 |
+| `tests/test_context_menu_style.py` | 更新分隔线断言（8px 发丝、不可点）+ 新增 `popup_menu_theme` 字段与 bootstrap 接线护栏（含源码级扫描：`PopupMenuTheme` 只许在 styles 里构造） |
+| `tests/test_table_view_native.py` | 分隔线改走 `is_separator` 判定 |
+
+桌面客户端真机核验（150% 缩放）：文件菜单面板 224 逻辑像素宽（标签菜单 212，同为白底 / 圆角 / 发丝边 / 轻阴影），行高 32px、分隔 8px、图标距面板左缘 12px、首尾行上下内边距 4px 均与标签菜单一致。
+
 ### 2026-12-19 修复：编辑后切到别的软件再点回编辑区，先异常选中刚编辑的内容
 
 #### 根因

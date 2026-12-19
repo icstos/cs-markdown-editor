@@ -132,17 +132,27 @@ async def main(page: ui.Page):
         # 滚动条统一走主题里的 ScrollbarTheme（单一来源，文档区 / 大纲列 / 表格
         # 内的滚动条同一副长相）：静止时不可见，滚动或移到滚动条上时可见。
         # 具体口径见 styles.scrollbar_theme。
-        from cs_markdown_editor.styles import cs_color_scheme, scrollbar_theme
+        from cs_markdown_editor.styles import (
+            cs_color_scheme,
+            popup_menu_theme,
+            scrollbar_theme,
+        )
 
+        # popup_menu_theme：原生右键菜单（Flet ContextMenu / PopupMenuButton）与
+        # 标签右键菜单（cs-ui AdvancedTabs 自绘浮层）同一套浮层语言——近白底 +
+        # 1px 发丝边 + 圆角 + 轻阴影 + 4px 内边距。不给就会落回 Material 默认灰底
+        # 方角菜单，两套菜单并排像两个软件（见 styles.popup_menu_theme）。
         page.theme = ui.Theme(
             font_family=font_family,
             color_scheme=cs_color_scheme(ui.ThemeMode.LIGHT),
             scrollbar_theme=scrollbar_theme(ui.ThemeMode.LIGHT),
+            popup_menu_theme=popup_menu_theme(),
         )
         page.dark_theme = ui.Theme(
             font_family=font_family,
             color_scheme=cs_color_scheme(ui.ThemeMode.DARK),
             scrollbar_theme=scrollbar_theme(ui.ThemeMode.DARK),
+            popup_menu_theme=popup_menu_theme(),
         )
         page.theme_mode = ui.ThemeMode.LIGHT
         # 去四周边缘留白：Flet 根视图默认 padding/spacing 各 10px，会在窗口四周留下

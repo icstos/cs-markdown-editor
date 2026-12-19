@@ -585,6 +585,52 @@ def block_edging(c: Colors, accent: str | None = None) -> ui.Border:
     )
 
 
+# 弹出菜单面板内边距（与 cs-ui 标签右键菜单 MENU_PAD = 4 同档）：
+# 菜单项再各自留 8px 行内边距 → 图标距面板左缘 12px，与标签菜单逐像素一致。
+MENU_PANEL_PAD = 4
+
+
+def popup_menu_theme() -> ui.PopupMenuTheme:
+    """原生弹出菜单（右键 `ContextMenu` / `PopupMenuButton`）主题：与标签右键菜单同一套浮层语言。
+
+    为何要在主题里给：标签右键菜单是 cs-ui `AdvancedTabs` 自绘的浮层卡片
+    （`SURFACE_CONTAINER_LOWEST` 底 + 1px `OUTLINE_VARIANT` 发丝边 + `Radius.LG` 圆角 +
+    轻阴影 + 4px 内边距 + 32px 行高），而文件树 / 表格 / 图片 / Git 「⋯」等右键菜单是
+    Flet 原生 `ContextMenu`（Flutter `PopupMenu`）。不设 `popup_menu_theme` 时它们落到
+    Material 默认值：一块 `#F2F2F2` 灰底、方角、无描边、8px 内边距、16px 分隔——
+    和标签菜单并排就像两个软件。这里把标签菜单那套版面 token 写进主题，原生菜单
+    一次对齐（各菜单条目本身仍由 `views/_menu_items.py` 工厂构造，两边同一套行高 /
+    图标 / 字号）。
+
+    各字段与 cs-ui `core.theme.build_theme` 的 `popup_menu_theme` 同口径（同底 / 同边 /
+    同圆角 / 同海拔），只是颜色走本应用的 `cs_color_scheme`。颜色全部是**角色色**
+    （SURFACE_CONTAINER_LOWEST / OUTLINE_VARIANT / ON_SURFACE…），由 Flutter 按当前
+    ColorScheme 运行时解析 —— 明暗两套主题共用这一份即可，不必按 mode 分叉。
+    """
+    return ui.PopupMenuTheme(
+        # 近白浮层底（SURFACE_CONTAINER_LOWEST → 应用 palette.surface）：与标签菜单面板同色
+        color=ui.Colors.SURFACE_CONTAINER_LOWEST,
+        shadow_color=ui.Colors.SHADOW,
+        elevation=3,
+        # 面板：Radius.LG 圆角 + 1px 发丝描边（边界靠色阶与描边读出来，不靠厚重投影）
+        shape=ui.RoundedRectangleBorder(
+            radius=Radius.LG,
+            side=ui.BorderSide(1, ui.Colors.OUTLINE_VARIANT),
+        ),
+        # 菜单项圆角比面板收一档：悬停高亮不会顶到面板圆角（Radius.MD = 6）
+        border_radius=Radius.MD,
+        # 内边距 4（标签菜单 MENU_PAD）：图标距面板左缘 = 4 + 8 = 12，与标签菜单逐像素一致
+        menu_padding=ui.Padding.symmetric(vertical=MENU_PANEL_PAD, horizontal=MENU_PANEL_PAD),
+        # 没自带样式的菜单标签文案：与菜单项同字体 / 同号（14 号 正文档）
+        label_text_style=ui.TextStyle(
+            size=ui.FONT_SIZE["body"],
+            color=ui.Colors.ON_SURFACE,
+            font_family=FONT_MAIN,
+            font_family_fallback=FONT_MAIN_FALLBACK,
+        ),
+    )
+
+
 def scrollbar_theme(mode: ui.ThemeMode) -> ui.ScrollbarTheme:
     """滚动条主题（文档区 / 大纲列 / 表格内共用，单一来源）。
 

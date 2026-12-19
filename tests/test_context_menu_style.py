@@ -3,7 +3,7 @@
 背景：右键菜单此前各写各的 ``ui.PopupMenuItem``，落到 Flet 默认样式——48px 行高、
 粗大图标、没有统一的字号与间距，菜单又高又散；标签右键菜单（cs-ui AdvancedTabs）
 却是 32px 行高的紧凑桌面菜单，两套比例并存。本轮把菜单项收敛到
-``views/_menu_items.py``（行高 32 / 图标 16 / 14 号字 / 8 间距 / 9px 分隔 /
+``views/_menu_items.py``（行高 32 / 图标 16 / 14 号字 / 8 间距 / 8px 分隔 /
 危险动作红字红图标），本文件守护这两件事：
 
 1. 工厂产出的菜单项比例正确（紧凑、字体走 cs-ui 配置、危险 / 禁用 / 勾选态可辨）；
@@ -23,10 +23,14 @@ from cs_markdown_editor.views import _widgets
 from cs_markdown_editor.views._menu_items import (
     ICON_GAP,
     ICON_SIZE,
+    ITEM_CONTENT_WIDTH,
     ITEM_FONT_SIZE,
     ITEM_HEIGHT,
     ITEM_PAD_H,
+    MENU_WIDTH,
     SEPARATOR_HEIGHT,
+    SEPARATOR_INSET,
+    is_separator,
     item_label,
     menu_item,
     menu_separator,
@@ -56,6 +60,11 @@ def test_menu_item_is_compact_desktop_row():
     assert isinstance(item.content, ui.Row)
     assert item.content.spacing == ICON_GAP
     assert item.content.tight is True
+    # 定宽行内容：整个菜单面板因此与标签右键菜单同宽（212），不随最长项忽宽忽窄
+    assert ITEM_PAD_H == 8
+    assert MENU_WIDTH == 212
+    assert ITEM_CONTENT_WIDTH == MENU_WIDTH - 2 * 4 - 2 * ITEM_PAD_H == 188
+    assert item.content.width == ITEM_CONTENT_WIDTH
 
     icon, text = item.content.controls
     assert isinstance(icon, ui.Icon)
@@ -119,13 +128,83 @@ def test_menu_item_checked_slot_keeps_text_left_edges_aligned():
     assert on.checked is None and off.checked is None
 
 
-def test_menu_separator_is_compact_and_contentless():
-    """分隔线：content=None（客户端画 PopupMenuDivider），9px 紧凑高度。"""
+def test_menu_separator_is_compact_hairline():
+    """分隔线：8px 高（与标签菜单同档）、1px 发丝居中 + 左右 8px 缩进、不可点。
+
+    不用 content=None（客户端会画固定 16px 的 PopupMenuDivider）。
+    """
     sep = menu_separator()
-    assert sep.content is None
-    assert sep.height == SEPARATOR_HEIGHT == 9
+    assert is_separator(sep)
+    assert sep.height == SEPARATOR_HEIGHT == 8
+    assert sep.disabled is True
     assert sep.on_click is None
     assert item_label(sep) == ""
+    # 自绘发丝：外层定高 8、居中，内层 1px 线；左右各 8 缩进（与标签菜单 Divider 一致）
+    outer = sep.content
+    assert isinstance(outer, ui.Container)
+    assert outer.height == SEPARATOR_HEIGHT
+    assert outer.alignment == ui.Alignment.CENTER
+    assert outer.padding == ui.Padding.symmetric(horizontal=SEPARATOR_INSET)
+    line = outer.content
+    assert isinstance(line, ui.Container)
+    assert line.height == 1
+    assert line.bgcolor == ui.Colors.OUTLINE_VARIANT
+
+
+# ---------------------------------------------------------------------------
+# 1b. 面板外观：原生弹出菜单主题与标签右键菜单同一套浮层语言
+# ---------------------------------------------------------------------------
+
+
+def test_popup_menu_theme_mirrors_tab_menu_panel():
+    """原生右键菜单的面板主题 = 标签右键菜单那套浮层 token。
+
+    标签菜单（cs-ui AdvancedTabs 自绘）：SURFACE_CONTAINER_LOWEST 底 + 1px
+    OUTLINE_VARIANT 发丝边 + Radius.LG 圆角 + elevation 3 + 4px 内边距 + 行圆角
+    Radius.MD。文件树 / 表格 / 图片等原生 ContextMenu 不给主题就落到 Material
+    默认（灰底方角无描边）——两套菜单并排像两个软件。
+    """
+    from cs_markdown_editor.styles import MENU_PANEL_PAD, Radius, popup_menu_theme
+
+    t = popup_menu_theme()
+    assert t.color == ui.Colors.SURFACE_CONTAINER_LOWEST
+    assert t.elevation == 3
+    shape = t.shape
+    assert isinstance(shape, ui.RoundedRectangleBorder)
+    assert shape.radius == Radius.LG
+    assert shape.side == ui.BorderSide(1, ui.Colors.OUTLINE_VARIANT)
+    assert t.border_radius == Radius.MD
+    # 面板内边距 4：与标签菜单 MENU_PAD 同档（图标距面板左缘 4 + 8 = 12）
+    assert MENU_PANEL_PAD == 4
+    assert t.menu_padding == ui.Padding.symmetric(
+        vertical=MENU_PANEL_PAD, horizontal=MENU_PANEL_PAD
+    )
+    # 没自带样式的菜单文案与菜单项同字体 / 同号（14 号正文）
+    style = t.label_text_style
+    assert style.size == ITEM_FONT_SIZE
+    assert style.color == ui.Colors.ON_SURFACE
+    assert style.font_family == FONT_MAIN
+
+
+def test_popup_menu_theme_is_wired_into_page_themes():
+    """明暗两套 page 主题都装上 popup_menu_theme（否则原生右键菜单回到 Material 默认）。
+
+    只由 `styles.popup_menu_theme` 一处产出：bootstrap 里不得就地手写 PopupMenuTheme。
+    """
+    root = Path(__file__).resolve().parent.parent
+    hits = []
+    for path in (root / "src").rglob("*.py"):
+        if path.name == "styles.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "PopupMenuTheme(" in text:
+            hits.append(path.name)
+    assert not hits, f"PopupMenuTheme 在别处被就地构造：{hits}"
+
+    boot = (root / "src" / "cs_markdown_editor" / "bootstrap.py").read_text(encoding="utf-8")
+    assert boot.count("popup_menu_theme=popup_menu_theme()") == 2, (
+        "page.theme 与 page.dark_theme 都要装上 popup_menu_theme"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -140,8 +219,8 @@ def test_sidebar_file_menu_is_compact_and_marks_delete_danger():
         ui.Container(), path, False, lambda action, p: actions.append((action, p))
     )
     items = menu.secondary_items
-    rows = [i for i in items if i.content is not None]
-    seps = [i for i in items if i.content is None]
+    rows = [i for i in items if not is_separator(i)]
+    seps = [i for i in items if is_separator(i)]
 
     labels = [item_label(i) for i in rows]
     assert labels[0] == "打开" and labels[-1] == "删除", labels
@@ -168,7 +247,7 @@ def test_sidebar_folder_menu_is_compact():
     menu = _widgets._wrap_context_menu(
         ui.Container(), "C:/proj/dir", True, lambda action, path: None
     )
-    rows = [i for i in menu.secondary_items if i.content is not None]
+    rows = [i for i in menu.secondary_items if not is_separator(i)]
     labels = [item_label(i) for i in rows]
     assert "选择以进行比较" not in labels
     assert "创建副本" not in labels
@@ -182,12 +261,12 @@ def test_blank_area_menu_is_compact():
         ui.Container(), "C:/proj", lambda action, path: None, None, {}
     )[1]
     items = holder.items
-    rows = [i for i in items if i.content is not None]
+    rows = [i for i in items if not is_separator(i)]
     labels = [item_label(i) for i in rows]
     assert labels == ["新建文件", "新建文件夹", "复制路径", "打开文件位置"], labels
     assert all(i.height == ITEM_HEIGHT for i in rows)
     assert all(isinstance(i.content.controls[0], ui.Icon) for i in rows)
-    assert all(s.height == SEPARATOR_HEIGHT for s in items if s.content is None)
+    assert all(s.height == SEPARATOR_HEIGHT for s in items if is_separator(s))
 
 
 def test_git_more_menu_is_compact():
@@ -201,7 +280,7 @@ def test_git_more_menu_is_compact():
         "init_repo": lambda: None,
     }
     btn = _more_menu({}, actions, None, lambda v: None)
-    rows = [i for i in btn.items if i.content is not None]
+    rows = [i for i in btn.items if not is_separator(i)]
     assert rows, "Git 更多菜单不应为空"
     assert all(i.height == ITEM_HEIGHT for i in rows)
     assert all(i.content.controls[-1].size == ITEM_FONT_SIZE for i in rows)

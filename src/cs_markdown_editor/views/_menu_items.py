@@ -4,12 +4,14 @@
 此前直接构造 ``ui.PopupMenuItem``，落到 Flet 默认样式——48px 行高、粗大的图标、
 没有统一的字号与间距，菜单又高又散；而标签右键菜单（cs-ui AdvancedTabs）是另一套
 「32px 行高 + 16px 图标 + 8px 间距」的紧凑桌面菜单。两套比例并存，整体观感割裂。
-本模块把后者那套比例钉在一处，所有右键 / 弹出菜单共用同一种菜单项：
+本模块把后者那套比例钉在一处，所有右键 / 弹出菜单共用同一种菜单项——**整块面板
+（底色 / 描边 / 圆角 / 阴影 / 内边距）由 ``styles.popup_menu_theme`` 决定，同样对齐
+标签菜单**；本模块只管面板里的行：
 
     ┌──────────────────────────────┐
-    │  打开                        │  ← 行高 32 · 左内边距 10
+    │  打开                        │  ← 行高 32 · 面板内边距 4 + 行内边距 8
     │  新建文件                    │     图标 16 + 间距 8 + 14 号字
-    │  ──────────────────────────  │  ← 分隔线 9px（1px 发丝居中）
+    │  ──────────────────────────  │  ← 分隔线 8px（1px 发丝居中，左右缩进 8）
     │  删除                        │  ← danger：红字红图标
     └──────────────────────────────┘
 
@@ -24,8 +26,10 @@
 3. **颜色一律走 Flet 角色色**（``ON_SURFACE`` / ``ON_SURFACE_VARIANT`` / ``ERROR`` /
    ``disabled_layer()``）：明暗主题由 Flutter 按 ColorScheme 运行时解析，不写死灰阶——
    写死的灰在深色底上会糊成一团。
-4. **分隔线用 ``content=None`` 的矮项**（Flet 约定的菜单分隔写法，客户端渲染为
-   ``PopupMenuDivider``）：只给 9px 高度，避免默认 48px 的空白把菜单撑散。
+4. **分隔线自绘 1px 发丝（定高 8px）**，不用 ``content=None``：后者客户端画的是
+   Flutter ``PopupMenuDivider``，固定 16px 高且不认 ``height``——比标签菜单的 8px 分隔
+   松一倍。自绘线 + 左右 8px 缩进后与标签菜单的 ``Divider(height=8, indent=8)`` 一致。
+   见 ``menu_separator``。
 5. **危险动作**（删除 / 丢弃）走错误色，字与图标同色：一眼可辨，误点代价最大的项
    不该和普通项长得一样。
 6. **选项类（勾选态）用前置对勾槽位**（``checked=``：选中显主色对勾、未选中留等宽空位），
@@ -36,7 +40,9 @@
 - menu_item(label, *, icon=None, on_click=None, danger=False, disabled=False, checked=None)
 - menu_separator()
 - item_label(item) -> str：取菜单项文字（分隔线返回 ""）
-- ITEM_HEIGHT / ITEM_FONT_SIZE / ICON_SIZE / SEPARATOR_HEIGHT：与测试共用的比例常量
+- is_separator(item) -> bool：是不是分隔线
+- ITEM_HEIGHT / ITEM_FONT_SIZE / ICON_SIZE / ICON_GAP / ITEM_PAD_H / MENU_WIDTH /
+  ITEM_CONTENT_WIDTH / SEPARATOR_HEIGHT / SEPARATOR_INSET：与测试共用的比例常量
 """
 
 from collections.abc import Callable
@@ -44,16 +50,23 @@ from typing import Any
 
 import ui
 
-from cs_markdown_editor.styles import FONT_MAIN, FONT_MAIN_FALLBACK
+from cs_markdown_editor.styles import FONT_MAIN, FONT_MAIN_FALLBACK, MENU_PANEL_PAD
 
-# ---- 比例（与 cs-ui AdvancedTabs 标签右键菜单同档：32 行高 / 14 字 / 16 图标 / 8 间距）----
+# ---- 比例（与 cs-ui AdvancedTabs 标签右键菜单同档：212 宽 / 32 行高 / 14 字 / 16 图标 / 8 间距）----
 ITEM_HEIGHT = 32
 ITEM_FONT_SIZE = ui.FONT_SIZE["body"]  # 14
 ICON_SIZE = ui.ICON_SIZE["md"]  # 16
 ICON_GAP = ui.SPACE["2"]  # 8
-ITEM_PAD_H = 10  # 左右内边距：面板圆角 8 下文字不贴边
-# 分隔线：1px 发丝居中绘制，上下各留 4px → 9px 的紧凑占位（Flutter Divider 默认 16）
-SEPARATOR_HEIGHT = 9
+# 行左右内边距 8（= 标签菜单 _menu_row 的 horizontal: 8）；再加面板内边距 4（主题
+# menu_padding，见 styles.popup_menu_theme）→ 图标距面板左缘 12px，与标签菜单逐像素对齐。
+ITEM_PAD_H = 8
+# 面板定宽 212（对齐标签菜单 MENU_WIDTH）：同一份条目在文件树与标签上右键看到的是同档
+# 宽的面板，不再随最长项忽宽忽窄。行内容宽 = 面板 − 2×面板内边距 − 2×行内边距 = 188。
+MENU_WIDTH = 212  # 面板宽目标（= 标签菜单）；MENU_PANEL_PAD 是主题 menu_padding 的同一个值
+ITEM_CONTENT_WIDTH = MENU_WIDTH - 2 * MENU_PANEL_PAD - 2 * ITEM_PAD_H
+# 分隔线：1px 发丝居中 + 左右各 8 缩进，8px 高的紧凑占位（标签菜单 MENU_SEP_HEIGHT=8）
+SEPARATOR_HEIGHT = 8
+SEPARATOR_INSET = 8
 
 
 def menu_item(
@@ -123,14 +136,47 @@ def menu_item(
             controls=row_controls,
             spacing=ICON_GAP,
             tight=True,
+            # 定宽内容：菜单面板因此与标签右键菜单同宽（212），不随最长项忽宽忽窄
+            width=ITEM_CONTENT_WIDTH,
             vertical_alignment=ui.CrossAxisAlignment.CENTER,
         ),
     )
 
 
 def menu_separator() -> ui.PopupMenuItem:
-    """分隔线：``content=None`` 的矮项（客户端按 Flet 约定画 PopupMenuDivider）。"""
-    return ui.PopupMenuItem(height=SEPARATOR_HEIGHT)
+    """分隔线：8px 高的紧凑占位（1px 发丝居中 + 左右各 8px 缩进）。
+
+    不用 ``content=None``（Flet 约定的分隔写法）：那样客户端画的是 Flutter
+    ``PopupMenuDivider``——固定 16px 高、不认 ``height``，比标签菜单的 8px 分隔松一倍，
+    菜单一看就比标签右键菜单「散」。改自绘 1px 发丝 + 定高 8px，与 cs-ui 标签菜单的
+    ``Divider(height=8, leading_indent=8, trailing_indent=8)`` 一致。
+    不绑 on_click：不可点、不悬停高亮。
+    """
+    return ui.PopupMenuItem(
+        height=SEPARATOR_HEIGHT,
+        padding=ui.Padding.symmetric(horizontal=0, vertical=0),
+        disabled=True,  # 不可点、不悬停高亮（否则点分隔线会收起菜单）
+        content=ui.Container(
+            height=SEPARATOR_HEIGHT,
+            alignment=ui.Alignment.CENTER,
+            padding=ui.Padding.symmetric(horizontal=SEPARATOR_INSET),
+            # 定宽与菜单项同宽：无边容器会撑满父约束、把菜单面板撑得比行还宽
+            content=ui.Container(
+                width=ITEM_CONTENT_WIDTH,
+                height=1,
+                bgcolor=ui.Colors.OUTLINE_VARIANT,
+            ),
+        ),
+    )
+
+
+def is_separator(item: ui.PopupMenuItem) -> bool:
+    """是不是分隔线（``menu_separator`` 的产物）。
+
+    分隔线自绘 1px 发丝（内容不是菜单项的 Row），所以不能再用 ``content is None``
+    认分隔线了；测试与调用方统一走这个判定。
+    """
+    return not isinstance(getattr(item, "content", None), ui.Row)
 
 
 def item_label(item: ui.PopupMenuItem) -> str:

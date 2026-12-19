@@ -657,7 +657,9 @@ def LineView(
             content=ui.Container(
                 content=ui.Container(
                     height=1,
-                    bgcolor=ui.Colors.with_opacity(0.25, c.muted),
+                    # 分隔线颜色与一级标题（H1）文字色保持一致：复用同一取色口
+                    # heading_text_color(1, c)，切主题时随标题色同步（不另写死色值）。
+                    bgcolor=heading_text_color(1, c),
                     border_radius=0.5,
                     width=float("inf"),
                 ),

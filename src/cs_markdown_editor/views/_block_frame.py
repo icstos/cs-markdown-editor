@@ -12,7 +12,17 @@ from collections.abc import Callable
 import ui
 
 from cs_markdown_editor.models.document import BlockType, Line
-from cs_markdown_editor.styles import Radius, Spacing, _current_colors, only_border
+from cs_markdown_editor.styles import (
+    QUOTE_BAR_WIDTH,
+    Colors,
+    Radius,
+    Spacing,
+    _current_colors,
+    only_border,
+    quote_bg_color,
+    quote_level,
+    quote_level_color,
+)
 
 LINE_KEY_PREFIX = "line-"
 
@@ -33,9 +43,38 @@ def is_line_key(key: object) -> bool:
     return isinstance(key, str) and key.startswith(LINE_KEY_PREFIX)
 
 
+def _quote_wrappers(content: ui.Control, line: Line, c: Colors) -> ui.Control:
+    """为引用行逐层包裹左侧强调条，并给最外层铺同级别色相底色。
+
+    级别映射：外层 = 1 级（H1 色），向内逐层递减到本行实际层级（H(lvl) 色）；
+    因此 `> >` 两级引用的外层边条为 H1 色、内层为 H2 色，与标题色阶一一对应。
+    底色只挂最外层（本行深度 lvl 的同色相低透明色），多层叠加不会越叠越深；
+    非引用行原样返回。
+    """
+    if line.block_type != BlockType.QUOTE:
+        return content
+    lvl = quote_level(line.level or 1)
+    bgcolor = quote_bg_color(lvl, c)
+    for level in range(lvl, 0, -1):
+        # range 从内向外递减：先包最深 lvl 层，最后包外层 1 级。
+        is_outermost = level == 1
+        kwargs: dict[str, object] = {}
+        if is_outermost:
+            kwargs["bgcolor"] = bgcolor
+        content = ui.Container(
+            content=content,
+            padding=ui.Padding.only(left=Spacing.XL),
+            border=only_border(left=ui.BorderSide(QUOTE_BAR_WIDTH, quote_level_color(level, c))),
+            **kwargs,
+        )
+    return content
+
+
 def wrap_block(
-    content: ui.Control, line: Line, base: int,
-    on_click: Callable | None = None,
+    content: ui.Control,
+    line: Line,
+    base: int,
+    on_click: Callable[[ui.TapEvent], None] | None = None,
     is_current_line: bool = False,
     is_flash: bool = False,
     on_size_change: Callable[[float], None] | None = None,
@@ -108,26 +147,7 @@ def wrap_block(
     if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
         pad_left = line.level * 20
     elif line.block_type == BlockType.QUOTE:
-        # 多级嵌套引用：整块浅蓝背景（Typora 式柔和区分）+ 逐层包裹左侧
-        # 彩色边框，颜色复用 heading_colors（红橙绿青蓝紫），与标题/大纲/
-        # 列表色阶统一。最外层 = level 1 = 红，每深入一级切换下一色。
-        # 边框色降不透明度至 0.5：半透明叠加背景天然去饱和，呈更浅、偏灰的
-        # 柔和色调，避免高饱和色块喧宾夺主，保持界面清爽专业。
-        lvl = line.level or 1
-        for i in range(lvl):
-            # i=0 → 最内层（最深 lvl），i=lvl-1 → 最外层（level 1）
-            level = lvl - i
-            base_color = c.heading_colors.get(min(level, 6), c.quote_bar)
-            color = ui.Colors.with_opacity(0.5, base_color)
-            kwargs_bg = {
-                "bgcolor": ui.Colors.with_opacity(0.55, c.quote_bg),
-            } if i == lvl - 1 else {}  # 整块浅蓝底只挂最外层，避免多层叠色变深
-            content = ui.Container(
-                content=content,
-                padding=ui.Padding.only(left=Spacing.XL),
-                border=only_border(left=ui.BorderSide(3, color)),
-                **kwargs_bg,
-            )
+        content = _quote_wrappers(content, line, c)
 
     kwargs: dict = {
         "key": line_key(line),

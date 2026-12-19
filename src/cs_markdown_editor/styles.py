@@ -75,7 +75,7 @@ class Colors:
     math_bg: str
     quote_fg: str
     quote_bar: str
-    quote_bg: str  # 引用块整块背景（浅蓝，Typora 式柔和）
+    quote_bg: str  # 引用块兜底背景色（无 heading_colors 时；正常按级别色衍生）
     code_block_bg: str
     code_block_fg: str
     hover: str
@@ -355,6 +355,50 @@ def heading_text_color(level: int, c: Colors | None = None) -> str:
 def list_color_level(indent: int) -> int:
     """列表缩进（空格数）→ 1..6 色阶，与 heading_colors 共用。"""
     return min(max(indent // 2 + 1, 1), 6)
+
+
+# ---------------------------------------------------------------------------
+# 引用层级配色：与标题色阶（H1..H6）一一对应
+# ---------------------------------------------------------------------------
+# 设计口径：
+# - 引用级别 1..6 ↔ 标题级别 H1..H6，强调条颜色与标题文字色**同源同值**
+#   （直接调 `heading_text_color` 背后同一份 `Colors.heading_colors`），因此
+#   “三级引用用三级标题色”是同源对应关系，而非另维护的第二套色表；
+# - 超过 6 级（格式器允许的上限即 6，解析器可能遇到更深的输入）钳制到 6，
+#   颜色继续复用最末级标题色，不循环也不报错；
+# - 底色由对应级别强调色低透明度派生：同色相、轻微提亮/压暗底，逐级可辨，
+#   与标题同色系但不会抢正文对比度。
+QUOTE_MAX_LEVEL: int = 6
+QUOTE_BAR_WIDTH: int = 3  # 引用左侧强调条宽度（与 block_edging 强调条同粗）
+QUOTE_BG_ALPHA: float = 0.10  # 引用块底色不透明度（强调色同色相柔和铺底）
+
+
+def quote_level(level: int) -> int:
+    """引用层级归一化到 1..6（与标题六级色阶对齐；0/负数→1，7+→6）。"""
+    return min(max(level, 1), QUOTE_MAX_LEVEL)
+
+
+def quote_level_color(level: int, c: Colors | None = None) -> str:
+    """引用层级强调色：返回与标题同级别的文字色（唯一取色口）。
+
+    level=1..6 与 ``heading_text_color(level, c)`` 逐字相等；传入当前主题配色
+    可避免重复取色。主题缺失 heading_colors 时回退 ``c.quote_bar``。
+    """
+    colors = c if c is not None else _current_colors()
+    lvl = quote_level(level)
+    return colors.heading_colors.get(lvl, colors.quote_bar)
+
+
+def quote_bg_color(level: int, c: Colors | None = None) -> str:
+    """引用层级底色：由同级别强调色按低透明度派生（同色相、逐级可辨）。
+
+    无 heading_colors 时回退 ``c.quote_bg``；否则返回带 alpha 的强调色，
+    由容器自身叠在背景/当前行高亮之上，不额外写死一套浅蓝色值。
+    """
+    colors = c if c is not None else _current_colors()
+    if not colors.heading_colors:
+        return colors.quote_bg
+    return ui.Colors.with_opacity(QUOTE_BG_ALPHA, quote_level_color(level, colors))
 
 
 def git_status_color(kind: object, c: Colors | None = None) -> str:

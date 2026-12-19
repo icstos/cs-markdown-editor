@@ -4,6 +4,17 @@
 
 ## [未发布]
 
+### 2026-12-19 修复：连按两下上键时光标异常持续往上走
+
+#### 根因
+
+上/下键长按重复由 `KeyDispatcher._start_arrow_repeat` 的自驱动定时器实现，任务存在共享的 `arrow_repeat_ref` 里，旧逻辑把「ref 非 None」当作「按键仍按住」。KeyUp（编辑器 `_on_key_up`）只把 ref 清 None，**老任务还在延迟睡眠里并未退出**；连按第二下时新任务写进同一个 ref，老任务醒来看到 ref 非 None → 误以为仍在长按 → 自己复活并继续把光标往上推（与新任务双跑）。另：老任务结束时无条件清 ref 会误杀新任务。
+
+#### 修复
+
+- `views/key_bindings.py`：重复循环的续行条件改为「ref 里就是我自己这个任务」（`ref.current is asyncio.current_task()`），finally 也只清自己的槽；`_stop_arrow_repeat` 同时 `cancel()` 运行中的任务。
+- 新增 `tests/test_key_repeat.py` 回归：KeyUp 后老任务不复活、ref 被别的任务占用时老任务不再移动、停止即取消任务；同时把边界自停用例的固定睡眠改为轮询（Windows asyncio.sleep 精度 ~15ms 导致偶发）。
+
 ### 2026-12-19 修复：关软换行（`word_wrap=False`）时光标控件下发 `width=Infinity` 引发 Flet 回调异常
 
 现象：崩溃快照「事件: Converting object to an encodable object failed: Infinity」（来源 Flet 客户端，前一步操作为「开始拖选」）。

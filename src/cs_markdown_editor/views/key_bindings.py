@@ -168,9 +168,17 @@ class KeyDispatcher:
         async def _loop():
             stall = 0
             prev_pos: tuple | None = None
+            # 只认「自己这一次」的重复任务：
+            # KeyUp 把 ref 清空后，老任务在下一次醒来时必须退出；否则连按两下
+            # 上键（第二次 KeyDown 落在第一次的延迟睡眠结束前）时，老任务醒来
+            # 会看到 ref 已被新任务占用（非 None）→ 误以为按键仍按住，于是
+            # 自己复活并继续把光标往上推（“连按两下上键光标持续往上走”的根因）。
             try:
                 await asyncio.sleep(self._REPEAT_DELAY)
-                while self._arrow_repeat_ref is not None and self._arrow_repeat_ref.current is not None:
+                while (
+                    self._arrow_repeat_ref is not None
+                    and self._arrow_repeat_ref.current is asyncio.current_task()
+                ):
                     actions = self._actions_ref.current
                     if actions is None or getattr(actions, "cursor_li", None) is None:
                         break
@@ -195,7 +203,12 @@ class KeyDispatcher:
                         {"arrowup": actions.move_up, "arrowdown": actions.move_down}[norm]()
                     await asyncio.sleep(self._REPEAT_INTERVAL)
             finally:
-                if self._arrow_repeat_ref is not None:
+                # 只清自己的槽：已被 KeyUp 清掉、或已被新任务接管的 ref 不能动
+                # （否则会误杀掉用户刚发起的新一次长按重复）。
+                if (
+                    self._arrow_repeat_ref is not None
+                    and self._arrow_repeat_ref.current is asyncio.current_task()
+                ):
                     self._arrow_repeat_ref.current = None
 
         # 任务引用存入共享 ref（防 GC + 供 while 条件检查运行状态）
@@ -203,7 +216,11 @@ class KeyDispatcher:
 
     def _stop_arrow_repeat(self) -> None:
         if self._arrow_repeat_ref is not None:
+            task = self._arrow_repeat_ref.current
             self._arrow_repeat_ref.current = None
+            # 一并取消任务（不依赖它下一次醒来后发现自己身份不符再退出）
+            if isinstance(task, asyncio.Task) and not task.done():
+                task.cancel()
 
     # ---- 共享工具 ----
     @staticmethod

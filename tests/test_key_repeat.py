@@ -257,7 +257,11 @@ def test_dispatcher_vertical_timer_stops_at_boundary():
         with patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.01), \
              patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
             d._start_arrow_repeat("arrowdown")
-            await asyncio.sleep(0.1)
+            # 轮询等待自停（Windows 上 asyncio.sleep 定时精度 ~15ms，固定睡 0.1s 偶发不够）
+            for _ in range(100):
+                if arrow_ref.current is None:
+                    break
+                await asyncio.sleep(0.02)
             assert arrow_ref.current is None
 
     asyncio.run(_drive())
@@ -277,5 +281,75 @@ def test_dispatcher_vertical_timer_stopped_by_other_key():
             d._stop_arrow_repeat()
             await asyncio.sleep(0.03)
             assert actions.calls.count("move_down") == moves_before
+
+    asyncio.run(_drive())
+
+
+def test_stale_repeat_task_does_not_resume_after_keyup():
+    """连按两下上键：第一次的重复任务在被 KeyUp 停掉后不得复活。
+
+    根因：旧实现用共享 ref 的「非 None」当运行标志。KeyUp 把 ref 清空后，
+    第一次的任务仍在延迟睡眠里；第二次 KeyDown 把新任务写进 ref 时，老任务
+    醒来看到 ref 非 None → 误以为按键仍按住 → 继续把光标往上推
+    （「连按两下上键光标持续往上走」）。
+
+    修复：循环只认「自己这个任务」（ref.current is asyncio.current_task()），
+    finally 也只清自己的槽，不误删新任务。
+    """
+    actions, arrow_ref = _make_dispatcher_ctx()
+    d = _make_dispatcher(actions, arrow_ref)
+
+    async def _drive():
+        with patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.02), \
+             patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
+            d._start_arrow_repeat("arrowup")
+            await asyncio.sleep(0.005)
+            arrow_ref.current = None  # KeyUp：ref 清空
+            # 第二次 KeyDown：重复任务还没醒，新任务写进同一个 ref
+            d._start_arrow_repeat("arrowup")
+            # 模拟第二次 KeyUp：清空并等待足够时间，让两个任务都跑完唤醒
+            arrow_ref.current = None
+            await asyncio.sleep(0.05)
+            assert actions.calls.count("move_up") == 0
+
+    asyncio.run(_drive())
+
+
+def test_stale_task_ignores_foreign_task_in_ref():
+    """老任务的唤醒检查认身份：ref 被别的任务占用时不得继续移动。"""
+    actions, arrow_ref = _make_dispatcher_ctx()
+    d = _make_dispatcher(actions, arrow_ref)
+
+    async def _drive():
+        with patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.02), \
+             patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
+            d._start_arrow_repeat("arrowup")
+            await asyncio.sleep(0.005)
+            arrow_ref.current = None
+            foreign = asyncio.create_task(asyncio.sleep(1))
+            arrow_ref.current = foreign  # 别的任务占住 ref
+            await asyncio.sleep(0.05)
+            assert actions.calls.count("move_up") == 0
+            foreign.cancel()
+            arrow_ref.current = None
+
+    asyncio.run(_drive())
+
+
+def test_stop_cancels_repeat_task():
+    """_stop_arrow_repeat 直接取消任务（不依赖它醒来发现身份不符）。"""
+    actions, arrow_ref = _make_dispatcher_ctx()
+    d = _make_dispatcher(actions, arrow_ref)
+
+    async def _drive():
+        with patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.02), \
+             patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
+            d._start_arrow_repeat("arrowdown")
+            task = arrow_ref.current
+            d._stop_arrow_repeat()
+            assert arrow_ref.current is None
+            await asyncio.sleep(0.03)
+            assert task.done()
+            assert actions.calls.count("move_down") == 0
 
     asyncio.run(_drive())

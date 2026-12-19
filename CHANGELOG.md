@@ -4,6 +4,19 @@
 
 ## [未发布]
 
+### 2026-12-19 修复：编辑后切到别的软件再点回编辑区，先异常选中刚编辑的内容
+
+#### 根因
+
+编辑时 cursor 透明 TextField 的 `value` 是 IME 会话镜像（`last_value`，即刚输入的内容）。真实失焦（切换窗口 / 点出编辑器）后会话未结束、`value` 仍非空；焦点回来时（窗口激活自动恢复焦点，或点回编辑区触发聚焦 effect）Flutter 会把整段 value 选中 → 屏幕上先出现一块选中高亮（即“异常选中刚才编辑的内容”），而不是直接在点击处生成光标。
+
+#### 修复
+
+- `views/editor/_raw_mode.py::on_blur`：真实失焦（非 `suppress_blur` 的内部点击）→ `ctx.end_input_session(rebuild=False)`——只清 session / `cursor_field_value`（Flet diff 把 TextField 的 value 清空），不递增 `nav_seq`（不重建 TextField → 不会被聚焦 effect 立刻拉回焦点）。焦点回来时 value 为空，无从选中；点回编辑区照常由 `_on_tap_line` 生成光标。
+- `views/editor/_contracts.py`：`RawModeEnv` 契约补 `end_input_session`。
+- 新增 `tests/test_blur_ends_input_session.py`：真实失焦结束会话（rebuild=False）、抑制失焦不清会话、聚焦仍上报 on_editor_focus。
+- 真机验证：编辑 → Alt+Tab 切走 → 切回/点回编辑区，修复前「abc」整段蓝底选中，修复后无选中高亮、光标直接落在点击位置。
+
 ### 2026-12-19 整行复制 / 剪切后的粘贴：整行插到光标所在整行之前（VSCode 式）
 
 诉求原文：「Ctrl+C、Ctrl+X整行复制、剪切时，粘贴时为在光标所在的整行之前插入整行（而不是粘贴在光标处）」

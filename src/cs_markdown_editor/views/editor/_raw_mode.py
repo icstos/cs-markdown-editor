@@ -65,6 +65,11 @@ def build_raw_mode(ctx: RawModeEnv):
         # 真实失焦（焦点移出编辑器）→ 通知父组件触发即时自动保存
         if ctx.on_editor_blur is not None:
             ctx.on_editor_blur()
+        # 真实失焦 → 结束 IME 输入会话（rebuild=False：只清 mirror value / session，
+        # 不重建 TextField → nav_seq 不递增 → 不会被聚焦 effect 立刻拉回焦点）。
+        # 否则焦点回来时（切回窗口 / 点回编辑区）cursor TextField 里还留着刚输入的
+        # value，Flutter 聚焦会把整段 value 选中 → 「先异常选中刚才编辑的内容」。
+        ctx.end_input_session(rebuild=False)
 
     def on_cursor_focus():
         """cursor TextField 聚焦：通知父组件当前编辑器获得焦点（拆分视口跟踪 active pane）。"""

@@ -298,6 +298,7 @@ class RawModeEnv(Protocol):
     """原文模式 / 聚焦模式 的依赖契约（build_raw_mode 实际读取的 13 个字段）。"""
 
     document: Document
+    end_input_session: Callable[..., Any]
     mark_dirty: Callable[..., None]
     on_editor_blur: Callable[..., Any]
     on_editor_focus: Callable[..., Any]

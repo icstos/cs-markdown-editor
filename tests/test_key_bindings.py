@@ -116,6 +116,7 @@ def make_actions(
         backspace_core=rec("backspace_core"),
         delete_core=rec("delete_core"),
         indent_or_outdent=rec("indent_or_outdent"),
+        indent_outward_lists=lambda delta: calls.append(("indent_outward_lists", delta)) or True,
         handle_paste=rec("handle_paste"),
         handle_paste_plain=rec("handle_paste_plain"),
         handle_cut=rec("handle_cut"),
@@ -455,6 +456,39 @@ def test_outward_sel_printable_char_replaces():
     d, _, _ = make_dispatcher(actions, [])
     d.handle(evt("x"))
     assert "handle_outward_type_char" in calls
+
+
+def test_outward_sel_tab_indents_all_lists():
+    """拖选多行后按 Tab：走列表批量缩进，不落入单光标缩进。"""
+    calls: list = []
+    actions = make_actions(calls, outward_sel=(0, 0, 2, 3))
+    d, _, _ = make_dispatcher(actions, [])
+    d.handle(evt("tab"))
+    assert ("indent_outward_lists", 1) in calls
+    assert "indent_or_outdent" not in calls
+    assert "clear_outward_sel" not in calls
+
+
+def test_outward_sel_shift_tab_outdents_all_lists():
+    """拖选多行后按 Shift+Tab：走列表批量降级，选区保留。"""
+    calls: list = []
+    actions = make_actions(calls, outward_sel=(0, 0, 2, 3))
+    d, _, _ = make_dispatcher(actions, [])
+    d.handle(evt("tab", shift=True))
+    assert ("indent_outward_lists", -1) in calls
+    assert "indent_or_outdent" not in calls
+    assert "clear_outward_sel" not in calls
+
+
+def test_outward_sel_ctrl_tab_still_switches_tab():
+    """Ctrl+Tab（标签切换）不被 outward 选区列表缩进拦截。"""
+    calls: list = []
+    app_calls: list = []
+    actions = make_actions(calls, outward_sel=(0, 0, 2, 3))
+    d, app_calls, _ = make_dispatcher(actions, app_calls)
+    d.handle(evt("tab", ctrl=True))
+    assert not any(isinstance(c, tuple) and c[0] == "indent_outward_lists" for c in calls)
+    assert "next_tab" in app_calls
 
 
 # ---------------- 全局标签快捷键 ----------------

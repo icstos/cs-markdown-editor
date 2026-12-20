@@ -1,12 +1,15 @@
 """缩进工厂（从 views/editor.py 闭包抽取）。
 
-闭包组：indent_or_outdent / new_line_after
+闭包组：indent_or_outdent / indent_outward_lists / new_line_after
 
 跨组依赖（通过 ctx 装配槽，调用时读取）：
 - cursor_base / set_cursor（cursor 组）
 - push_history（history 组）
 - mark_dirty（共享）
 - cursor_li / undo_push_pending（state 快照 / ref）
+
+跨组依赖：
+- outward_sel_ref / set_outward_sel（共享）
 
 依赖项：
 - parser（parse_markdown / reparse_line_atomic）
@@ -19,7 +22,7 @@
 """
 
 import cs_markdown_editor.parser as parser
-from cs_markdown_editor.models.document import BlockType
+from cs_markdown_editor.models.document import BlockType, Line
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_markdown_editor.views._editor_helpers import (
     _rebuild_list_prefix,
@@ -40,11 +43,39 @@ from cs_markdown_editor.views.editor._helpers import (
 _reparse_atomic = parser.reparse_line_atomic
 
 
+def _list_indent_new_raw(line: Line, delta: int) -> tuple[str, int, int] | None:
+    """列表行 Tab/Shift+Tab 后的新 raw 与前缀长度变化（纯计算）。
+
+    返回 ``(new_raw, old_prefix_len, new_prefix_len)``；非列表行返回 None。
+    单行光标缩进与多行 outward 选区缩进共用同一套层级规则：
+    - delta > 0：缩进一级（+2 空格，上限 10 空格），有序列表序号重置为 1；
+    - delta < 0：顶级列表项转为普通段落（移除标记，保留内容），否则降一级。
+    """
+    if line.block_type not in (BlockType.LIST_UO, BlockType.LIST_O):
+        return None
+    level = line.level or 0
+    prefix_raw = line.segments[0].raw if line.segments else ""
+    old_prefix_len = len(prefix_raw)
+    content = _inline_content(line)
+    body = prefix_raw.lstrip()
+    if delta > 0:
+        new_level = _snap_indent_up(level, _LIST_INDENT_UNIT, _LIST_MAX_SPACES)
+        new_prefix = _rebuild_list_prefix(
+            new_level, body, line.block_type, line.task, line.checked, restart_num=True)
+        return new_prefix + content, old_prefix_len, len(new_prefix)
+    if level <= 0:
+        return content, old_prefix_len, 0
+    new_level = _snap_indent_down(level, _LIST_INDENT_UNIT)
+    new_prefix = _rebuild_list_prefix(
+        new_level, body, line.block_type, line.task, line.checked, restart_num=False)
+    return new_prefix + content, old_prefix_len, len(new_prefix)
+
+
 def build_indent(ctx: IndentEnv):
     """构造缩进闭包组。
 
     返回 dict[str, Callable]：
-    indent_or_outdent / new_line_after
+    indent_or_outdent / indent_outward_lists / new_line_after
     """
 
     def indent_or_outdent(delta: int):
@@ -69,43 +100,15 @@ def build_indent(ctx: IndentEnv):
         cur_off = ctx.cursor_base(len(raw))
 
         if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
-            level = line.level or 0
-            prefix_raw = line.segments[0].raw if line.segments else ""
-            old_prefix_len = len(prefix_raw)
-            content = _inline_content(line)
-            body = prefix_raw.lstrip()
-
-            if delta > 0:
-                # Tab：缩进一级
-                new_level = _snap_indent_up(level, _LIST_INDENT_UNIT, _LIST_MAX_SPACES)
-                new_prefix = _rebuild_list_prefix(
-                    new_level, body, line.block_type, line.task, line.checked, restart_num=True)
-                new_raw = new_prefix + content
-                ctx.push_history()
-                ctx.undo_push_pending.current = True
-                _reparse_atomic(line, new_raw)
-                ctx.mark_dirty()
-                ctx.set_cursor(li, _shift_cursor_off(cur_off, old_prefix_len, len(new_prefix), len(new_raw)))
-            else:
-                # Shift+Tab：降级或转段落
-                if level <= 0:
-                    # 顶级列表项 → 普通段落（移除标记，保留内容）
-                    new_raw = content
-                    ctx.push_history()
-                    ctx.undo_push_pending.current = True
-                    _reparse_atomic(line, new_raw)
-                    ctx.mark_dirty()
-                    ctx.set_cursor(li, _shift_cursor_off(cur_off, old_prefix_len, 0, len(new_raw)))
-                else:
-                    new_level = _snap_indent_down(level, _LIST_INDENT_UNIT)
-                    new_prefix = _rebuild_list_prefix(
-                        new_level, body, line.block_type, line.task, line.checked, restart_num=False)
-                    new_raw = new_prefix + content
-                    ctx.push_history()
-                    ctx.undo_push_pending.current = True
-                    _reparse_atomic(line, new_raw)
-                    ctx.mark_dirty()
-                    ctx.set_cursor(li, _shift_cursor_off(cur_off, old_prefix_len, len(new_prefix), len(new_raw)))
+            plan = _list_indent_new_raw(line, delta)
+            if plan is None:
+                return
+            new_raw, old_prefix_len, new_prefix_len = plan
+            ctx.push_history()
+            ctx.undo_push_pending.current = True
+            _reparse_atomic(line, new_raw)
+            ctx.mark_dirty()
+            ctx.set_cursor(li, _shift_cursor_off(cur_off, old_prefix_len, new_prefix_len, len(new_raw)))
         elif line.block_type == BlockType.QUOTE:
             level = line.level or 1
             content = _inline_content(line)
@@ -156,6 +159,59 @@ def build_indent(ctx: IndentEnv):
         # TextField 未重新聚焦 → 光标消失。与 set_block / _on_tap_line 一致。
         ctx.set_focus_seq(ctx.focus_seq + 1)
 
+    def indent_outward_lists(delta: int) -> bool:
+        """outward 选区跨行时 Tab/Shift+Tab：对选中范围内所有列表项统一调整层级。
+
+        - 仅处理无序 / 有序 / 任务列表项，其余行（段落、引用、围栏块等）保持不动；
+        - 选区尾部端点落在下一行行首（偏移 0）时，该行无字符被选中，不参与缩进；
+        - 多行修改合并为一次历史记录与一次重渲染；
+        - 选区端点随各行前缀长度变化同步平移，保留原始选区方向。
+        返回是否实际产生了修改。
+        """
+        sel = ctx.outward_sel_ref.current
+        if sel is None:
+            return False
+        a_li, a_off, b_li, b_off = sel
+        if (a_li, a_off) > (b_li, b_off):
+            a_li, a_off, b_li, b_off = b_li, b_off, a_li, a_off
+        lines = ctx.document.lines
+        if not (0 <= a_li < len(lines) and 0 <= b_li < len(lines)):
+            return False
+        end_li = b_li
+        if end_li > a_li and b_off == 0:
+            end_li -= 1
+        # 先计算后修改：未实际变化的行不进入计划，无任何变化时不产生历史记录
+        plans: dict[int, tuple[Line, str, int, int]] = {}
+        for li in range(a_li, end_li + 1):
+            line = lines[li]
+            plan = _list_indent_new_raw(line, delta)
+            if plan is None:
+                continue
+            new_raw, old_prefix_len, new_prefix_len = plan
+            if new_raw == line.raw:
+                continue
+            plans[li] = (line, new_raw, old_prefix_len, new_prefix_len)
+        if not plans:
+            return False
+        ctx.push_history()
+        ctx.undo_push_pending.current = True
+        for line, new_raw, _, _ in plans.values():
+            # 逐行静默更新，末尾 document.notify() 统一触发唯一一次重渲染
+            _reparse_atomic(line, new_raw, notify=False)
+        ctx.document.notify()
+        ctx.mark_dirty()
+
+        def _map_off(li: int, off: int) -> int:
+            plan = plans.get(li)
+            if plan is None:
+                return off
+            _, new_raw, old_prefix_len, new_prefix_len = plan
+            return _shift_cursor_off(off, old_prefix_len, new_prefix_len, len(new_raw))
+
+        oa_li, oa_off, ob_li, ob_off = sel
+        ctx.set_outward_sel((oa_li, _map_off(oa_li, oa_off), ob_li, _map_off(ob_li, ob_off)))
+        return True
+
     def new_line_after(li: int):
         if not (0 <= li < len(ctx.document.lines)):
             return
@@ -169,5 +225,6 @@ def build_indent(ctx: IndentEnv):
 
     return {
         "indent_or_outdent": indent_or_outdent,
+        "indent_outward_lists": indent_outward_lists,
         "new_line_after": new_line_after,
     }

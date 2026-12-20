@@ -671,6 +671,11 @@ class KeyDispatcher:
                 self._begin_paste(actions)
                 self._run_on_page(self._do_paste_plain_check)
                 return
+            # Tab / Shift+Tab：对选区范围内所有列表项统一缩进 / 降级
+            if norm == "tab" and not (e.ctrl or e.meta or e.alt):
+                if actions.indent_outward_lists is not None:
+                    actions.indent_outward_lists(-1 if e.shift else 1)
+                return
             if norm in ("backspace", "delete"):
                 if actions.handle_outward_delete is not None:
                     actions.handle_outward_delete()

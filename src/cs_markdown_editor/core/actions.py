@@ -121,6 +121,7 @@ class EditorActions:
     shift_pressed_ref: ui.Ref | None = None  # Shift 键状态（editor 内部跟踪）
     ctrl_pressed_ref: ui.Ref | None = None  # Ctrl 键状态（主同步源 KeyDispatcher.e.ctrl）
     alt_pressed_ref: ui.Ref | None = None  # Alt 键状态（KeyDispatcher.e.alt 同步，供 Alt+Click 分发）
+    indent_outward_lists: Callable[[int], bool] | None = None  # outward 选区 Tab/Shift+Tab：所有选中列表项统一缩进/降级
     extend_outward_left: Callable[[], None] | None = None
     extend_outward_right: Callable[[], None] | None = None
     extend_outward_up: Callable[[], None] | None = None

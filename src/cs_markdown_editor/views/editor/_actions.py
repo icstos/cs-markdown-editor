@@ -100,6 +100,7 @@ def build_actions(ctx: ActionsEnv) -> EditorActions | None:
         extend_outward_right=lambda: ctx.extend_outward_step(ctx.step_right),
         extend_outward_up=lambda: ctx.extend_outward_step(ctx.step_up),
         extend_outward_down=lambda: ctx.extend_outward_step(ctx.step_down),
+        indent_outward_lists=ctx.indent_outward_lists,
         extend_outward_home=lambda: ctx.extend_outward_step(ctx.step_home),
         extend_outward_end=lambda: ctx.extend_outward_step(ctx.step_end),
         handle_outward_cut=ctx.handle_outward_cut,

@@ -4,6 +4,32 @@
 
 ## [未发布]
 
+### 2026-12-20 拖选多行列表项时 Tab / Shift+Tab 对所有选中项统一调整层级
+
+诉求原文：「鼠标拖拽选中多行无序列表、有序列表、任务列表时，Tab与Shift+Tab调整层级对所有选中的项生效」
+
+#### 设计口径
+
+- 新增 `indent_outward_lists(delta)`（`views/editor/_indent.py`）：读取 outward 选区覆盖的行范围，仅对无序 / 有序 / 任务列表项执行与单光标一致的缩进 / 降级规则，段落、引用、围栏块等非列表行保持原样。
+- 选区尾部端点落在下一行行首（偏移 0）时该行无选中字符，不参与缩进；首尾端点随各行前缀长度变化平移，保留原始选区方向；多行修改合并为一次历史记录、一次 `document.notify()` 重渲染。
+- 单行缩进与批量缩进共用纯函数 `_list_indent_new_raw(line, delta)`，层级规则（2 空格一级、上限 10 空格、有序重置 1、顶级降级转段落、任务保留勾选）只有一处真源。
+- `key_bindings` 在 outward 选区路由中拦截无 Ctrl/Alt/Meta 的 Tab / Shift+Tab（Ctrl+Tab 切换标签不受影响）。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/editor/_indent.py` | 新增 `_list_indent_new_raw` 与 `indent_outward_lists`；单光标列表缩进复用同一纯函数 |
+| `views/key_bindings.py` | outward 选区激活时 Tab / Shift+Tab 路由到 `indent_outward_lists` |
+| `core/actions.py` / `views/editor/_context.py` / `_actions.py` / `_contracts.py` | 新增动作槽位 `indent_outward_lists` 与 `IndentEnv` 依赖字段 |
+| `tests/test_outward_list_indent.py`（新增，9 条） | 单光标与批量缩进/降级、有序与任务列表、非列表行不动、行首尾端点排除、反向选区方向保留、上限无变化不记历史 |
+| `tests/test_key_bindings.py` | outward 选区 Tab / Shift+Tab 路由及 Ctrl+Tab 标签切换回归用例 |
+| `README.md` | 列表缩进与快捷键表补充拖选多行批量行为 |
+
+#### 验证
+
+- `test_outward_list_indent.py`、`test_key_bindings.py`、`test_editor_contracts.py`、`test_editor_wiring.py`、`test_code_block_selection.py`、`test_blank_line_selection.py`、`test_extract_outward.py`、`test_selection_ops.py`、`test_editor_helpers.py`：287 passed。
+
 ### 2026-12-20 优化效果：删除确认弹窗按钮文字清晰可读（对比度达 WCAG AA）
 
 诉求原文：「优化效果：删除文件时，弹窗的按钮文字与背景色差异小，看不清」

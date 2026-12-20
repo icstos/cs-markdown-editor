@@ -195,16 +195,18 @@ class OutwardEnv(Protocol):
 
 
 class IndentEnv(Protocol):
-    """缩进 / 反缩进 的依赖契约（build_indent 实际读取的 9 个字段）。"""
+    """缩进 / 反缩进 的依赖契约（build_indent 实际读取的 11 个字段）。"""
 
     cursor_base: Callable[..., Any]
     cursor_li: int | None
     document: Document
     focus_seq: int
     mark_dirty: Callable[..., None]
+    outward_sel_ref: ui.Ref
     push_history: Callable[..., Any]
     set_cursor: Callable[..., None]
     set_focus_seq: Callable[..., None]
+    set_outward_sel: Callable[..., None]
     undo_push_pending: Any
 
 
@@ -460,6 +462,7 @@ class ActionsEnv(Protocol):
     has_multi_cursor_selection: Callable[..., bool]
     has_secondary_cursors: Callable[..., bool]
     indent_or_outdent: Callable[..., None]
+    indent_outward_lists: Callable[..., bool]
     insert_text: Callable[..., Any]
     jump_to: Callable[..., Any]
     link_tab_jump: Callable[..., bool]

@@ -292,6 +292,7 @@ class EditorContext:
 
     # indent 组
     indent_or_outdent: Callable[[int], None] = field(default=lambda *a: None)
+    indent_outward_lists: Callable[[int], bool] = field(default=lambda *a: False)
     new_line_after: Callable[[int], None] = field(default=lambda *a: None)
 
     # blocks 组
@@ -444,7 +445,7 @@ _WIRING_SLOTS: frozenset[str] = frozenset({
     "handle_outward_delete", "handle_outward_cut", "handle_outward_copy", "handle_outward_enter",
     "select_all", "clear_outward_sel",
     # indent 组
-    "indent_or_outdent", "new_line_after",
+    "indent_or_outdent", "indent_outward_lists", "new_line_after",
     # blocks 组
     "set_block", "toggle_task", "toggle_task_at_cursor", "format_task", "format_table",
     "format_document", "change_lang", "insert_text",

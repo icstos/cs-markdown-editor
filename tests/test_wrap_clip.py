@@ -156,3 +156,105 @@ def test_wrapped_line_text_controls_visible_with_active_cursor() -> None:
         assert all(node.overflow == ft.TextOverflow.VISIBLE for node in wrapped)
     finally:
         harness.dispose()
+
+
+# ---------------------------------------------------------------------------
+# 任务列表 / 引用：换行宽度必须扣除文本区左内缩（复选框列、引用强调条边框）
+# ---------------------------------------------------------------------------
+
+from cs_markdown_editor.styles import QUOTE_BAR_WIDTH, Spacing
+from cs_markdown_editor.views.pixel_layout import (
+    TASK_CHECKBOX_W,
+    TASK_GUTTER,
+    _block_padding,
+    _line_visual_layout,
+)
+
+_TASK_TEXT = (
+    "- [ ] 任务列表项里也有很长的一段文字，用来验证列表行在拆分模式下编辑换行时"
+    "行尾字符是否完整显示，继续补充更多文本让它换行多次。"
+)
+_QUOTE_TEXT = (
+    "> 引用块里也有很长的一段文字，用来验证引用行在拆分模式下编辑换行时"
+    "行尾字符是否完整显示，继续补充更多文本让它换行多次。"
+)
+
+
+def test_task_line_wrap_width_subtracts_checkbox_gutter() -> None:
+    """任务行 left_pad 含复选框列 + 间距：视觉行宽度 <= 真实文本区宽。"""
+    content_width = 438.2
+    line = parse_markdown(_TASK_TEXT).lines[0]
+    assert line.task
+    pad_top, pad_bottom, left_pad = _block_padding(line)
+    assert (pad_top, pad_bottom) == (2.0, 2.0)
+    assert left_pad == TASK_GUTTER == TASK_CHECKBOX_W + Spacing.SM
+
+    wrap_width = _compute_wrap_width(content_width, left_pad)
+    vlines = _line_visual_layout(line, 16, wrap_width)
+    assert len(vlines) >= 2
+    visible = [line.raw[v.start_raw:v.end_raw].lstrip() for v in vlines]
+    # 所有视觉行的可见宽度都不超过真实文本区宽度（content_width - checkbox 列）
+    text_area_w = content_width - TASK_GUTTER
+    assert all(v.width <= wrap_width for v in vlines), [v.width for v in vlines]
+    assert wrap_width == text_area_w
+    # 不丢字：任务前缀（- [ ] ）由 Checkbox 替代，切完后内容接续完整
+    joined = "".join(visible)
+    assert joined == line.raw
+    content = "".join(s.text for s in line.segments[1:])
+    assert joined.endswith(content)
+
+
+def test_task_line_rendered_wrap_width_matches_text_area() -> None:
+    """任务行（浏览/编辑态）渲染出的视觉行 Text 宽度 == 文本区宽，不含复选框列。"""
+    content_width = 438.2
+    doc = parse_markdown(_TASK_TEXT)
+    line = doc.lines[0]
+    index = LineIndex()
+    index.reset(doc.lines)
+    expected = _compute_wrap_width(content_width, _block_padding(line)[2])
+
+    for cursor_off in (None, 16):
+        @ft.component
+        def _Root(cursor_off=cursor_off) -> ft.Control:
+            return LineView(
+                line,
+                index,
+                cursor_off=cursor_off,
+                content_width=content_width,
+                is_current_line=cursor_off is not None,
+                theme_mode=ft.ThemeMode.LIGHT,
+            )
+
+        harness = RenderHarness()
+        try:
+            harness.render(_Root)
+            nodes = [
+                n
+                for n in walk(harness.tree)
+                if isinstance(n, ft.Text) and getattr(n, "no_wrap", False)
+            ]
+            assert len(nodes) >= 2
+            assert all(n.width == expected for n in nodes)
+            # 文本只占文本区宽度（Checkbox 列已从 wrap 宽度中扣除）
+            assert expected == content_width - TASK_GUTTER
+            assert all(n.overflow == ft.TextOverflow.VISIBLE for n in nodes)
+            # Checkbox 列宽钉死为常量，布局宽度才可复算
+            assert any(
+                isinstance(n, ft.Container) and n.width == TASK_CHECKBOX_W
+                for n in walk(harness.tree)
+            )
+        finally:
+            harness.dispose()
+
+
+def test_quote_line_wrap_width_includes_border_width() -> None:
+    """引用行每层占位 = padding(12) + 强调条边框(3)，换行宽度按此扣除。"""
+    content_width = 438.2
+    line = parse_markdown(_QUOTE_TEXT).lines[0]
+    left_pad = _block_padding(line)[2]
+    assert left_pad == Spacing.XL + QUOTE_BAR_WIDTH
+
+    wrap_width = _compute_wrap_width(content_width, left_pad)
+    vlines = _line_visual_layout(line, 16, wrap_width)
+    assert len(vlines) >= 2
+    assert all(v.width <= wrap_width for v in vlines), [v.width for v in vlines]

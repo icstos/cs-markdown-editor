@@ -4,6 +4,28 @@
 
 ## [未发布]
 
+### 2026-12-20 修复：拆分模式下编辑任务列表等换行的行时行尾字符被遮挡
+
+诉求原文：「继续修复BUG：开启拆分时，仍会存在异常：编辑换行的行时，换行的行的行末尾的字符会被遮挡。」
+
+#### 根因
+
+`_block_padding` 计算的文本区左内缩与真实行渲染占位不一致：
+
+1. 任务列表行：文本渲染在 Checkbox 列（`TASK_CHECKBOX_W=32`）+ Row 间距（`Spacing.SM=4`）之后，但 `_block_padding` 只算 `level*20` 列表缩进，换行宽度 `ww = content_width - left_pad` 比真实文本区宽出 36px；视觉行文本超出文本区宽度后被 Flutter 裁在文本区右缘（实测 1620px 窗口拆分后，文本区边界 1554px，行尾字符被硬切），且左/右两栏换行点不一致（浏览态任务行文本还伸进右侧 padding）。
+2. 引用行：每层 `_quote_wrappers` 实际占 `padding 12 + 强调条边框 3 = 15`，`_block_padding` 只算 12，每层少了 3px 边框宽度。
+
+拆分后窗格变窄（换行宽度减半）→ 每行可容纳字符变少、行数变多，36px 占比也翻倍，任务行/引用行几乎必现行尾被裁，所以只在拆分时被稳定暴露。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/pixel_layout.py` | 新增 `TASK_CHECKBOX_W = 32` / `TASK_GUTTER = TASK_CHECKBOX_W + Spacing.SM`；`_QUOTE_INDENT` 改为 `Spacing.XL + QUOTE_BAR_WIDTH`（12+3）；`_block_padding` 任务行 left_pad 叠加 `TASK_GUTTER`（换行宽度、命中、行高估算、光标测量共用同一真源） |
+| `views/rendered_line.py` | 任务行 Checkbox 容器显式 `width=TASK_CHECKBOX_W`，使真实布局与 `_block_padding` 常量对死（换行宽度 == 文本区宽度，不再溢出） |
+| `tests/test_wrap_clip.py` | 新增 3 条：任务行 left_pad 含复选框列+间距且视线宽 <= 真实文本区宽；任务行浏览/编辑态渲染 Text 宽度 == 文本区宽且 Checkbox 列宽固定；引用 left_pad == padding+边框宽且不超宽 |
+| `tests/test_soft_wrap.py` | `test_cache_quote_indent` 断言更新为 `Spacing.XL + QUOTE_BAR_WIDTH`（15） |
+
 ### 2026-12-19 彻底去除 mistune 依赖：纯标准库 Markdown 行内解析与 HTML 导出
 
 诉求原文：「彻底去除mistune依赖，采用Python原生或标准库实现相关功能，保证功能不受影响、高性能。要求采用最佳实践，实现简洁、易理解、高性能的声明式程序。面向用户（效果与文案密度）、开发者（可读可测）、AI智能体（可查可复算）三者的体验进行优化，不破坏现有的功能」

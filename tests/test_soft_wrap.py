@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
+from cs_markdown_editor.styles import QUOTE_BAR_WIDTH, Spacing
 from cs_markdown_editor.views._spans import build_raw_to_flat_map, slice_spans_for_visual_line
 from cs_markdown_editor.views.pixel_layout import (
     LineLayoutCache,
@@ -359,14 +360,17 @@ def test_cache_fence_block_short_circuit():
 
 
 def test_cache_quote_indent():
-    """引用块：left_pad 按层级，wrap_width 扣除缩进。"""
+    """引用块：left_pad 按层级（padding 12 + 强调条边框 3），wrap_width 扣除该占位。"""
     quote_line = _make_line("> 引用文本", block_type=BlockType.QUOTE, level=1)
     cache = LineLayoutCache([quote_line], content_width=800.0, line_height=1.6)
     layout = cache.get(0)
     assert layout is not None
-    assert layout.left_pad == 12.0, f"引用 left_pad 应 12，实际 {layout.left_pad}"
-    assert layout.wrap_width == 800.0 - 12.0, \
-        f"wrap_width 应 {800-12}，实际 {layout.wrap_width}"
+    expected_left = Spacing.XL + QUOTE_BAR_WIDTH  # 12 + 3 = 15
+    assert layout.left_pad == expected_left, (
+        f"引用 left_pad 应 {expected_left}，实际 {layout.left_pad}"
+    )
+    assert layout.wrap_width == 800.0 - expected_left, \
+        f"wrap_width 应 {800-expected_left}，实际 {layout.wrap_width}"
     print("  ✓ test_cache_quote_indent")
 
 

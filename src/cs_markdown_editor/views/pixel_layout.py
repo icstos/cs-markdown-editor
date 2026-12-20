@@ -38,6 +38,8 @@ from cs_markdown_editor.styles import (
     FONT_BOLD,
     FONT_MAIN,
     FONT_MONO,
+    QUOTE_BAR_WIDTH,
+    Spacing,
     block_text_size,
     block_weight,
 )
@@ -54,8 +56,13 @@ from cs_markdown_editor.utils.text_layout import _CJK_RE, measure_text_offsets, 
 _PAD_V = 2.0
 # 列表每级缩进（与 _wrap_block 的 level * 20 一致）
 _LIST_INDENT = 20
-# 引用每层缩进（与 _wrap_block 每层 left=12 一致）
-_QUOTE_INDENT = 12
+# 引用每层占位：左侧 padding(Spacing.XL=12) + 强调条边框(QUOTE_BAR_WIDTH=3)。
+# 与 _quote_wrappers 每层实际消耗的水平宽度一致（边框画在 padding 之外，也占布局宽）。
+_QUOTE_INDENT = Spacing.XL + QUOTE_BAR_WIDTH
+# 任务列表复选框列宽（rendered_line 任务行 Checkbox 容器显式 width 同此值）
+TASK_CHECKBOX_W = 32
+# 任务列表文本区左内缩 = 复选框列 + 列后间距（Row spacing=Spacing.SM）
+TASK_GUTTER = TASK_CHECKBOX_W + Spacing.SM
 
 
 @dataclass(slots=True)
@@ -266,9 +273,19 @@ class LineLayoutCache:
 
 
 def _block_padding(line: Line) -> tuple[float, float, float]:
-    """返回 (pad_top, pad_bottom, left_pad)，与 _wrap_block 一致。"""
+    """返回 (pad_top, pad_bottom, left_pad)，与 _wrap_block / 行渲染的实际占位一致。
+
+    left_pad = 文本区左起点的总内缩（换行宽度用 content_width - left_pad）：
+    - 列表：level * 20（_wrap_block 的 padding-left）；
+    - 任务列表：再 + TASK_GUTTER（复选框列 + 列后间距，文本在 Checkbox 之后开始）；
+    - 引用：每层 12(padding) + 3(强调条边框)。
+    漏算任务复选框或引用边框会让换行宽度大于真实文本区宽，行尾字符溢出被裁。
+    """
     if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
-        return (_PAD_V, _PAD_V, (line.level or 0) * _LIST_INDENT)
+        left = (line.level or 0) * _LIST_INDENT
+        if line.task:
+            left += TASK_GUTTER
+        return (_PAD_V, _PAD_V, left)
     if line.block_type == BlockType.QUOTE:
         return (_PAD_V, _PAD_V, (line.level or 1) * _QUOTE_INDENT)
     if line.block_type == BlockType.HR:

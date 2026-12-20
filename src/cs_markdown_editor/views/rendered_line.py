@@ -61,6 +61,7 @@ from cs_markdown_editor.utils.text_layout import (
 from cs_markdown_editor.views import _line_helpers, _spans
 from cs_markdown_editor.views._menu_items import menu_item, menu_separator
 from cs_markdown_editor.views.pixel_layout import (
+    TASK_CHECKBOX_W,
     VisualLine,
     _block_padding,
     _compute_wrap_width,
@@ -463,10 +464,15 @@ def RenderedLine(
         # wrap=False 强制同一行（text_area 的 width=inf 由 expand 约束，
         # 文本软换行由 _spans.maybe_stack_multi 内部多视觉行处理），
         # 避免 text_area 因 width=inf 被换到下一行导致框与文本分离。
+        # 复选框列宽必须与 pixel_layout.TASK_CHECKBOX_W 同值：换行宽度按
+        # content_width - (_block_padding left_pad) 计算，而 left_pad 已把此列
+        # + Row spacing 算进文本区左内缩；容器宽度钉死后两者不会随主题/控件
+        # 原生尺寸变化而错位（错位即行尾溢出被裁）。
         return ui.Row(
             controls=[
                 ui.Container(
                     content=checkbox,
+                    width=TASK_CHECKBOX_W,
                     height=text_h,  # 容器占满单行高，Checkbox 在首行内居中对齐
                     alignment=ui.Alignment.CENTER,
                     margin=ui.Margin(0, 0, 0, 0),

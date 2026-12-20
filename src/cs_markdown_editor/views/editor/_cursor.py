@@ -39,9 +39,15 @@ from cs_markdown_editor.styles import block_text_size
 from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
-from cs_markdown_editor.views._editor_helpers import _fix_ime_doubling, split_line_clipboard
+from cs_markdown_editor.views._editor_helpers import (
+    _fix_ime_doubling,
+    _rebuild_list_prefix,
+    _snap_indent_down,
+    split_line_clipboard,
+)
 from cs_markdown_editor.views.editor._contracts import CursorEnv
 from cs_markdown_editor.views.editor._helpers import (
+    _LIST_INDENT_UNIT,
     _RE_FENCE_TRIGGER,
     _RE_O_PREFIX,
     _RE_UO_MARKER,
@@ -998,6 +1004,39 @@ def build_cursor(ctx: CursorEnv):
                 ctx.suppress_blur.current = True
                 ctx.set_nav_seq(ctx.nav_seq + 1)
                 _set_cursor(li, 0)
+                return
+            # 多级列表 / 任务列表空内容 + Enter：往回退一级（Typora 智能响应）。
+            # 三级空 → 二级、二级空 → 一级；顶级空 → 普通段落。
+            # 判断用行内内容（去前缀）而非 before 文本，避免带缩进的“  - ”
+            # 不命中旧的顶层标记判断而误走分割、不断复制空列表项。
+            if (
+                line.block_type in (BlockType.LIST_UO, BlockType.LIST_O)
+                and not _inline_content(line).strip()
+            ):
+                ctx.clear_secondary_cursors()
+                level = line.level or 0
+                if level > 0:
+                    new_level = _snap_indent_down(level, _LIST_INDENT_UNIT)
+                    prefix_raw = line.segments[0].raw if line.segments else ""
+                    new_prefix = _rebuild_list_prefix(
+                        new_level,
+                        prefix_raw.lstrip(),
+                        line.block_type,
+                        line.task,
+                        line.checked,
+                        restart_num=False,
+                    )
+                    new_raw = new_prefix
+                    new_off = len(new_prefix)
+                else:
+                    # 一级空列表项：退出列表，转为普通空行
+                    new_raw = ""
+                    new_off = 0
+                _reparse_atomic(line, new_raw)
+                ctx.mark_dirty()
+                ctx.suppress_blur.current = True
+                ctx.set_nav_seq(ctx.nav_seq + 1)
+                _set_cursor(li, new_off)
                 return
             if not before.strip():
                 ctx.clear_secondary_cursors()

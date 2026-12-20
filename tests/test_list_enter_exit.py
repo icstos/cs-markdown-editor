@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
+import cs_markdown_editor.parser as parser
 from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_markdown_editor.views.editor._cursor import build_cursor
 
@@ -263,6 +264,98 @@ def test_nonempty_quote_enter_still_splits():
     assert doc.lines[1].block_type == BlockType.QUOTE
     # 光标移到新行前缀之后
     assert ("set_cursor_li", 1) in calls
+
+
+# ================ 多级列表 / 任务列表空内容 Enter 回退一级 ================
+
+def _submit_parsed(raw: str):
+    """用真实解析器构造行（prefix 含缩进 / 任务标记），光标在行尾按 Enter。"""
+    doc = parser.parse_markdown(raw)
+    ctx, calls = _make_ctx(doc, cursor_li=0, base=len(raw))
+    on_submit = build_cursor(ctx)["on_submit"]
+    on_submit(raw)
+    return doc, calls, ctx
+
+
+def test_third_level_empty_uo_outdents_to_second_level():
+    """三级空无序列表 "    - " + Enter → 回退一级 "  - "（不新增行）。"""
+    doc, calls, ctx = _submit_parsed("    - ")
+    assert len(doc.lines) == 1
+    line = doc.lines[0]
+    assert line.block_type == BlockType.LIST_UO
+    assert line.level == 2
+    assert line.raw == "  - "
+    assert ("set_cursor_off", 4) in calls  # 光标落在新前缀之后（内容起点）
+    assert ("set_nav_seq", 1) in calls
+    assert ctx.suppress_blur.current is True
+
+
+def test_second_level_empty_uo_outdents_to_first_level():
+    """二级空无序列表 "  - " + Enter → 回退一级 "- "（仍在列表，不直接转段落）。"""
+    doc, calls, ctx = _submit_parsed("  - ")
+    assert len(doc.lines) == 1
+    line = doc.lines[0]
+    assert line.block_type == BlockType.LIST_UO
+    assert line.level == 0
+    assert line.raw == "- "
+    assert ("set_cursor_off", 2) in calls
+    assert ("set_nav_seq", 1) in calls
+    assert ctx.suppress_blur.current is True
+
+
+def test_first_level_empty_uo_still_exits_to_paragraph():
+    """一级空无序列表 "- " + Enter → 普通空段落（既有行为）。"""
+    doc, calls, _ctx = _submit_parsed("- ")
+    assert len(doc.lines) == 1
+    assert doc.lines[0].block_type != BlockType.LIST_UO
+    assert doc.lines[0].raw == ""
+    assert ("set_cursor_li", 0) in calls
+
+
+def test_third_level_empty_task_outdents_preserving_checked():
+    """三级空任务项 "    - [x] " + Enter → 回退一级 "  - [x] "，保留勾选态。"""
+    doc, calls, _ctx = _submit_parsed("    - [x] ")
+    assert len(doc.lines) == 1
+    line = doc.lines[0]
+    assert line.block_type == BlockType.LIST_UO
+    assert line.task is True
+    assert line.checked is True
+    assert line.level == 2
+    assert line.raw == "  - [x] "
+    assert ("set_cursor_off", 8) in calls
+
+
+def test_second_level_empty_task_outdents_to_first_level():
+    """二级空任务项 "  - [ ] " + Enter → 回退一级 "- [ ] "。"""
+    doc, calls, _ctx = _submit_parsed("  - [ ] ")
+    assert len(doc.lines) == 1
+    line = doc.lines[0]
+    assert line.block_type == BlockType.LIST_UO
+    assert line.task is True
+    assert line.checked is False
+    assert line.level == 0
+    assert line.raw == "- [ ] "
+    assert ("set_cursor_off", 6) in calls
+
+
+def test_second_level_empty_ordered_outdents_to_first_level():
+    """二级空有序列表 "  1. " + Enter → 回退一级 "1. "。"""
+    doc, _calls, _ctx = _submit_parsed("  1. ")
+    assert len(doc.lines) == 1
+    line = doc.lines[0]
+    assert line.block_type == BlockType.LIST_O
+    assert line.level == 0
+    assert line.raw == "1. "
+
+
+def test_nonempty_nested_uo_still_splits_at_same_level():
+    """有内容的嵌套列表项回车仍分割续行（同级），不触发回退。"""
+    doc, _calls, _ctx = _submit_parsed("    - item")
+    assert len(doc.lines) == 2
+    assert doc.lines[0].raw == "    - item"
+    assert doc.lines[1].block_type == BlockType.LIST_UO
+    assert doc.lines[1].level == 4
+    assert doc.lines[1].raw == "    - "
 
 
 # ================ 有内容列表 Enter 分割（不受影响，回归测试） ================

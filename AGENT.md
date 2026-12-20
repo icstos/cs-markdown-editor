@@ -243,7 +243,7 @@
 
 **Git 版本管理（`services/git/` + `app/_git_controller.py` + `views/git_*`）**：
 
-- 禁止把提交框的 `Ctrl+Enter` / `Ctrl+Shift+Enter` 登记进 `views/key_bindings._GLOBAL_ACTIONS` 或 `services/shortcuts.DEFAULT_SHORTCUTS`：该表会被并进 `_global_targets()`（浏览层 ∪ 编辑层 ∪ 表内默认），在编辑器里抢走 `Ctrl+Enter`（那里是「切换原文模式」）。提交快捷键只能走**具名焦点域**分支：`views/native_scope.DOMAIN_GIT_COMMIT` + `KeyDispatcher._handle_git_commit_box`（`_handle_foreign_only` 开头调用，早于动作表）。注册表里这两个动作刻意留空默认键位，默认值只在焦点域分支内兜底。
+- 禁止把提交框的 `Ctrl+Enter` / `Ctrl+Shift+Enter` 登记进 `views/key_bindings._GLOBAL_ACTIONS` 或 `services/shortcuts.DEFAULT_SHORTCUTS`：该表会被并进 `_global_targets()`（浏览层 ∪ 编辑层 ∪ 表内默认），变成窗口级全局键，从搜索框 / 设置面板等其它焦点域抢走 `Ctrl+Enter`。提交快捷键只能走**具名焦点域**分支：`views/native_scope.DOMAIN_GIT_COMMIT` + `KeyDispatcher._handle_git_commit_box`（`_handle_foreign_only` 开头调用，早于动作表）。注册表里这两个动作刻意留空默认键位，默认值只在焦点域分支内兜底。另：原文模式快捷键两层统一为 `Ctrl+/`，旧版的编辑态 `Ctrl+Enter` 已移除（旧 settings.json 由 `config/settings._migrate_shortcuts` 一次性迁移）。
 - 禁止让 Git 差异视图 / 分支面板成为标签页：它们是挂在 `app/_render.py` 根 `Stack` 上的**覆盖层**（`GitDiffView` / `GitBranchMenu`，用 `visible` / `open_state` 控制）。做成标签会牵扯标签模型、脏状态、关闭确认与自动保存四条既有链路，违反「不侵入原有编辑能力」。
 - 禁止把 Git 的异步任务直接写成 `page.run_task(协程对象)` 或 `page.run_task(同步函数)`：`run_task` 要求 `inspect.iscoroutinefunction(handler)` 为真，否则抛 `TypeError`——该异常只在日志里出现，用户看到的是「点了没反应」。控制器统一走 `_schedule(fn, *args)` / `_spawn(op, make_coro)`（只读，不占忙碌态）/ `_run(op, make_coro)`（写仓库，占忙碌态并在 `finally` 释放）三件套。
 - 禁止让只读任务占用 `git_busy`：刷新 / 读历史 / 读提交详情不写仓库（不抢 `index.lock`），若也占忙碌态，切标签触发的自动刷新会闪出「正在执行 Git 操作…」并误拦用户紧接着的暂存/提交。只读一律 `_spawn`。

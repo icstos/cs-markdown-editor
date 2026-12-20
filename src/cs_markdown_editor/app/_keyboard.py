@@ -91,8 +91,8 @@ def build_keyboard(ctx: KeyboardEnv):
             "doc_search_prev": ctx.doc_search_prev,
             "global_search": ctx.global_search,
             # 源代码管理：Ctrl+Shift+G 打开面板；提交两个动作只在「提交框焦点域」
-            # 内被派发（见 views/key_bindings._handle_git_commit_box），
-            # 不会在编辑器里抢走 Ctrl+Enter（那里是切换原文模式）。
+            # 内被派发（见 views/key_bindings._handle_git_commit_box），不占用窗口级
+            # 全局键（编辑器已不绑 Ctrl+Enter，原文模式统一用 Ctrl+/）。
             "git_panel": ctx.git_open_panel,
             "git_commit": lambda: ctx.git_commit(False),
             "git_commit_all": lambda: ctx.git_commit(True),

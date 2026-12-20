@@ -16,7 +16,7 @@
   才能与状态栏、活动栏角标共享。
 - **面板局部状态**（组件内 use_state）：提交信息草稿、过滤词、分区折叠。
   刻意留在局部，避免每敲一个字都触发 App 全量重渲染（编辑器控件树很重）。
-  提交信息同时镜像进 ``commit_ref``，供 Ctrl+Enter 等全局快捷键读取最新值。
+  提交信息同时镜像进 ``commit_ref``，供提交框快捷键（Ctrl+Enter）读取最新值。
 """
 
 from __future__ import annotations
@@ -1033,7 +1033,7 @@ def GitPanel(
     path_text, set_path_text = ui.use_state("")
     collapsed, set_collapsed = ui.use_state(frozenset())
 
-    # 提交信息镜像到 App 的 ref：Ctrl+Enter 等全局快捷键经 ref 读取最新草稿
+    # 提交信息镜像到 App 的 ref：提交框快捷键（Ctrl+Enter）经 ref 读取最新草稿
     if commit_ref is not None:
         commit_ref.current = message
 

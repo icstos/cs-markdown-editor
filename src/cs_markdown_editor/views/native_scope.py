@@ -16,8 +16,8 @@ on_focus / on_blur 闭包（每个输入框独立 token）：
 
 **具名域（domain）**：传 ``name`` 时 token 用该字符串而不是匿名 ``object()``，
 让 KeyDispatcher 能进一步分辨「焦点在哪个输入框里」。目前唯一的用途是 Git 提交框
-（:data:`DOMAIN_GIT_COMMIT`）：VSCode 的 Ctrl+Enter 只在提交框内表示「提交」，
-而同一组合键在编辑器里表示「切换原文模式」——不区分焦点域就只能二选一。
+（:data:`DOMAIN_GIT_COMMIT`）：VSCode 的 Ctrl+Enter 是提交框专属键位（提交），
+窗口级全局动作不占用它——不区分焦点域就只能二选一。
 匿名 token 仍是 ``object()``，历史调用点行为不变。
 """
 

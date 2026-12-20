@@ -24,7 +24,7 @@ from typing import Any
 
 from cs_markdown_editor._paths import settings_path
 from cs_markdown_editor.services.frontmatter import DEFAULT_PRESETS, normalize_presets
-from cs_markdown_editor.services.shortcuts import DEFAULT_SHORTCUTS
+from cs_markdown_editor.services.shortcuts import DEFAULT_SHORTCUTS, normalize
 
 # PEP 695 类型别名：应用设置字典
 type Settings = dict[str, Any]
@@ -46,9 +46,15 @@ def session_path() -> str:
     """
     return str(Path(SETTINGS_PATH).with_name(SESSION_FILENAME))
 
-# 新建代码块（工具栏 / Ctrl+R / ```+回车）的默认语法标识（Markdown 围栏语言）。
+# 新建代码块（工具栏 / Ctrl+R / 正文里 ```+回车）的默认语法标识（Markdown 围栏语言）。
 # 与 utils/text_formats.LANG_BY_EXT 及 cs-ui 内置语言选择器使用同一套语言键。
 DEFAULT_CODE_BLOCK_LANG: str = "python"
+
+#: 快捷键配置结构版本（落盘于 settings.json 的 ``shortcuts_schema``）。
+#: v1（无此键）：编辑态「原文模式」旧默认 Ctrl+Enter；v2：两层统一 Ctrl+/。
+SHORTCUTS_SCHEMA_VERSION: int = 2
+#: v1 时编辑态「原文模式」的旧默认键位（v2 已移除）。
+_LEGACY_EDIT_TOGGLE_RAW: str = "ctrl+enter"
 
 DEFAULT_SETTINGS: Settings = {
     "content_max_width": 1080,
@@ -124,7 +130,29 @@ DEFAULT_SETTINGS: Settings = {
     # 历史记录每页条数（服务层会裁剪到 [1, 500]，见 services/git/repository.py）
     "git_history_page_size": 50,
     "shortcuts": {k: dict(v) for k, v in DEFAULT_SHORTCUTS.items()},
+    # 快捷键配置结构版本：用于一次性迁移旧版默认键位（见 _migrate_shortcuts）
+    "shortcuts_schema": SHORTCUTS_SCHEMA_VERSION,
 }
+
+
+def _migrate_shortcuts(merged_sc: dict[str, dict[str, str]], schema: object) -> None:
+    """按配置版本一次性迁移快捷键的旧默认键位（就地修正 ``merged_sc``）。
+
+    v1 → v2：编辑态「原文模式」的旧默认 Ctrl+Enter 已移除，两层统一 Ctrl+/。
+    旧版会把整层默认值落盘，所以光改 DEFAULT_SHORTCUTS 不够：仍等于旧默认的
+    条目迁到新默认；用户另行自定义过的键位（不是旧默认）保持原样。
+    """
+    try:
+        version = int(schema) if schema is not None else 1
+    except (TypeError, ValueError):
+        version = 1
+    if version >= SHORTCUTS_SCHEMA_VERSION:
+        return
+    edit = merged_sc.get("edit")
+    if isinstance(edit, dict) and normalize(
+        str(edit.get("toggle_raw") or "")
+    ) == _LEGACY_EDIT_TOGGLE_RAW:
+        edit["toggle_raw"] = DEFAULT_SHORTCUTS["edit"]["toggle_raw"]
 
 
 def load_settings() -> Settings:
@@ -149,6 +177,8 @@ def load_settings() -> Settings:
                 merged_sc[layer] = {**def_layer, **user_sc.get(layer, {})}
         else:
             merged_sc = {k: dict(v) for k, v in DEFAULT_SETTINGS["shortcuts"].items()}
+        _migrate_shortcuts(merged_sc, data.get("shortcuts_schema"))
+        merged["shortcuts_schema"] = SHORTCUTS_SCHEMA_VERSION
         merged["shortcuts"] = merged_sc
         # 文档头预置值同样按字段深合并：老 settings.json 缺该键时补默认值，
         # 已有字段保留用户配置（空列表合法，不回填默认值）。

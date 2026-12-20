@@ -766,9 +766,9 @@ class KeyDispatcher:
         """提交动作的有效键位：设置里的自定义值优先，未设置时用 VSCode 默认。
 
         ``git_commit`` / ``git_commit_all`` 在 ACTION_REGISTRY 里**刻意不声明默认
-        键位**（声明了就会把它们塞进 `_global_targets` 的并集，从而在编辑器里抢走
-        Ctrl+Enter——那里它是「切换原文模式」）。默认值只在此焦点域分支内兜底，
-        用户一旦在设置面板改键，以自定义值为准。
+        键位**（声明了就会把它们塞进 `_global_targets` 的并集，变成窗口级全局键，
+        从搜索框 / 设置面板等其它焦点域抢走 Ctrl+Enter）。默认值只在此焦点域
+        分支内兜底，用户一旦在设置面板改键，以自定义值为准。
         """
         configured = (
             self._shortcut_mgr.shortcut("browse", action_id)
@@ -779,9 +779,8 @@ class KeyDispatcher:
     def _handle_git_commit_box(self, combo: str, cb: dict) -> bool:
         """提交框内的提交快捷键（VSCode：Ctrl+Enter 提交 / Ctrl+Shift+Enter 全提交）。
 
-        必须是独立的焦点域分支而非 `_GLOBAL_ACTIONS` 表项：表内 ``toggle_raw``
-        在编辑层也配置为 Ctrl+Enter，外部输入域路径下它先命中并 `return`（其
-        callback 为 None 的 raw 分支直接空转），提交快捷键会被静默吞掉。
+        走具名焦点域分支（`_handle_foreign_only` 开头、早于全局动作表）：
+        Ctrl+Enter 是提交框专属键位，不能被全局窗口级动作抢占。
         """
         if self._focused_domain() != DOMAIN_GIT_COMMIT:
             return False
@@ -1083,9 +1082,6 @@ class KeyDispatcher:
         ) or matches(combo, shortcuts.get("redo_alt", "ctrl+shift+z")):
             if actions is not None:
                 actions.redo()
-        elif matches(combo, shortcuts.get("toggle_raw", "ctrl+enter")):
-            if actions is not None:
-                actions.toggle_raw()
         elif matches(combo, shortcuts.get("copy", "ctrl+c")):
             if actions is None or actions.cursor_li is None:
                 page.run_task(self._do_copy)

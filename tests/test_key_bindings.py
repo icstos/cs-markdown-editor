@@ -565,7 +565,7 @@ def test_alt_enter_replace_current_edit_mode():
     d, app_calls, _ = make_dispatcher(actions, app_calls)
     d.handle(evt("enter", alt=True))
     assert "replace_current" in app_calls
-    # Alt+Enter 不应触发 toggle_raw（那是 Ctrl+Enter）
+    # Alt+Enter 不应触发 toggle_raw（原文模式快捷键是 Ctrl+/）
     assert "toggle_raw" not in calls
 
 
@@ -585,7 +585,7 @@ def test_ctrl_alt_enter_replace_all_edit_mode():
     d, app_calls, _ = make_dispatcher(actions, app_calls)
     d.handle(evt("enter", ctrl=True, alt=True))
     assert "replace_all" in app_calls
-    # 不应触发 toggle_raw（那是 Ctrl+Enter，无 Alt）
+    # 不应触发 toggle_raw（原文模式快捷键是 Ctrl+/，无 Alt）
     assert "toggle_raw" not in calls
 
 
@@ -860,12 +860,22 @@ def test_browse_ctrl_slash_toggle_raw():
     assert "toggle_raw" in calls
 
 
-def test_edit_ctrl_enter_toggle_raw():
+def test_edit_ctrl_slash_toggle_raw():
+    """编辑态 Ctrl+/ 也切换原文模式（两层统一 Ctrl+/）。"""
+    calls: list = []
+    actions = make_actions(calls, cursor_li=0)
+    d, _, _ = make_dispatcher(actions, [])
+    d.handle(evt("/", ctrl=True))
+    assert "toggle_raw" in calls
+
+
+def test_edit_ctrl_enter_does_not_toggle_raw():
+    """Ctrl+Enter 不再触发原文模式（已从默认快捷键中移除）。"""
     calls: list = []
     actions = make_actions(calls, cursor_li=0)
     d, _, _ = make_dispatcher(actions, [])
     d.handle(evt("enter", ctrl=True))
-    assert "toggle_raw" in calls
+    assert "toggle_raw" not in calls
 
 
 def test_edit_escape_does_not_toggle_sidebar():
@@ -1315,13 +1325,13 @@ def test_ctrl_enter_in_other_foreign_field_does_not_commit():
     assert "git_commit_all" not in app_calls
 
 
-def test_ctrl_enter_in_editor_keeps_toggle_raw():
-    """编辑器里 Ctrl+Enter 仍是「切换原文模式」：提交动作刻意不设全局默认键位。"""
+def test_ctrl_enter_in_editor_does_not_toggle_raw_or_commit():
+    """编辑器里 Ctrl+Enter 不切换原文模式，也不误触提交（提交只在提交框内生效）。"""
     calls: list = []
     actions = make_actions(calls, cursor_li=0)
     d, app_calls, _ = make_dispatcher(actions, [])
     d.handle(evt("enter", ctrl=True))
-    assert "toggle_raw" in calls
+    assert "toggle_raw" not in calls
     assert "git_commit" not in app_calls
 
 

@@ -313,8 +313,8 @@ def multiline_box(
 
     Flet 的 ``TextField`` 在 ``multiline=True`` 下 Enter 即换行，无法直接捕获
     Ctrl+Enter（``on_submit`` 不触发），因此 Ctrl+Enter 由 KeyDispatcher 处理：
-    本输入框的焦点域 token 为具名域 ``git_commit``（VSCode 同款：Ctrl+Enter 只在
-    提交框内表示提交，在编辑器里仍是「切换原文模式」）。
+    本输入框的焦点域 token 为具名域 ``git_commit``（VSCode 同款：Ctrl+Enter 是
+    提交框专属键位，编辑器不绑定这一组合键）。
     """
     focus_h, blur_h = native_focus_hooks(native_ref, DOMAIN_GIT_COMMIT)
     return ui.TextField(

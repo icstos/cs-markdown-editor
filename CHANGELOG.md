@@ -4,6 +4,33 @@
 
 ## [未发布]
 
+### 2026-12-20 移除 Ctrl+Enter 切换源码模式：原文模式两层统一为 Ctrl+/
+
+诉求原文：「去除Ctrl+Enter快捷键切换到源码模式（Ctrl+/仍保留）」
+
+#### 设计口径
+
+- 默认键位：`DEFAULT_SHORTCUTS` 与 `ACTION_REGISTRY` 的 `toggle_raw` 编辑层值由 `ctrl+enter` 改为 `ctrl+/`（浏览层本就是 `ctrl+/`，两层统一）；设置面板的「原文模式」两行默认键跟随更新。
+- 分发：`_GLOBAL_ACTIONS` 的 `("toggle_raw", "ctrl+/", "raw")` 按 `_global_targets()`（浏览层 ∪ 编辑层 ∪ 默认）两层均生效，删除 `_handle_shortcuts` 编辑层里那条残留的 `toggle_raw` 分支（携带旧默认 `ctrl+enter` 兜底、且已被全局表抢先，实为死代码）。编辑器里 Ctrl+Enter 不再被消费（静默不做）；提交框的 Ctrl+Enter 提交不受影响（走具名焦点域 `git_commit` 分支）。
+- **旧 settings.json 迁移**：默认快捷键会整层落盘，只改默认值不够。`load_settings` 新增一次性 `_migrate_shortcuts`（`shortcuts_schema` 版本从 1 升到 2）：旧版里仍等于旧默认 `ctrl+enter` 的编辑层 `toggle_raw` 迁到新默认 `ctrl+/`；用户自定义过的其它键位不动；已迁移后（schema=2）用户再显式绑回 Ctrl+Enter 也尊重。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `services/shortcuts.py` | `DEFAULT_SHORTCUTS["edit"]["toggle_raw"]` 与 `ACTION_REGISTRY` 默认值改为 `ctrl+/`；提交动作注释同步 |
+| `views/key_bindings.py` | 删除编辑层残留的 `toggle_raw` 分支（全局动作表已覆盖两层）；提交框焦点域注释更新 |
+| `config/settings.py` | 新增 `SHORTCUTS_SCHEMA_VERSION = 2` / `_LEGACY_EDIT_TOGGLE_RAW` / `_migrate_shortcuts`；`DEFAULT_SETTINGS` 加 `shortcuts_schema`；`load_settings` 迁移旧默认值 |
+| `app/_keyboard.py` / `views/native_scope.py` / `views/git_widgets.py` / `views/git_panel.py` | 关于 Ctrl+Enter 的注释同步（不再提及「编辑器里切换原文模式」） |
+| `tests/test_key_bindings.py` | 编辑态 Ctrl+/ 切换原文模式；编辑态 Ctrl+Enter 不触发 `toggle_raw`（也不误触提交）；旧用例改名与断言更新 |
+| `tests/test_shortcuts.py` | 新增：两层默认均为 `ctrl+/`、编辑层不含 `ctrl+enter` |
+| `tests/test_shortcuts_migration.py`（新增，5 条） | 旧版编辑态 `ctrl+enter` 迁移到 `ctrl+/`（含大小写/空格变体）；自定义键位保留；已迁移后显式 Ctrl+Enter 保留；缺失条目补新默认 |
+| `README.md` / `AGENT.md` | 快捷键表与提交框说明同步；AGENT 补充迁移约定 |
+
+#### 验证
+
+- `test_shortcuts_migration.py`、`test_shortcuts.py`、`test_key_bindings.py`、`test_global_action_ids.py`、`test_global_actions_table.py`、`test_shortcut_reachability.py`、`test_key_dispatch_parity.py`：199 passed；`ruff check` 通过。
+
 ### 2026-12-20 源码模式中文字体优先落到随包普惠体 Regular / Bold（英文仍用 JetBrains Mono）
 
 诉求原文：「修复效果：源码模式中的中文字体优先配置为AlibabaPuHuiTi-3-55-Regular.otf/AlibabaPuHuiTi-3-85-Bold.otf（英文仍为JetBrainsMono-Regular.otf），保持整体字体风格一致。根据需要可直接修改cs-ui。」

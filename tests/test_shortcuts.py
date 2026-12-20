@@ -264,6 +264,15 @@ def test_action_registry_ids_unique():
     assert len(ids) == len(set(ids))
 
 
+def test_toggle_raw_defaults_to_ctrl_slash_in_both_layers():
+    """原文模式两层默认都是 Ctrl+/：Ctrl+Enter 已从默认绑定移除。"""
+    assert DEFAULT_SHORTCUTS["browse"]["toggle_raw"] == "ctrl+/"
+    assert DEFAULT_SHORTCUTS["edit"]["toggle_raw"] == "ctrl+/"
+    action = next(a for a in ACTION_REGISTRY if a.id == "toggle_raw")
+    assert action.default == {"browse": "ctrl+/", "edit": "ctrl+/"}
+    assert "ctrl+enter" not in DEFAULT_SHORTCUTS["edit"].values()
+
+
 def test_action_registry_defaults_match_default_shortcuts():
     """注册表中声明的默认值应与 DEFAULT_SHORTCUTS 一致。"""
     for a in ACTION_REGISTRY:

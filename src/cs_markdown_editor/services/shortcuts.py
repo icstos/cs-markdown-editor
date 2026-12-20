@@ -69,7 +69,7 @@ DEFAULT_SHORTCUTS: dict[str, dict[str, str]] = {
         "undo": "ctrl+z",
         "redo": "ctrl+y",
         "redo_alt": "ctrl+shift+z",
-        "toggle_raw": "ctrl+enter",
+        "toggle_raw": "ctrl+/",
         "toggle_sidebar": "ctrl+shift+b",
         "focus_mode": "ctrl+shift+k",
         "toggle_word_wrap": "alt+z",
@@ -154,7 +154,7 @@ ACTION_REGISTRY: list[ActionDef] = [
     ActionDef("toggle_theme", "切换主题", "browse", "视图", "在亮色与暗色主题间切换。",
               {"browse": "alt+t"}),
     ActionDef("toggle_raw", "原文模式", "both", "写作", "在可视化编辑与原始 Markdown 间切换。",
-              {"browse": "ctrl+/", "edit": "ctrl+enter"}),
+              {"browse": "ctrl+/", "edit": "ctrl+/"}),
     ActionDef("open_settings", "打开设置", "browse", "设置", "进入设置中心。",
               {"browse": "ctrl+comma"}),
     ActionDef("focus_mode", "聚焦模式", "both", "视图", "切换窗口全屏聚焦写作。",
@@ -244,10 +244,10 @@ ACTION_REGISTRY: list[ActionDef] = [
               "展开侧边栏并打开源代码管理面板（VSCode 的 Ctrl+Shift+G）。",
               {"browse": "ctrl+shift+g", "edit": "ctrl+shift+g"}),
     # 提交两个动作**不设默认键位**：VSCode 的 Ctrl+Enter 只在源代码管理的提交
-    # 输入框内生效（同一组合键在编辑器里是「切换原文模式」）。默认键由
-    # KeyDispatcher 在「提交框焦点域」内解析（见 views/key_bindings.py），
-    # 这里留空是为了不把 Ctrl+Enter 从其它焦点域抢走；用户在设置面板自定义的
-    # 键位会覆盖该默认值。
+    # 输入框内生效（编辑器里不再绑这一组合键）。默认键由 KeyDispatcher 在
+    # 「提交框焦点域」内解析（见 views/key_bindings.py），这里留空是为了不把
+    # Ctrl+Enter 变成窗口级全局键（会从搜索框/设置等其它焦点域抢走）；用户在
+    # 设置面板自定义的键位会覆盖该默认值。
     ActionDef("git_commit", "提交（暂存区）", "both", "Git",
               "提交已暂存的更改（提交框内默认 Ctrl+Enter，VSCode 同款）。",
               {}),

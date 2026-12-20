@@ -1,8 +1,8 @@
 """标签管理控制器（从 main.py 闭包抽取）。
 
 闭包组：cur_tab / update_active / update_tab / select_tab / cycle_tab /
-reorder_tabs / do_close_many / request_close / close_tab / activate_index /
-append_and_activate / bump_tab_session /
+reorder_tabs / move_tab_to_group / do_close_many / request_close / close_tab /
+activate_index / append_and_activate / bump_tab_session /
 save_and_close_pending / close_without_save / cancel_close
 
 跨组依赖（通过 ctx 装配槽，调用时读取）：
@@ -255,6 +255,135 @@ def build_tab_management(ctx: TabManagementEnv):
         ctx.set_active_index(new_active)
         ctx.active_index_ref.current = new_active
 
+    def move_tab_to_group(key: str, dest_group: int, dest_index: int) -> None:
+        """跨组拖放落库：把标签 ``key``（``_tid`` 字符串）移入 ``dest_group``。
+
+        拆分模式下用户把标签从一侧标签栏拖到另一侧：
+        - 目标 ``dest_index`` 是该标签在目标组内的插入下标（空白区 = 组末尾）；
+        - 只改这一个标签的 ``group`` 字段并调整全局顺序，其它标签相对顺序不变；
+        - 被拖标签成为目标组激活标签并聚焦目标组；源组原激活若被拖走则选右邻 /
+          左邻（与关闭一致），仅激活标签变化的侧递增会话；
+        - 源组被拖空时自动收起拆分并合并为单组（group 0），与关闭清空一侧一致。
+        同组 / 未知标签 / 非拆分 / 非法组号一律 no-op。
+        """
+        if dest_group not in (0, 1) or not ctx.split_editor:
+            return
+        old_tabs = list(ctx.tabs_ref.current)
+        if not old_tabs:
+            return
+        key_s = str(key)
+        src_pos = next(
+            (i for i, t in enumerate(old_tabs) if str(t.get("_tid")) == key_s),
+            None,
+        )
+        if src_pos is None:
+            return
+        tab = old_tabs[src_pos]
+        src_group = tab_group(tab)
+        if src_group == dest_group or src_group not in (0, 1):
+            return
+        dest_tabs = [
+            t for t in old_tabs if t is not tab and tab_group(t) == dest_group
+        ]
+        try:
+            dest_index = int(dest_index)
+        except (TypeError, ValueError):
+            return
+        dest_index = max(0, min(dest_index, len(dest_tabs)))
+        rest = [t for t in old_tabs if t is not tab]
+        if dest_tabs:
+            if dest_index < len(dest_tabs):
+                anchor = dest_tabs[dest_index]
+                insert_pos = next(i for i, t in enumerate(rest) if t is anchor)
+            else:
+                anchor = dest_tabs[-1]
+                insert_pos = next(i for i, t in enumerate(rest) if t is anchor) + 1
+        else:
+            insert_pos = 0 if dest_group == 0 else len(rest)
+        moved = {**tab, "group": dest_group}
+        new_tabs = [*rest[:insert_pos], moved, *rest[insert_pos:]]
+
+        def _tab_key(t) -> str | None:
+            return None if t is None else str(t.get("_tid"))
+
+        old_left = ctx.active_index_left_ref.current
+        old_right = ctx.active_index_right_ref.current
+        old_left_tab = old_tabs[old_left] if 0 <= old_left < len(old_tabs) else None
+        old_right_tab = old_tabs[old_right] if 0 <= old_right < len(old_tabs) else None
+        moved_key = _tab_key(tab)
+        moved_idx = next(
+            j for j, t in enumerate(new_tabs) if _tab_key(t) == moved_key
+        )
+
+        if not group_indices(new_tabs, src_group):
+            # 源组被拖空：收起拆分为单组（左组语义），统一 group=0
+            if src_group == 0:
+                new_tabs = [{**t, "group": 0} for t in new_tabs]
+                moved_idx = next(
+                    j for j, t in enumerate(new_tabs) if _tab_key(t) == moved_key
+                )
+                new_active_tab = new_tabs[moved_idx]
+            else:
+                new_active_tab = moved
+            ctx.set_tabs(new_tabs)
+            ctx.tabs_ref.current = new_tabs
+            ctx.set_split_editor(False)
+            if ctx.active_pane_ref.current != 0:
+                ctx.set_active_pane(0)
+                ctx.active_pane_ref.current = 0
+            _set_group_active(0, moved_idx)
+            _set_group_active(1, 0)
+            ctx.set_active_index(moved_idx)
+            ctx.active_index_ref.current = moved_idx
+            if _tab_key(old_left_tab) != _tab_key(new_active_tab):
+                _bump_session(0)
+            ctx.set_session(ctx.session + 1)
+            return
+
+        # 源组仍有标签：原激活被拖走时选同组邻居，否则保持原激活标签
+        src_old_tab = old_left_tab if src_group == 0 else old_right_tab
+        if _tab_key(src_old_tab) == moved_key:
+            pick = None
+            for k in range(src_pos + 1, len(old_tabs)):
+                if tab_group(old_tabs[k]) == src_group:
+                    pick = old_tabs[k]
+                    break
+            if pick is None:
+                for k in range(src_pos - 1, -1, -1):
+                    if tab_group(old_tabs[k]) == src_group:
+                        pick = old_tabs[k]
+                        break
+            if pick is not None:
+                src_new_idx = next(
+                    j for j, t in enumerate(new_tabs) if t is pick
+                )
+            else:
+                gi = group_indices(new_tabs, src_group)
+                src_new_idx = gi[0] if gi else 0
+        else:
+            src_new_idx = next(
+                (j for j, t in enumerate(new_tabs) if t is src_old_tab),
+                (group_indices(new_tabs, src_group) or [0])[0],
+            )
+        if dest_group == 0:
+            left_idx, right_idx = moved_idx, src_new_idx
+        else:
+            left_idx, right_idx = src_new_idx, moved_idx
+        if ctx.active_pane_ref.current != dest_group:
+            ctx.set_active_pane(dest_group)
+            ctx.active_pane_ref.current = dest_group
+        ctx.set_tabs(new_tabs)
+        ctx.tabs_ref.current = new_tabs
+        _set_group_active(0, left_idx)
+        _set_group_active(1, right_idx)
+        ctx.set_active_index(moved_idx)
+        ctx.active_index_ref.current = moved_idx
+        if _tab_key(old_left_tab) != _tab_key(new_tabs[left_idx]):
+            _bump_session(0)
+        if _tab_key(old_right_tab) != _tab_key(new_tabs[right_idx]):
+            _bump_session(1)
+        ctx.set_session(ctx.session + 1)
+
     def _pick_group_active(old_tabs: list, old_idx: int, removed_set: set,
                            new_tabs: list, g: int) -> int:
         """关闭后为组 g 选新激活索引：优先原激活存活 → 右邻居 → 左邻居 → 组内首个。"""
@@ -422,6 +551,7 @@ def build_tab_management(ctx: TabManagementEnv):
         "select_tab": select_tab,
         "cycle_tab": cycle_tab,
         "reorder_tabs": reorder_tabs,
+        "move_tab_to_group": move_tab_to_group,
         "do_close_many": do_close_many,
         "request_close": request_close,
         "close_tab": close_tab,

@@ -40,11 +40,12 @@ def _tabs():
     ]
 
 
-def _mount(tabs=None, active_index=0, compare_source=None):
+def _mount(tabs=None, active_index=0, compare_source=None, drag_group=None, on_tab_drop=None):
     """渲染一个带状态的 TabBar（tabs / active 可在测试里改，模拟 App 状态更新）。"""
     initial = [dict(t) for t in (tabs if tabs is not None else _tabs())]
-    calls = {"select": [], "close": [], "new": [], "action": [], "reorder": []}
+    calls = {"select": [], "close": [], "new": [], "action": [], "reorder": [], "drop": []}
     ctrl: dict = {}
+    drop_cb = on_tab_drop or (lambda key, index: calls["drop"].append((key, index)))
 
     @ft.component
     def Probe():
@@ -61,6 +62,8 @@ def _mount(tabs=None, active_index=0, compare_source=None):
             on_context_action=lambda a, i: calls["action"].append((a, i)),
             on_reorder=lambda keys: calls["reorder"].append(list(keys)),
             compare_source=compare_source,
+            drag_group=drag_group,
+            on_tab_drop=drop_cb if drag_group is not None else None,
         )
 
     h = RenderHarness()
@@ -382,6 +385,48 @@ def test_dirty_flip_updates_marker_without_recreating_view():
     finally:
         h.dispose()
 
+
+
+# ---------------------------------------------------------------------------
+# 5. 拆分跨栏拖放（共享 drag_group + on_tab_drop）
+# ---------------------------------------------------------------------------
+
+
+def test_split_drag_group_wires_shared_group_and_drop_callback():
+    """拆分两栏传同一 drag_group → 组件共享拖拽组，外部落点回调上抛 key/index。"""
+    from types import SimpleNamespace
+
+    h, calls, _ctrl = _mount(drag_group="split-x")
+    try:
+        view = _view(h)
+        assert view.drag_group == "split-x"
+        assert view.on_tab_drop is not None
+        # 模拟另一栏标签拖到本栏空白区：回调收到 (key, 末尾下标)
+        h.interact(
+            lambda: view._on_blank_accept(
+                SimpleNamespace(src=SimpleNamespace(data="99"))
+            )
+        )
+        assert calls["drop"] == [("99", 2)]
+        # 落在目标标签前/后：按本栏显示列表计算插入下标
+        ev = SimpleNamespace(
+            src=SimpleNamespace(data="88"), local_position=SimpleNamespace(x=-100)
+        )
+        h.interact(lambda: view._on_accept("1", ev))
+        assert calls["drop"][-1] == ("88", 0)
+    finally:
+        h.dispose()
+
+
+def test_single_tab_bar_has_no_cross_drag():
+    """未传 drag_group：不启用跨栏拖放回调（单栏保持内部排序即可）。"""
+    h, _calls, _ctrl = _mount()
+    try:
+        view = _view(h)
+        assert view.drag_group is None
+        assert view.on_tab_drop is None
+    finally:
+        h.dispose()
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

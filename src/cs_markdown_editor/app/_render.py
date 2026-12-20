@@ -64,6 +64,10 @@ from cs_markdown_editor.views.tab_bar import ConfirmCloseDialog, TabBar
 
 log = logging.getLogger(__name__)
 
+# 拆分模式左右标签栏共享的拖拽组键（传给 cs-ui AdvancedTabs.drag_group）：
+# 两侧相同 → 标签可在左右标签栏之间互相拖放；仅拆分时启用。
+_SPLIT_TAB_DRAG_GROUP = "cs-markdown-editor-split-tabs"
+
 
 def _editor_search_props(ctx, doc):
     """返回某编辑器的文档内搜索高亮 props：(hits_map, version)。
@@ -406,6 +410,10 @@ def build_render(ctx) -> ui.Control:
                 ctx.set_active_pane(g)
             ctx.new_doc()
 
+        def _drop_tab(key: str, index: int):
+            # 另一侧拖来的标签：插入本组显示顺序的第 index 位（跨组移动落库）
+            ctx.move_tab_to_group(key, g, index)
+
         return TabBar(
             tabs=tabs_g,
             active_index=pos,
@@ -415,6 +423,8 @@ def build_render(ctx) -> ui.Control:
             on_context_action=_ctx_action,
             compare_source=ctx.compare_source,
             on_reorder=ctx.reorder_tabs,
+            drag_group=_SPLIT_TAB_DRAG_GROUP,
+            on_tab_drop=_drop_tab,
         )
 
     if ctx.split_editor and not ctx.is_diff_tab:

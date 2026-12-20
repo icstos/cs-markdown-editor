@@ -181,6 +181,8 @@ def TabBar(
     on_context_action: Callable[[str, int], None],
     compare_source: str | None = None,
     on_reorder: Callable[[list[str]], None] | None = None,
+    drag_group: str | None = None,
+    on_tab_drop: Callable[[str, int], None] | None = None,
 ):
     """顶部标签栏（cs-ui ``AdvancedTabs`` 的仅标签栏模式）。
 
@@ -192,6 +194,9 @@ def TabBar(
     on_new()：点「+」或双击标签栏空白 → 新建标签。
     on_reorder(keys)：拖拽排序后的新 key 顺序（key = 标签 ``_tid`` 字符串）；
         不给时拖拽不改变应用状态（下次回灌即恢复原序）。
+    drag_group / on_tab_drop：拆分模式下左右两栏传同一个 drag_group，标签可
+        跨栏拖放；on_tab_drop(key, index) 上抛（key = 被拖标签 _tid 字符串，
+        index = 本栏显示列表里的插入下标）。
     """
     # ---- 投影（纯数据，每个 App 渲染重算一次，很便宜）----
     items = [_tab_item(t, i) for i, t in enumerate(tabs)]
@@ -210,6 +215,7 @@ def TabBar(
         "on_new": on_new,
         "on_context_action": on_context_action,
         "on_reorder": on_reorder,
+        "on_tab_drop": on_tab_drop,
     }
 
     def _build_view() -> ui.AdvancedTabs:
@@ -235,6 +241,11 @@ def TabBar(
             if cb is not None:
                 cb(list(keys))
 
+        def _drop(key: str, index: int) -> None:
+            cb = live.current["on_tab_drop"]
+            if cb is not None:
+                cb(key, index)
+
         return ui.AdvancedTabs(
             tabs=items,
             selected_index=selected,
@@ -246,6 +257,10 @@ def TabBar(
             on_close=_close,
             on_new_tab=_new,
             on_reorder=_reorder,
+            drag_group=drag_group,
+            on_tab_drop=(
+                _drop if drag_group is not None and on_tab_drop is not None else None
+            ),
         )
 
     view = ui.use_memo(_build_view, [])

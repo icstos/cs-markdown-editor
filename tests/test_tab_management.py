@@ -651,3 +651,167 @@ class TestReorderTabs:
         ctx2.set_tabs.assert_not_called()
         cbs2["reorder_tabs"]([])  # 空 → 忽略
         ctx2.set_tabs.assert_not_called()
+
+# ============ 跨组拖放落库（move_tab_to_group）============
+
+class TestMoveTabToGroup:
+    """拆分模式下把标签从一侧标签栏拖到另一侧（move_tab_to_group）。"""
+
+    @staticmethod
+    def _tab(tid, path, group=0):
+        return {**_make_tab(path), "_tid": tid, "group": group}
+
+    def test_move_left_tab_into_right_group_at_index(self):
+        """左组标签拖入右组指定下标：只改该标签 group，成为目标组激活并聚焦。"""
+        tabs = [
+            self._tab(1, "/a.md", group=0),
+            self._tab(2, "/b.md", group=0),
+            self._tab(3, "/c.md", group=1),
+            self._tab(4, "/d.md", group=1),
+        ]
+        ctx = _make_ctx(
+            tabs,
+            active_index=0,
+            split_editor=True,
+            active_pane=0,
+            active_index_left=0,
+            active_index_right=2,
+        )
+        cbs = build_tab_management(ctx)
+        cbs["move_tab_to_group"]("1", 1, 1)  # 插入右组 [c, d] 的第 1 位（c 后、d 前）
+        new_tabs = ctx.set_tabs.call_args[0][0]
+        assert [(t["_tid"], t["group"]) for t in new_tabs] == [
+            (2, 0), (3, 1), (1, 1), (4, 1),
+        ]
+        assert [t["_tid"] for t in ctx.tabs_ref.current] == [2, 3, 1, 4]
+        # 焦点切到目标组；被拖标签成为右组激活
+        ctx.set_active_pane.assert_called_once_with(1)
+        assert ctx.active_pane_ref.current == 1
+        ctx.set_active_index_right.assert_called_with(2)
+        assert ctx.active_index_right_ref.current == 2
+        # 左组原激活被拖走 → 选右邻 tid=2（新下标 0）
+        ctx.set_active_index_left.assert_called_with(0)
+        assert ctx.active_index_left_ref.current == 0
+        # 全局 active_index 指向被拖标签（新全局下标 2）
+        assert ctx.set_active_index.call_args[0][0] == 2
+        assert ctx.active_index_ref.current == 2
+        # 两侧激活标签都变了 → 两侧会话分别递增 + 全局会话递增
+        ctx.set_session_left.assert_called_once()
+        ctx.set_session_right.assert_called_once()
+        ctx.set_session.assert_called_once()
+
+    def test_move_non_active_tab_keeps_source_active_and_session(self):
+        """拖走非激活标签：源组激活不变、不重建源侧；目标组激活变为被拖标签。"""
+        tabs = [
+            self._tab(1, "/a.md", group=0),
+            self._tab(2, "/b.md", group=0),
+            self._tab(3, "/c.md", group=0),
+            self._tab(4, "/d.md", group=1),
+        ]
+        ctx = _make_ctx(
+            tabs,
+            active_index=2,
+            split_editor=True,
+            active_pane=0,
+            active_index_left=2,
+            active_index_right=3,
+        )
+        cbs = build_tab_management(ctx)
+        cbs["move_tab_to_group"]("1", 1, 0)  # 插到右组最前
+        new_tabs = ctx.set_tabs.call_args[0][0]
+        assert [(t["_tid"], t["group"]) for t in new_tabs] == [
+            (2, 0), (3, 0), (1, 1), (4, 1),
+        ]
+        ctx.set_active_index_left.assert_called_once_with(1)  # 原激活 tid=3 → 新下标 1
+        ctx.set_active_index_right.assert_called_once_with(2)  # 被拖标签 tid=1
+        ctx.active_pane_ref.current = 1
+        assert ctx.active_index_ref.current == 2
+        ctx.set_session_left.assert_not_called()
+        ctx.set_session_right.assert_called_once()
+        ctx.set_session.assert_called_once()
+
+    def test_move_last_right_tab_to_left_collapses_split(self):
+        """右组最后一枚标签拖到左组 → 右组清空，自动收起拆分为单组。"""
+        tabs = [
+            self._tab(1, "/a.md", group=0),
+            self._tab(2, "/b.md", group=1),
+        ]
+        ctx = _make_ctx(
+            tabs,
+            active_index=1,
+            split_editor=True,
+            active_pane=1,
+            active_index_left=0,
+            active_index_right=1,
+        )
+        cbs = build_tab_management(ctx)
+        cbs["move_tab_to_group"]("2", 0, 0)  # 拖到左组最前
+        new_tabs = ctx.set_tabs.call_args[0][0]
+        assert [(t["_tid"], t["group"]) for t in new_tabs] == [(2, 0), (1, 0)]
+        ctx.set_split_editor.assert_called_once_with(False)
+        ctx.set_active_pane.assert_called_once_with(0)
+        assert ctx.active_pane_ref.current == 0
+        assert ctx.active_index_left_ref.current == 0
+        assert ctx.active_index_ref.current == 0  # 被拖标签 tid=2
+        ctx.set_session_left.assert_called_once()  # 左视口换成了被拖标签
+        ctx.set_session.assert_called_once()
+
+    def test_move_last_left_tab_to_right_collapses_split(self):
+        """左组最后一枚标签拖到右组 → 左组清空，合并为单组且保持右组内容。"""
+        tabs = [
+            self._tab(1, "/a.md", group=0),
+            self._tab(2, "/b.md", group=1),
+            self._tab(3, "/c.md", group=1),
+        ]
+        ctx = _make_ctx(
+            tabs,
+            active_index=0,
+            split_editor=True,
+            active_pane=0,
+            active_index_left=0,
+            active_index_right=1,
+        )
+        cbs = build_tab_management(ctx)
+        cbs["move_tab_to_group"]("1", 1, 2)  # 追加到右组末尾
+        new_tabs = ctx.set_tabs.call_args[0][0]
+        assert [(t["_tid"], t["group"]) for t in new_tabs] == [
+            (2, 0), (3, 0), (1, 0),
+        ]
+        ctx.set_split_editor.assert_called_once_with(False)
+        assert ctx.active_pane_ref.current == 0
+        assert ctx.active_index_ref.current == 2  # 被拖标签 tid=1
+        ctx.set_session_left.assert_not_called()  # 左视口本来就在显示被拖标签
+        ctx.set_session.assert_called_once()
+
+    def test_move_noop_cases(self):
+        """同组 / 未知标签 / 非拆分 / 非法组号 / 越界下标均安全处理。"""
+        tabs = [
+            self._tab(1, "/a.md", group=0),
+            self._tab(2, "/b.md", group=0),
+            self._tab(3, "/c.md", group=1),
+        ]
+        ctx = _make_ctx(
+            tabs,
+            active_index=0,
+            split_editor=True,
+            active_pane=0,
+            active_index_left=0,
+            active_index_right=2,
+        )
+        cbs = build_tab_management(ctx)
+        cbs["move_tab_to_group"]("1", 0, 0)  # 同组
+        cbs["move_tab_to_group"]("999", 1, 0)  # 未知标签
+        cbs["move_tab_to_group"]("1", 2, 0)  # 非法组号
+        ctx.set_tabs.assert_not_called()
+        ctx.set_split_editor.assert_not_called()
+
+        # 非拆分模式不允许跨组移动
+        ctx_single = _make_ctx(tabs, active_index=0)
+        cbs_single = build_tab_management(ctx_single)
+        cbs_single["move_tab_to_group"]("1", 1, 0)
+        ctx_single.set_tabs.assert_not_called()
+
+        # 越界 dest_index 夹到组内范围（负数 → 开头，超大 → 末尾）
+        cbs["move_tab_to_group"]("1", 1, -5)
+        new_tabs = ctx.set_tabs.call_args[0][0]
+        assert [t["_tid"] for t in new_tabs] == [2, 1, 3]

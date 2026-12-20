@@ -4,6 +4,34 @@
 
 ## [未发布]
 
+### 2026-12-20 拆分模式支持拖拽标签在左右标签栏之间移动
+
+诉求原文：「拆分开启时，支持拖拽标签在左右之间移动」
+
+#### 设计口径
+
+- cs-ui `AdvancedTabs` 新增通用跨实例拖放能力：`drag_group`（相同值的多个实例共享拖拽组，标签可互拖）与 `on_tab_drop(key, index)`（外部标签拖入回调，插入位置按目标标签中心对中心决定前后，落在空白区 = 末尾）；固定区仍与普通区隔离，同实例排序仍走 `on_reorder`。空白区悬停时给出淡色高亮反馈。
+- 项目标签栏适配层 `TabBar` 透传 `drag_group` / `on_tab_drop`；拆分渲染 `_group_tab_bar` 给左右两栏传同一拖拽组，回调路由到 `move_tab_to_group(key, dest_group, dest_index)`。
+- 跨组落库：只改被拖标签的 `group` 字段并调整全局顺序（其它标签相对顺序不变）；被拖标签成为目标组激活标签并聚焦目标组；源组原激活被拖走时选右邻 / 左邻（与关闭一致），仅激活标签变化的一侧递增会话；任一组被拖空时自动收起拆分并统一为单组（group 0）。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `../cs-ui/src/ui/layout/advanced_tabs.py` | 新增 `drag_group` / `on_tab_drop`、跨实例拖放处理与空白区 DropTarget 高亮；docstring / 组件 SPEC / API 同步 |
+| `../cs-ui/scripts/_advanced_tabs_logic.py` | 新增跨实例拖放 15 项逻辑断言（拖入前/后、空白区、共享组隔离、同栏排序不变） |
+| `views/tab_bar.py` | `TabBar` 新增 `drag_group` / `on_tab_drop` props，经 live ref 转发到 `AdvancedTabs` |
+| `app/_tab_management.py` | 新增 `move_tab_to_group(key, dest_group, dest_index)`（跨组移动、焦点/激活/会话、空组收起拆分） |
+| `app/_context.py` / `app/_render.py` | 新增 `move_tab_to_group` 槽位；拆分组标签栏传共享拖拽组与落点回调 |
+| `tests/test_tab_management.py`（新增 5 条） | 跨组插入位置、非激活标签移动、左右组拖空收起拆分、no-op 与越界夹取 |
+| `tests/test_tab_bar_advanced.py`（新增 2 条） | 共享 `drag_group` 接线与外部落点回调、单栏不启用跨栏拖放 |
+| `README.md` | 拆分编辑器说明补充标签左右拖动移动 |
+
+#### 验证
+
+- cs-ui `_advanced_tabs_logic.py`：169 项全部通过；`_doc_check.py`：0 fail。
+- `test_tab_management.py`、`test_tab_bar_advanced.py`、`test_app_contracts.py`、`test_app_wiring.py`、`test_topbar_height.py`、`test_split_editor.py`、`test_session_restore.py`：134 passed。
+
 ### 2026-12-20 拖选多行列表项时 Tab / Shift+Tab 对所有选中项统一调整层级
 
 诉求原文：「鼠标拖拽选中多行无序列表、有序列表、任务列表时，Tab与Shift+Tab调整层级对所有选中的项生效」

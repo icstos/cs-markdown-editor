@@ -158,6 +158,8 @@ class AppContext:
     bump_tab_session: Callable = field(default=lambda *a: None)
     # 拖拽排序落库：按 TabBar 给的新键顺序（标签 _tid）重排（单栏 / 某组内）
     reorder_tabs: Callable = field(default=lambda *a: None)
+    # 跨组拖放落库：拆分模式把 _tid 对应标签移入 dest_group 的第 dest_index 位
+    move_tab_to_group: Callable = field(default=lambda *a: None)
     # 稳定化「关闭当前标签」：use_memo 实例，读 close_tab_ref + active_index_ref，
     # 身份跨渲染不变 → DiffHeader @ft.memo 的 on_close prop 稳定，头部 memo 成立。
     close_current_tab: Callable = field(default=lambda: None)

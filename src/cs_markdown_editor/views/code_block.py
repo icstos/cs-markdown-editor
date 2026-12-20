@@ -84,14 +84,20 @@ def _code_layout(size: int) -> CodeTextLayout:
     )
 
 
-def _span_style(color: str, size: int, bgcolor: str | None = None):
-    """项目字体下的代码 span 样式（cs-ui 版本注入 FONT_MONO）。"""
+def _span_style(
+    color: str,
+    size: int,
+    bgcolor: str | None = None,
+    weight: ui.FontWeight | None = None,
+) -> ui.TextStyle:
+    """项目字体下的代码 span 样式（注入 FONT_MONO；中文按字重回普惠体 Regular/Bold）。"""
     return _span_style_core(
         color,
         size,
         _CODE_LINE_HEIGHT,
         bgcolor,
         FONT_MONO,
+        weight,
     )
 
 

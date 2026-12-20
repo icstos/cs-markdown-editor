@@ -26,7 +26,8 @@ from cs_markdown_editor.models.document import (
 # 字体族：名字取自 cs-ui（`ui.core.fonts`），本应用不携带、不登记任何字体文件。
 # - FONT_MAIN：随包正文族（阿里巴巴普惠体 3.0）。粗体不用手写族名——cs-ui 装了
 #   "按字重选族"钩子，weight ≥ 600 自动落到同族 Bold 字面（Flutter 不合成粗体）。
-# - FONT_MONO：随包等宽族（JetBrains Mono）。代码块 / 行内代码 / 公式 / 行号用它。
+# - FONT_MONO：随包等宽族（JetBrains Mono）。代码块 / 行内代码 / 公式 / 行号用它；
+#   其中中文缺字按 cs-ui 等宽回退链优先落到随包普惠体（Regular / Bold）。
 #
 # 两者都只是"别名"，不是本项目的配置：换字体只改 cs-ui 一处，全应用跟着变。
 # FONT_BOLD 是同族的真 Bold 字面（85 Bold）——渲染层由 cs-ui 的字重钩子自动
@@ -35,8 +36,8 @@ FONT_MAIN = ui.BODY_FAMILY
 FONT_MONO = ui.monospace_family()
 FONT_BOLD = ui.family_for_weight(ui.FontWeight.BOLD, FONT_MAIN)
 # 回退链（与族名成对）：cs-ui 的字体配置 = 族名 + 平台回退链。等宽族（JetBrains Mono）
-# 不含 CJK 字形，显式写了 font_family 的控件必须同时带上对应回退链，中文才会落到
-# cs-ui 配置的系统字体，而不是 Flutter 自己的默认兔底。
+# 不含 CJK 字形，显式写了 font_family 的控件必须同时带上对应回退链，中文才会按
+# cs-ui 配置优先落到随包普惠体（Regular / Bold），再落到系统字体兜底。
 FONT_MAIN_FALLBACK = ui.body_font_fallback()
 FONT_MONO_FALLBACK = ui.monospace_font_fallback()
 

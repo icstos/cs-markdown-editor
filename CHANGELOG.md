@@ -4,6 +4,35 @@
 
 ## [未发布]
 
+### 2026-12-20 代码块中文字体优先落到随包普惠体 Regular / Bold（英文仍用 JetBrains Mono）
+
+诉求原文：「修复效果：代码块中的中文字体优先配置为AlibabaPuHuiTi-3-55-Regular.otf/AlibabaPuHuiTi-3-85-Bold.otf（英文仍为JetBrainsMono-Regular.otf），保持整体字体风格一致。根据需要可直接修改cs-ui。」
+
+#### 根因与设计
+
+- 代码块正文用等宽族 JetBrains Mono（无 CJK 字形），中文注释 / 字符串依赖 `font_family_fallback` 逐字回退。原回退链把平台系统等宽 / 中文屏显字体排在前面，代码里的中文因此显示为雅黑 / 苹方，与正文的普惠体风格不一致。
+- cs-ui 的等宽回退链改为 **先随包普惠体、后系统字体**：常规文本 `[BODY_FAMILY, BOLD_FAMILY, …]`，粗体文本 `[BOLD_FAMILY, BODY_FAMILY, …]`（Flutter 不会在 fallback 链里按字重选族，必须按 weight 显式排序）；系统等宽与中文屏显字体保留为兜底。英文 / 数字 / 符号仍由 JetBrains Mono 出字形，中英混排自然一致。
+- 测量层同步：`utils/text_layout.py` 的 CJK 回退片段不再假设系统字体 1em/字，而是按 cs-ui 等宽回退链首位（随包普惠体）整形，汉字真实 advance 为 0.984em，与 Skia 按 `fontFamilyFallback` 回退的渲染宽度一致；cs-ui 估算器同样改用 `cjk_advance_em()`（0.984em）。
+- 粗体链路：`font_fallback` / `span_style` 接受 `weight`，按字重选择中文回退面（Bold 优先）；项目 `code_block._span_style` 透传该参数，供加粗代码片段使用。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| cs-ui `ui/core/fonts.py` | 等宽回退链新增 `prefer` 参数；`_cjk_fallback_pair(weight)` 按字重排列普惠体 Regular / Bold；`get_monospace_font_config` / `monospace_font_fallback` 接受 `weight`；新增 `cjk_advance_em()`（随包普惠体汉字 0.984em，字体缺失时退回 1.0） |
+| cs-ui `ui/input/_code_text.py` | `font_fallback` / `span_style` 接受 `weight` 并按字重给中文回退面；`measure_mono_width` 的 CJK 估算改用 `cjk_advance_em()`（`_char_advance` / `_plain_width` / `_default_offsets` 共用） |
+| cs-ui `ui/input/code.py` | 顶部工具栏文案继续走正文族 + 正文回退链；`CodeEditor` 高亮 span / 行号 / 编辑框 / 折叠摘要成对带回退链（链首位即普惠体）；文档与注释同步 |
+| cs-ui `scripts/_fonts_logic.py` / `_code_logic.py` / `_theme_logic.py` | 新增等宽回退链顺序、按字重切换、加粗 span 回退与 0.984em 估算断言；主题脚本中的代码字体回退链期望同步（163 + 56 + 160 项全绿） |
+| 项目 `utils/text_layout.py` | 新增 `_resolve_cjk_fallback`（按 cs-ui 等宽回退链找实际承接中文的随包字体族，缓存）；`_cjk_run_width` / `_cjk_run_offsets` 用该族整形，宽度与逐字偏移同源；缓存清理同步 |
+| 项目 `views/code_block.py` | `_span_style` 补齐类型注解并透传 `weight` 给 cs-ui `span_style` |
+| 项目 `styles.py` / `tests/test_text_layout.py` / `tests/test_code_block_native.py` | 注释与测试同步：等宽中文宽度由 1em 改为普惠体 0.984em；锁定等宽回退链前两位为 Regular / Bold 且粗体优先 Bold；同步头部折行按钮 / 语言菜单自绘勾选槽的旧测试口径（86 条全绿） |
+| `README.md` / `AGENT.md` / cs-ui `README.md` / `README_CN.md` | 代码块字体说明、CJK 回退实现口径与红线规则同步为「随包普惠体整形」 |
+
+#### 验证
+
+- `tests/test_code_block_native.py`（86 条）、`tests/test_text_layout.py`、`tests/test_cursor_font_alignment.py`、`tests/test_font_shaper.py`、`tests/test_font_source.py`、`tests/test_frontmatter_header_ui.py` 全绿；`ruff check` 通过；cs-ui `_fonts_logic.py` / `_code_logic.py` / `_theme_logic.py`、注册表校验与组件文档规格通过。
+- 全量回归：本改动相关用例全部通过；剩余失败均经核实为改动前既存的无关项（Git 非仓库探测、表格依赖扫描、源码视图头部等）。
+
 ### 2026-12-20 会话恢复：直接关闭程序时记住会话（文件夹 / 文件 / 布局 / 滚动位置），再次启动恢复
 
 诉求原文：「直接关闭程序时记住会话（所打开的文件夹、文件、布局（是否拆分等）、视野中的文档的滚动到的位置），再次打开程序时恢复。并配置设置功能是否开启该功能」

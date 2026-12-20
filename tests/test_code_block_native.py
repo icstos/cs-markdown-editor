@@ -962,6 +962,24 @@ def _lang_button(h: RenderHarness) -> ft.PopupMenuButton:
     return btns[0]
 
 
+def _lang_item_text(item: ft.PopupMenuItem) -> str:
+    """语言菜单项里的展示名：cs-ui 用自绘 Row（勾选槽 + Text）而非 Material checked。"""
+    texts = [
+        str(getattr(n, "value", "") or "")
+        for n in walk(getattr(item, "content", None))
+        if isinstance(n, ft.Text)
+    ]
+    return texts[0] if texts else ""
+
+
+def _lang_item_checked(item: ft.PopupMenuItem) -> bool:
+    """该语言菜单项是否当前选中（固定勾选槽里有 CHECK 图标即选中）。"""
+    return any(
+        isinstance(n, ft.Icon) and n.icon == ft.Icons.CHECK_ROUNDED
+        for n in walk(getattr(item, "content", None))
+    )
+
+
 def _header_icon_btns(h: RenderHarness) -> list[ft.Container]:
     """头部紧凑图标按钮：定见方 + ink 水波 + 单个 Icon。"""
     return [
@@ -1021,11 +1039,13 @@ def test_header_children_declare_explicit_height_within_cap():
 
 
 def test_header_icon_buttons_are_compact_and_clickable():
-    """折叠 / 复制用固定尺寸 Container（项目紧凑按钮惯例），不是 IconButton。"""
+    """折叠 / 折行 / 复制用固定尺寸 Container（项目紧凑按钮惯例），不是 IconButton。"""
     with _rendered() as h:
         btns = _header_icon_btns(h)
         tooltips = [n.tooltip for n in btns]
-        assert tooltips == ["折叠", "复制代码"], f"头部图标按钮不符：{tooltips}"
+        assert tooltips == ["折叠", "取消自动折行", "复制代码"], (
+            f"头部图标按钮不符：{tooltips}"
+        )
         for node in btns:
             assert node.on_click is not None, "图标按钮没有单击回调"
         assert len(h.find(lambda n: isinstance(n, ft.IconButton))) == 0
@@ -1065,9 +1085,9 @@ def test_language_menu_lists_common_langs_and_checks_current():
     with _rendered() as h:
         items = _lang_button(h).items
         assert len(items) == len(blk._COMMON_LANGS), "语言菜单项数与常用清单不符"
-        checked = [i for i in items if i.checked]
+        checked = [i for i in items if _lang_item_checked(i)]
         assert len(checked) == 1, "应当只有当前语言被勾选"
-        assert getattr(checked[0].content, "value", None) == "Python"
+        assert _lang_item_text(checked[0]) == "Python"
         assert all(i.height < 48 for i in items), "菜单项未压缩（默认 48，26 项会很长）"
 
 
@@ -1076,7 +1096,7 @@ def test_language_menu_click_forwards_key_to_on_change_lang():
     rec = _Recorder()
     with _rendered(change_lang=rec) as h:
         items = _lang_button(h).items
-        go = [i for i in items if getattr(i.content, "value", None) == "Go"]
+        go = [i for i in items if _lang_item_text(i) == "Go"]
         assert go, "语言菜单里没有 Go 选项"
         h.interact(go[0].on_click, None)
     assert rec.calls == [(0, "go")], f"选语言回传不符契约：{rec.calls}"
@@ -1088,8 +1108,8 @@ def test_language_menu_appends_unknown_current_lang():
         items = _lang_button(h).items
         assert len(items) == len(blk._COMMON_LANGS) + 1, "未追加清单外的当前语言"
         last = items[-1]
-        assert last.checked is True, "清单外的当前语言未被勾选"
-        assert getattr(last.content, "value", None) == "py3"
+        assert _lang_item_checked(last) is True, "清单外的当前语言未被勾选"
+        assert _lang_item_text(last) == "py3"
 
 
 def test_lang_display_maps_known_and_passes_unknown_through():
@@ -1955,7 +1975,8 @@ def test_code_block_uses_cs_ui_font_config_everywhere():
     """代码块里每一处显式字体声明都采用 cs-ui 的族名 + 平台回退链。
 
     - 代码正文 / 行号 / 编辑框：等宽族 FONT_MONO + FONT_MONO_FALLBACK（JetBrains
-      Mono 无 CJK 字形，中文按 cs-ui 等宽回退链落到平台中文字体）；
+      Mono 无 CJK 字形，中文按 cs-ui 等宽回退链优先落到随包普惠体 Regular / Bold，
+      系统字体仍兜底）；
     - 顶部行工具栏与折叠摘要中的中文界面文案：正文族 FONT_MAIN + FONT_MAIN_FALLBACK
       （不能用等宽族退回系统字体，会与整页普惠体不一致）。
     """
@@ -1966,6 +1987,20 @@ def test_code_block_uses_cs_ui_font_config_everywhere():
     mono = ui.monospace_family()
     body_fb = ui.body_font_fallback()
     mono_fb = ui.monospace_font_fallback()
+    assert mono_fb[:2] == [body, bold], (
+        f"等宽回退链应优先随包普惠体 Regular/Bold：{mono_fb}"
+    )
+    assert ui.monospace_font_fallback(ui.FontWeight.BOLD)[:2] == [bold, body], (
+        "加粗等宽文本的中文回退应先落随包 Bold"
+    )
+    assert blk._span_style("#000000", 14).font_family_fallback[:2] == [body, bold], (
+        "常规代码片段的中文回退应先落随包普惠体 Regular"
+    )
+    assert blk._span_style(
+        "#000000", 14, weight=ui.FontWeight.BOLD
+    ).font_family_fallback[:2] == [bold, body], (
+        "加粗代码片段的中文回退应先落随包普惠体 Bold"
+    )
     expected_fb = {body: body_fb, bold: body_fb, mono: mono_fb}
     body_side = {body, bold}
 

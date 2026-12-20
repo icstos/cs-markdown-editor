@@ -14,6 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
+import ui
 
 from cs_markdown_editor.utils.text_layout import (
     _FLET_DEFAULT_LETTER_SPACING,
@@ -40,6 +41,11 @@ skip_no_font = pytest.mark.skipif(not _FONT_AVAILABLE, reason="正文字体文�
 skip_no_mono_font = pytest.mark.skipif(
     not _MONO_FONT_AVAILABLE, reason="等宽字体文件缺失"
 )
+
+
+def ui_mono_fallback() -> list[str]:
+    """cs-ui 当前平台的等宽回退链（随包中文在首位）。"""
+    return ui.monospace_font_fallback()
 
 
 # ---------------- measure_text_width ----------------
@@ -105,38 +111,45 @@ def test_measure_mono_is_strictly_halfwidth_for_latin():
 
 
 @skip_no_mono_font
-def test_measure_mono_cjk_falls_back_to_one_em_per_char():
-    """等宽族没有 CJK 字形：中文按整字宽 1em 排（与 Skia 回退到系统中文字体一致）。
+def test_measure_mono_cjk_falls_back_to_bundled_cjk_font():
+    """等宽族没有 CJK 字形：中文按 cs-ui 等宽回退链首选随包普惠体整形。
 
-    JetBrains Mono 只含拉丁字形，代码块里的中文注释由平台中文屏显字体提供字形
-    （雅黑 / 苹方 / Noto CJK），这些字体的汉字 advance 恒为 1.0em。所以测量端
-    按 1em/字累加，而不是去用正文族（阿里巴巴普惠体，汉字 0.984em）整形——
-    后者会让每个汉字少 0.256px，光标随中文注释长度左偏。
+    JetBrains Mono 只含拉丁字形；渲染层缺 CJK 字形时按 `font_family_fallback`
+    回退，而 cs-ui 等宽回退链首位是随包普惠体（Regular，汉字 0.984em）。测量端
+    用同一字体整形，advance 才与屏幕一致——不能假设系统中文屏显字体的 1em，
+    否则每个汉字多算 0.016em，光标随中文注释长度右偏。
 
     期望值含 `_FLET_DEFAULT_LETTER_SPACING`（0.25/字形）：测量端要补偿 Flet
     `TextStyle.letter_spacing` 的默认值才能和 Skia 实际渲染宽度对齐。
     """
+    assert ui_mono_fallback()[0] == FONT_MAIN, "等宽回退链应首选随包普惠体 Regular"
     ls = _FLET_DEFAULT_LETTER_SPACING
-    # 2 个汉字 = 2 × 1.0em + 2 × 字距
+    # 2 个汉字 = 2 × 0.984em + 2 × 字距（普惠体 advance = 984/1000em）
     assert measure_text_width("中文", FONT_MONO, 16) == pytest.approx(
-        16 * 2 + 2 * ls, abs=1e-3
+        16 * 0.984 * 2 + 2 * ls, abs=1e-3
+    )
+    assert measure_text_width("中文", FONT_MONO, 16) == pytest.approx(
+        _shape_width("中文", FONT_MAIN, 16), abs=1e-6
     )
     cjk = measure_text_width("汉", FONT_MONO, 16)
     latin = measure_text_width("a", FONT_MONO, 16)
     assert cjk > latin * 1.6, "CJK 字形疑似缺失（回退到 .notdef 宽度）"
-    # 逐字求和：2 个汉字 + 2 个拉丁（0.6em）
+    # 逐段求和：2 个汉字（普惠体）+ 2 个拉丁（等宽 0.6em）
+    expected_mixed = _shape_width("中文", FONT_MAIN, 16) + _shape_width(
+        "ab", FONT_MONO, 16
+    )
     assert measure_text_width("中文ab", FONT_MONO, 16) == pytest.approx(
-        16 * 2 + 16 * 0.6 * 2 + 4 * ls, abs=1e-3
-    ), "中英混排宽度不等于逐字求和（栅格被破坏）"
+        expected_mixed, abs=1e-3
+    ), "中英混排宽度不等于逐段求和（回退字面与拉丁栅格都要一致）"
 
 
 @skip_no_mono_font
 def test_mono_cjk_fallback_matches_rendered_fallback_font():
     """回退判据是**逐字体探测 CJK 覆盖率**：正文族覆盖，等宽族不覆盖。
 
-    等宽族没有 CJK 字形 → 中文走回退分支（1em/字）；正文族自带 CJK → 直接整形
-    （阿里巴巴普惠体汉字 0.984em，与屏幕上看到的正文同宽）。两者不能互换，
-    否则测量与渲染分家，光标随字符数累积偏移。
+    等宽族没有 CJK 字形 → 中文走回退分支（用 cs-ui 等宽回退链首位的随包普惠体
+    整形）；正文族自带 CJK → 直接整形。两者渲染时都是普惠体（汉字 0.984em），
+    测量与渲染同源，光标不会随字符数累积偏移。
     """
     assert _font_covers_cjk(FONT_MAIN), "正文族应被探测为覆盖 CJK"
     assert not _font_covers_cjk(FONT_MONO), "JetBrains Mono 不含 CJK 字形"
@@ -144,10 +157,10 @@ def test_mono_cjk_fallback_matches_rendered_fallback_font():
     # 正文族：测量 = 直接整形（不切段）
     direct = _shape_width("中文ab", FONT_MAIN, 16)
     assert measure_text_width("中文ab", FONT_MAIN, 16) == pytest.approx(direct, abs=1e-6)
-    # 等宽族：汉字 1em/字，拉丁 0.6em/字
+    # 等宽族：汉字按普惠体 0.984em 整形，拉丁 0.6em/字
     offsets = measure_text_offsets("中文ab", FONT_MONO, 16)
     assert offsets[1] - offsets[0] == pytest.approx(
-        16 + _FLET_DEFAULT_LETTER_SPACING, abs=1e-3
+        _shape_width("中", FONT_MAIN, 16), abs=1e-3
     )
     assert offsets[3] - offsets[2] == pytest.approx(
         16 * 0.6 + _FLET_DEFAULT_LETTER_SPACING, abs=1e-3

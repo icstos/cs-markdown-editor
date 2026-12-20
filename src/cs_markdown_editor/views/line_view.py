@@ -61,7 +61,7 @@ def _cursor_segment_font(line: Line, base: int, cursor_off: int) -> tuple[str, i
     这个值必须传给透明光标 TextField 的 text_style：TextField 的隐藏文本宽度
     由 Flutter 按该字体族渲染，caret 位于 left + 隐藏文本宽度；若字体族与
     测量层不一致，长英文输入会按字宽差累积漂移（标题粗体 vs 正则体差异最明显，
-    中文两族同为 1em 所以看不出来）。
+    中文在两族下都落到普惠体、宽度相同，所以看不出来）。
     """
     line_family = _line_family(line)
     segs = line.segments

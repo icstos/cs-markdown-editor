@@ -73,7 +73,7 @@ def test_cmap_covers_cjk_probe(main_font: OpenTypeFont):
 
 @skip_no_mono
 def test_mono_font_has_no_cjk(mono_font: OpenTypeFont):
-    """等宽族不含 CJK 字形 → 中文必须走 1em/字 的回退分支。"""
+    """等宽族不含 CJK 字形 → 中文必须走回退分支（随包普惠体）。"""
     assert not mono_font.has_glyphs("中文的了是国汉字")
 
 

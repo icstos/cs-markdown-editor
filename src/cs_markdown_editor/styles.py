@@ -3,7 +3,7 @@
 职责：
 - 主题配色（亮/暗两套 Colors、get_colors / _current_colors）
 - 块级排版（block_text_size / block_weight / list_color_level）
-- 段样式映射（segment_style / prefix_style）
+- 段样式映射（segment_style / prefix_style / mono_text_style）
 - 通用 Border 工具（only_border）
 
 依赖项：models（BlockType / SegType / Segment）、ui（字体族取自 cs-ui）。
@@ -523,6 +523,48 @@ def prefix_style(seg: Segment, base_size: int = 16) -> ui.TextStyle:
     """块级前缀段（# - >）的样式：弱化显示。"""
     return ui.TextStyle(
         size=base_size, color=_current_colors().muted, weight=ui.FontWeight.BOLD
+    )
+
+
+def mono_text_style(
+    *,
+    color: str | None = None,
+    size: int | None = None,
+    weight: ui.FontWeight | str | int | None = None,
+    italic: bool | None = None,
+    height: float | None = None,
+    bgcolor: str | None = None,
+) -> ui.TextStyle:
+    """等宽族文本样式：`font_family` 与中文回退链成对下发（cs-ui 字体配置）。
+
+    JetBrains Mono 不含 CJK 字形，中文靠 `font_family_fallback` 逐字回退：
+    只写族名不写回退链时，中文会落到 Flutter 默认回退（系统字体），与整页普惠体
+    风格不一致。这里统一按字重选回退面——常规 `[普惠体 Regular, 普惠体 Bold, …]`，
+    加粗 `[普惠体 Bold, 普惠体 Regular, …]`，系统等宽与中文字体仍在链尾兜底。
+
+    未传的参数保持 None（「未指定」）：控件从主题继承该维度（例如 TextField
+    继承 `text_field_theme.text_style` 的行高 / 字距），不在这里替它拍值。
+
+    Args:
+        color: 文字颜色。
+        size: 字号；`None` 由控件（如 `TextField.text_size`）或主题决定。
+        weight: 字重；≥ 600 时中文回退面优先随包 Bold。
+        italic: 是否斜体。
+        height: 行高倍数（字号倍数）。
+        bgcolor: 背景色。
+
+    Returns:
+        已配对 `font_family` / `font_family_fallback` 的 `ui.TextStyle`。
+    """
+    return ui.TextStyle(
+        color=color,
+        size=size,
+        weight=weight,
+        italic=italic,
+        height=height,
+        bgcolor=bgcolor,
+        font_family=FONT_MONO,
+        font_family_fallback=ui.monospace_font_fallback(weight),
     )
 
 

@@ -4,6 +4,29 @@
 
 ## [未发布]
 
+### 2026-12-20 源码模式中文字体优先落到随包普惠体 Regular / Bold（英文仍用 JetBrains Mono）
+
+诉求原文：「修复效果：源码模式中的中文字体优先配置为AlibabaPuHuiTi-3-55-Regular.otf/AlibabaPuHuiTi-3-85-Bold.otf（英文仍为JetBrainsMono-Regular.otf），保持整体字体风格一致。根据需要可直接修改cs-ui。」
+
+#### 根因与设计
+
+- 源码模式（`views/raw_editor.py` 的 `RawEditor`）的 `TextField.text_style` 只写了 `font_family=FONT_MONO`，没带 `font_family_fallback`：Flet/Flutter 合并主题样式时中文落到主题正文回退链（Segoe UI / 微软雅黑），而不是 cs-ui 的等宽回退链——上一步给代码块接上的随包普惠体回退，源码模式没吃到。
+- 在 `styles.py` 新增共享工厂 `mono_text_style(...)`：**族名与回退链成对下发**，回退面按字重选——常规 `[BODY_FAMILY, BOLD_FAMILY, …]`（普惠体 Regular 优先）、加粗 `[BOLD_FAMILY, BODY_FAMILY, …]`（普惠体 Bold 优先），系统等宽 / 中文字体仍在链尾兜底；未指定的维度保持 `None`，沿用 `TextField` 对 `text_field_theme.text_style`（行高 / 字距）的继承，不改变现有行距。
+- `RawEditor` 改用 `mono_text_style(color=c.text)`；同时补齐完整类型注解（返回值 `-> ui.Control`、输入回调 `_on_change(e: ui.ft.ControlEvent) -> None`）。英文 / 数字 / 符号仍由 JetBrains Mono 出字形。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `styles.py` | 新增 `mono_text_style()`（等宽族 + 按字重选中文回退面；其余维度 None 继承主题） |
+| `views/raw_editor.py` | 源码编辑框样式改走 `mono_text_style()`（补回退链）；补全函数 / 回调类型注解 |
+| `tests/test_raw_editor_fonts.py`（新增，2 条） | 真实进入源码模式：族名 = JetBrains Mono、回退链 = cs-ui 等宽链且前两位为普惠体 Regular/Bold、不得复用正文链；工厂常规 / 加粗回退面按字重排序 |
+| `README.md` / `AGENT.md` | 原文模式字体说明与字体回退参考写法同步 |
+
+#### 验证
+
+- `tests/test_raw_editor_fonts.py`、`test_raw_mode_position.py`、`test_status_bar_raw_mode.py`、`test_font_source.py`、`test_code_block_native.py`：103 passed；`test_text_layout.py` + `test_font_shaper.py`：56 passed；`ruff check` 通过。
+
 ### 2026-12-20 点击文档内容下方空白：光标置于文档末尾
 
 诉求原文：「点击文档的已有内容的下方（没有内容的，比如空文档的第一行往下），需将光标置于文档末尾。」

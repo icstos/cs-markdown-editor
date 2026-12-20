@@ -31,13 +31,16 @@ class CursorEnv(Protocol):
     broadcast_delete: Callable[..., Any]
     broadcast_submit: Callable[..., Any]
     clear_secondary_cursors: Callable[..., Any]
+    content_padding_top: int
     cursor_field_ref: ui.Ref
     cursor_li: int | None
     cursor_off: int
     cursor_pulse_ref: ui.Ref
     cursor_ref: ui.Ref
+    diff_gaps: dict[int, list[float]] | None
     document: Document
     ensure_visible: Callable[..., Any]
+    estimate_line_offset: Callable[..., Any]
     focus_seq: int
     handle_outward_delete: Callable[..., Any]
     input_session_ref: ui.Ref
@@ -49,7 +52,9 @@ class CursorEnv(Protocol):
     preferred_col_ref: ui.Ref
     push_history: Callable[..., Any]
     push_line_edit: Callable[..., Any]
+    scroll_offset_ref: ui.Ref
     secondary_cursors_ref: ui.Ref
+    set_code_enter: Callable[..., None]
     set_cursor: Callable[..., None]
     set_cursor_field_value: Callable[..., None]
     set_cursor_li: Callable[..., None]

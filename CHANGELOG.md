@@ -4,6 +4,31 @@
 
 ## [未发布]
 
+### 2026-12-20 点击文档内容下方空白：光标置于文档末尾
+
+诉求原文：「点击文档的已有内容的下方（没有内容的，比如空文档的第一行往下），需将光标置于文档末尾。」
+
+#### 设计口径
+
+- 正文外层容器（包住 ListView 的 `Container`）包一层 `GestureDetector(on_tap=on_tap_doc_end)`：行内点击由各行自己的 GestureDetector 赢得手势，只有空白区点击会冒泡到这里。
+- **只认「内容下方」**：事件 `local_position.y` 相对正文外层容器顶，`content_y = scroll_offset + (y - content_padding_top)`；`content_y > 文档内容总高` 才算内容下方（含底部留白）。上方留白（顶距）/ 左右页边距 / 对比模式的对齐间隙点击保持原样（静默忽略）。总高取 `estimate_line_offset(n)`（与滚动定位同一把尺子），对比模式另补 `diff_gaps` 间隙总高（它们在 ListView 里占实际高度、不在行高前缀和里）。
+- 落点语义与行点击一致（清公式编辑态 / 向外选区 / 多光标），按末行类型分流：代码块 → 进入代码编辑态、光标落代码正文末尾（与 ↓ 进入代码块同语义）；其他围栏块（表格/公式/TOC）→ 落在该块的浏览态（与 Ctrl+End 一致）；普通行（含空文档首行）→ 落末行行尾。
+- 点击外层 GestureDetector 会使主光标 TextField 失焦：递增 `focus_seq` 强制重聚焦（同 `_on_tap_line`）；点击落点恰为当前光标位置时也靠它重新聚焦。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/editor/_cursor.py` | cursor 组新增闭包 `on_tap_doc_end`：下方判定 + 状态清理 + 末行分流落点 + `focus_seq` 重聚焦 |
+| `views/editor/__init__.py` | 正文外层 `Container` 改为 `GestureDetector(content=Container, on_tap=on_tap_doc_end, mouse_cursor=TEXT, expand=True)` |
+| `views/editor/_context.py` / `_contracts.py` | 登记槽位 `on_tap_doc_end`；`CursorEnv` 补 `content_padding_top` / `estimate_line_offset` / `scroll_offset_ref` / `diff_gaps` / `set_code_enter` |
+| `tests/test_cursor_tap_routing.py`（+9 条） | 内容下方落末行行尾、清状态、内容区/上方留白/边界不触发、滚动偏移换算、空文档首行、代码块末行进入编辑末尾、表格末行选块、对比间隙不算下方、缺局部坐标忽略 |
+| `tests/test_tap_below_doc_end.py`（新增，3 条） | 真实 `MarkdownEditor` 渲染树：外层 GestureDetector 装配 → 下方点击后光标落末行行尾 / 空文档首行；内容区与顶部留白点击不改光标 |
+
+#### 验证
+
+- 新增用例全绿；`test_editor_contracts.py` / `test_editor_wiring.py` 契约与装配守护全绿；全量回归 2388 passed，其余 4 项失败经 stash 对照确认为改动前既存的无关项（阴影扫描 / 纯文本头部提示 / 快捷方式缓存 / 缺 uv.lock）。
+
 ### 2026-12-20 代码块中文字体优先落到随包普惠体 Regular / Bold（英文仍用 JetBrains Mono）
 
 诉求原文：「修复效果：代码块中的中文字体优先配置为AlibabaPuHuiTi-3-55-Regular.otf/AlibabaPuHuiTi-3-85-Bold.otf（英文仍为JetBrainsMono-Regular.otf），保持整体字体风格一致。根据需要可直接修改cs-ui。」

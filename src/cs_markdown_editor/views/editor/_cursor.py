@@ -1,7 +1,8 @@
 """光标核心工厂（IME 核心组，紧耦合不拆散）。
 
 闭包组：_end_input_session / _set_cursor / _cursor_base / _on_tap_line /
-handle_char_input / handle_paste / backspace_core / delete_core / on_submit
+_on_tap_doc_end / handle_char_input / handle_paste / backspace_core /
+delete_core / on_submit
 
 跨组依赖（通过 ctx 装配槽，调用时读取）：
 - push_history / push_line_edit（history 组）
@@ -127,7 +128,7 @@ def build_cursor(ctx: CursorEnv):
     """构造光标核心闭包组（IME 核心组，紧耦合不拆散）。
 
     返回 dict[str, Callable]：
-    cursor_base / end_input_session / set_cursor / on_tap_line /
+    cursor_base / end_input_session / set_cursor / on_tap_line / on_tap_doc_end /
     handle_char_input / handle_paste / backspace_core / delete_core / on_submit
     """
 
@@ -294,6 +295,67 @@ def build_cursor(ctx: CursorEnv):
         # 据 line_heights 缓存判定跳过滚动，避免滚动条滚动后估算偏差导致文档
         # 上下滚动调整。行未构建的兜底由 _focus_cursor_field 内部处理。
         ctx.ensure_visible(li, only_when_offscreen=True)
+
+    def _on_tap_doc_end(e) -> None:
+        """正文区空白处点击：落在文档内容下方时把光标置于文档末尾（Typora 式）。
+
+        挂在正文外层容器（包住 ListView 的 GestureDetector）上：点击行内由各行的
+        GestureDetector 赢得手势，不会走到这里；走到这里的点击包括上方留白、左右
+        页边距与内容下方空白。仅当点击点位于文档内容下方（含底部留白）时生效，
+        上方留白 / 侧边距点击保持原样（静默忽略）。
+
+        位置换算：事件 local_position.y 相对正文外层容器顶；容器顶部留白
+        content_padding_top 之后才是 ListView 视口，视口内文档纵向坐标 =
+        scroll_offset + (y - content_padding_top)；大于文档内容总高即落在内容下方。
+
+        落点语义与行点击一致（清公式编辑态 / 向外选区 / 多光标），并按末行类型分流：
+        - 代码块：进入代码编辑态、光标落在代码正文末尾（与 ↓ 进入代码块同语义）；
+        - 其它围栏块（表格/公式/TOC）：落在该块（与 Ctrl+End 一致）；
+        - 普通行（含空文档首行）：落在末行行尾。
+        """
+        lines = ctx.document.lines
+        if not lines:
+            return
+        pos = getattr(e, "local_position", None)
+        y = getattr(pos, "y", None) if pos is not None else None
+        if y is None:
+            return
+        total_h = float(ctx.estimate_line_offset(len(lines)))
+        # 对比模式下 ListView 里还有对齐间隙占位（不在行高前缀和里）：
+        # 补上间隙总高，否则点中间间隙会被误判成“内容下方”。
+        gaps = ctx.diff_gaps
+        if gaps:
+            total_h += float(sum(sum(hs) for hs in gaps.values()))
+        scroll_y = float(ctx.scroll_offset_ref.current or 0.0)
+        content_y = scroll_y + float(y) - float(ctx.content_padding_top)
+        if content_y <= total_h:
+            return
+        if ctx.math_focus_li is not None:
+            ctx.set_math_focus_li(None)
+        if ctx.outward_sel_ref.current is not None:
+            ctx.set_outward_sel(None)
+        if ctx.secondary_cursors_ref.current:
+            ctx.clear_secondary_cursors()
+        last = len(lines) - 1
+        last_line = lines[last]
+        if last_line.block_type == BlockType.CODE:
+            # 末行是代码块：光标进入代码正文末尾（与方向键进入代码块同一语义）
+            body_len = len(last_line.segments[0].text) if last_line.segments else 0
+            ctx.set_cursor_line(last)
+            ctx.set_cursor_li(None)
+            ctx.set_code_enter(last, body_len)
+            ctx.set_focus_seq(ctx.focus_seq + 1)
+            return
+        if _is_fence(last_line):
+            ctx.set_cursor_line(last)
+            ctx.set_cursor_li(None)
+            ctx.set_focus_seq(ctx.focus_seq + 1)
+            return
+        ctx.set_cursor(last, len(_line_raw(last_line)))
+        # 点击外层 GestureDetector 会使主光标 TextField 失焦，递增 focus_seq 强制
+        # 重聚焦（与 _on_tap_line 一致）；点击落点恰为当前光标位置时状态不变，
+        # 靠这一下 focus_seq 变化让 focus effect 重新聚焦。
+        ctx.set_focus_seq(ctx.focus_seq + 1)
 
     def _refocus_on_wrap_change(old_vsig, new_vsig) -> None:
         """软换行边界变化（触发换行/收拢）时重聚焦 TextField（不重建，保 IME 组合态）。
@@ -1008,6 +1070,7 @@ def build_cursor(ctx: CursorEnv):
         "end_input_session": _end_input_session,
         "set_cursor": _set_cursor,
         "on_tap_line": _on_tap_line,
+        "on_tap_doc_end": _on_tap_doc_end,
         "handle_char_input": handle_char_input,
         "handle_paste": handle_paste,
         "handle_paste_plain": handle_paste_plain,

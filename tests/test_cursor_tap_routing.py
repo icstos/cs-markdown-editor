@@ -66,6 +66,7 @@ def _make_ctx(calls: list, **overrides):
         set_cursor_line=lambda li: calls.append(("set_cursor_line", li)),
         set_cursor_off=lambda off: calls.append(("set_cursor_off", off)),
         set_focus_seq=lambda n: calls.append(("set_focus_seq", n)),
+        set_code_enter=lambda li, off: calls.append(("set_code_enter", li, off)),
         set_math_focus_li=lambda li: calls.append(("set_math_focus_li", li)),
         set_outward_sel=lambda v: calls.append(("set_outward_sel", v)),
         add_secondary_cursor=lambda li, off: calls.append(("add_secondary_cursor", li, off)),
@@ -103,6 +104,10 @@ def _make_ctx(calls: list, **overrides):
         code_focus_ref=FakeRef(None),
         table_focus_ref=FakeRef(None),
         math_focus_ref=FakeRef(None),
+        # on_tap_doc_end：内容下方判定所需（页面顶部留白 / 总高；滚动偏移已有槽）
+        content_padding_top=24,
+        estimate_line_offset=lambda li: 100.0,
+        diff_gaps=None,
     )
     for key, value in overrides.items():
         setattr(ctx, key, value)
@@ -226,3 +231,110 @@ def test_tap_same_math_line_keeps_editing():
     ctx = _make_ctx(calls, document=doc, math_focus_li=0)
     _tap(ctx)(0, 0)
     assert ("set_math_focus_li", None) not in calls
+
+
+# ---------------- 点击文档内容下方空白：光标置于文档末尾 ----------------
+
+
+def _tap_doc_end(ctx):
+    """取 on_tap_doc_end 回调，并包一个按局部 y 造 TapEvent 的调用器。"""
+    cb = build_cursor(ctx)["on_tap_doc_end"]
+
+    def _fire(y: float | None):
+        pos = None if y is None else types.SimpleNamespace(y=y)
+        cb(types.SimpleNamespace(local_position=pos))
+
+    return _fire
+
+
+def test_click_below_content_puts_cursor_at_doc_end():
+    """内容下方空白点击：光标落到末行行尾并强制重聚焦。"""
+    calls: list = []
+    ctx = _make_ctx(calls)
+    _tap_doc_end(ctx)(10000.0)
+    assert ("set_cursor", 1, 3) in calls  # 末行「第二行」行尾
+    assert ("set_focus_seq", 1) in calls
+
+
+def test_click_below_content_clears_transient_states():
+    """内容下方点击与行点击同口径：清公式编辑态 / 向外选区 / 多光标。"""
+    calls: list = []
+    ctx = _make_ctx(
+        calls,
+        math_focus_li=0,
+        outward_sel_ref=FakeRef((0, 0, 1, 1)),
+        secondary_cursors_ref=FakeRef([(0, 0, 0)]),
+    )
+    _tap_doc_end(ctx)(10000.0)
+    assert ("set_math_focus_li", None) in calls
+    assert ("set_outward_sel", None) in calls
+    assert "clear_secondary_cursors" in calls
+    assert ("set_cursor", 1, 3) in calls
+
+
+def test_click_inside_content_or_top_padding_is_ignored():
+    """内容区内 / 上方留白 / 侧边距：不改光标（位置判定不通过即静默返回）。"""
+    for y in (0.0, 10.0, 24.0, 60.0, 124.0):  # 124 = top 24 + 总高 100（边界）
+        calls: list = []
+        ctx = _make_ctx(calls)
+        _tap_doc_end(ctx)(y)
+        assert calls == [], f"y={y} 不应触发文档末尾定位"
+
+
+def test_click_below_content_respects_scroll_offset():
+    """滚动后纵向坐标 = 滚动偏移 + (y - 顶部留白)。"""
+    calls: list = []
+    ctx = _make_ctx(calls, scroll_offset_ref=FakeRef(500.0))
+    _tap_doc_end(ctx)(10.0)  # 500 + 10 - 24 = 486 > 100 → 内容下方（视口内已无内容）
+    assert ("set_cursor", 1, 3) in calls
+
+
+def test_click_below_empty_document_sets_cursor_at_first_line_start():
+    """空文档（单空行）往下点：光标落在首行行首（即文档末尾）。"""
+    calls: list = []
+    ctx = _make_ctx(calls, document=Document(lines=[_line("")]))
+    _tap_doc_end(ctx)(10000.0)
+    assert ("set_cursor", 0, 0) in calls
+
+
+def test_click_below_document_ending_with_code_enters_code_edit_at_end():
+    """末行为代码块：进入代码编辑态，光标落在代码正文末尾（与 ↓ 进代码块同语义）。"""
+    calls: list = []
+    code = Line(block_type=BlockType.CODE, raw="```\nx\ny\n```")
+    code.segments = [Segment(SegType.CODE, "x\ny", "x\ny")]
+    ctx = _make_ctx(calls, document=Document(lines=[_line("正文"), code]))
+    _tap_doc_end(ctx)(10000.0)
+    assert ("set_cursor_line", 1) in calls
+    assert ("set_cursor_li", None) in calls
+    assert ("set_code_enter", 1, 3) in calls
+    assert not any(isinstance(c, tuple) and c[0] == "set_cursor" for c in calls)
+    assert ("set_focus_seq", 1) in calls
+
+
+def test_diff_alignment_gaps_count_as_content():
+    """对比模式的对齐间隙占位不在行高前缀和里：间隙区域不得被当成内容下方。"""
+    calls: list = []
+    ctx = _make_ctx(calls, diff_gaps={0: [50.0, 50.0]})
+    _tap_doc_end(ctx)(24.0 + 150.0)  # 行高 100 + 间隙 100 = 总高 200 → 仍在内容区
+    assert calls == []
+    _tap_doc_end(ctx)(24.0 + 201.0)
+    assert ("set_cursor", 1, 3) in calls
+
+
+def test_click_below_document_ending_with_table_selects_block():
+    """末行为其他围栏块（表格）：与 Ctrl+End 一致，落在该块的浏览态。"""
+    calls: list = []
+    table = _line("| a | b |", block_type=BlockType.TABLE)
+    ctx = _make_ctx(calls, document=Document(lines=[_line("正文"), table]))
+    _tap_doc_end(ctx)(10000.0)
+    assert ("set_cursor_line", 1) in calls
+    assert ("set_cursor_li", None) in calls
+    assert not any(isinstance(c, tuple) and c[0] == "set_code_enter" for c in calls)
+
+
+def test_click_without_local_position_is_ignored():
+    """事件不带局部坐标（非真机来源）：不猜位置，静默忽略。"""
+    calls: list = []
+    ctx = _make_ctx(calls)
+    _tap_doc_end(ctx)(None)
+    assert calls == []

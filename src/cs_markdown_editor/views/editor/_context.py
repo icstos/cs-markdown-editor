@@ -213,6 +213,8 @@ class EditorContext:
     set_cursor: Callable[..., None] = field(default=lambda *a: None)
     end_input_session: Callable[[], None] = field(default=lambda: None)
     on_tap_line: Callable[[int, int], None] = field(default=lambda *a: None)
+    # 正文区空白点击：落在文档内容下方时光标置于文档末尾（参数为 TapEvent）
+    on_tap_doc_end: Callable[[Any], None] = field(default=lambda *a: None)
     handle_char_input: Callable[[str], None] = field(default=lambda *a: None)
     handle_paste: Callable[..., None] = field(default=lambda *a: None)
     handle_paste_plain: Callable[..., None] = field(default=lambda *a: None)
@@ -420,7 +422,7 @@ class EditorContext:
 _WIRING_SLOTS: frozenset[str] = frozenset({
     "mark_dirty", "set_outward_sel", "request_line_window",
     # cursor 组
-    "cursor_base", "set_cursor", "end_input_session", "on_tap_line",
+    "cursor_base", "set_cursor", "end_input_session", "on_tap_line", "on_tap_doc_end",
     "handle_char_input", "handle_paste", "handle_paste_plain",
     "backspace_core", "delete_core", "on_submit",
     # history 组

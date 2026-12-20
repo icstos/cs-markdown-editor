@@ -31,6 +31,10 @@ log = logging.getLogger(__name__)
 
 SETTINGS_PATH: str = str(settings_path())
 
+# 新建代码块（工具栏 / Ctrl+R / ```+回车）的默认语法标识（Markdown 围栏语言）。
+# 与 utils/text_formats.LANG_BY_EXT 及 cs-ui 内置语言选择器使用同一套语言键。
+DEFAULT_CODE_BLOCK_LANG: str = "python"
+
 DEFAULT_SETTINGS: Settings = {
     "content_max_width": 1080,
     "content_padding": 36,

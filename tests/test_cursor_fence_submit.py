@@ -1,8 +1,8 @@
 """on_submit 的 ```+Enter 代码块创建测试（Typora 式）。
 
 直接构造最小 mock ctx 调用 build_cursor(ctx)["on_submit"]，验证：
-- ```+Enter（光标在行尾）→ 当前行转为空代码块，退出光标编辑态
-- ```lang+Enter → 代码块 lang 正确
+- ```+Enter（光标在行尾）→ 当前行转为空代码块，默认语法 Python，退出光标编辑态
+- ```lang+Enter → 代码块 lang 取显式写法
 - 段落含后续内容（after 非空）→ 不触发，走默认分割
 - 非段落行（标题）→ 不触发围栏创建
 """
@@ -73,7 +73,7 @@ def _make_ctx(document: Document, cursor_li: int, base: int) -> tuple[types.Simp
 
 
 def test_triple_backtick_enter_creates_code_block():
-    """``` + 回车（光标在行尾）→ 当前行转为空代码块。"""
+    """``` + 回车（光标在行尾）→ 当前行转为空代码块，未写语言时默认语法 Python。"""
     doc = Document(lines=[_para_line("```")])
     ctx, calls = _make_ctx(doc, cursor_li=0, base=3)  # 光标在行尾（after 为空）
     on_submit = build_cursor(ctx)["on_submit"]
@@ -82,7 +82,7 @@ def test_triple_backtick_enter_creates_code_block():
 
     # 行转为代码块
     assert doc.lines[0].block_type == BlockType.CODE
-    assert doc.lines[0].lang == ""
+    assert doc.lines[0].lang == "python"
     # 代码体为空
     assert doc.lines[0].segments[0].text == ""
     # 退出光标编辑态（cursor_li=None）

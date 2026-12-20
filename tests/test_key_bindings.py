@@ -684,6 +684,26 @@ def test_ctrl_q_formats_quote_in_both_layers(cursor_li):
     assert "set_block" in calls
 
 
+# ---------------- Ctrl+R 代码块 ----------------
+@pytest.mark.parametrize("cursor_li", [0, None])
+def test_ctrl_r_formats_code_block_in_both_layers(cursor_li):
+    """Ctrl+R 在编辑态（cursor_li=0）与浏览态（cursor_li=None）都切换为代码块。"""
+    calls: list = []
+    actions = make_actions(calls, cursor_li=cursor_li)
+    d, _, _ = make_dispatcher(actions, [])
+    d.handle(evt("r", ctrl=True))
+    assert "set_block" in calls
+
+
+def test_ctrl_r_does_not_fire_when_code_block_focused():
+    """代码块原生编辑框聚焦时 Ctrl+R 交还输入框，不触发行级转换。"""
+    calls: list = []
+    actions = make_actions(calls, cursor_li=0, code_exit_ret=True)
+    d, _, _ = make_dispatcher(actions, [])
+    d.handle(evt("r", ctrl=True))
+    assert "set_block" not in calls
+
+
 def test_alt_c_toggles_task():
     calls: list = []
     actions = make_actions(calls, cursor_li=0)

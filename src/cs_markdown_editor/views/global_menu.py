@@ -295,7 +295,7 @@ def GlobalMenu(
         _menu_item("标题 6", "Ctrl+6", on_click=lambda e: _do_editor("set_block", BlockType.HEADING, 6), c=c),
         _separator(c),
         _menu_item("表格", "Ctrl+T", on_click=lambda e: _do_editor("format_table"), c=c),
-        _menu_item("代码块", on_click=lambda e: _do_editor("set_block", BlockType.CODE), c=c),
+        _menu_item("代码块", "Ctrl+R", on_click=lambda e: _do_editor("set_block", BlockType.CODE), c=c),
         _menu_item("引用块", "Ctrl+Q", on_click=lambda e: _do_editor("set_block", BlockType.QUOTE), c=c),
         _menu_item("公式块", on_click=lambda e: _do_editor("set_block", BlockType.MATH), c=c),
         _separator(c),
@@ -322,7 +322,7 @@ def GlobalMenu(
         _menu_item("超链接", "Ctrl+K", on_click=lambda e: _do_editor("apply_inline_format", "link"), c=c),
         _menu_item("图片", "Ctrl+Shift+I", disabled=True, c=c),
         _separator(c),
-        _menu_item("清除格式", "Ctrl+R", disabled=True, c=c),
+        _menu_item("清除格式", disabled=True, c=c),
     ]
 
     # ============ 视图菜单 ============

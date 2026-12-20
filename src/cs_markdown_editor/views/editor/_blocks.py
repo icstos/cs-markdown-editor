@@ -22,6 +22,7 @@ format_task / format_table / change_lang
 """
 
 import cs_markdown_editor.parser as parser
+from cs_markdown_editor.config.settings import DEFAULT_CODE_BLOCK_LANG
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_markdown_editor.utils.table_helpers import join_row
@@ -91,7 +92,8 @@ def build_blocks(ctx: BlocksEnv):
             # 识别围栏（围栏仅在 parse_markdown 全量解析时合并），会导致行停留在
             # PARAGRAPH（工具栏"代码块"按钮曾因此失效）。改用 _make_code_line
             # （基于 parse_markdown）整体替换，与 TABLE 一致的早返回模式。
-            new_line = _make_code_line("", content)
+            # 新建代码块默认语法为 Python（DEFAULT_CODE_BLOCK_LANG）。
+            new_line = _make_code_line(DEFAULT_CODE_BLOCK_LANG, content)
             ctx.document.lines = (
                 [*ctx.document.lines[:li], new_line, *ctx.document.lines[li + 1:]]
             )

@@ -68,7 +68,6 @@ _REMOVED_GHOSTS = (
     "format_h2",
     "format_h3",
     "format_paragraph",
-    "format_code_block",
 )
 
 
@@ -164,6 +163,15 @@ def test_format_quote_bound_to_ctrl_q_in_both_layers():
     action = next(a for a in ACTION_REGISTRY if a.id == "format_quote")
     assert normalize(action.default["browse"]) == "ctrl+q"
     assert normalize(action.default["edit"]) == "ctrl+q"
+
+
+def test_format_code_block_bound_to_ctrl_r_in_both_layers():
+    """代码块快捷键默认 Ctrl+R，浏览/编辑两层一致，且注册表与配置同值。"""
+    for layer in ("browse", "edit"):
+        assert normalize(DEFAULT_SHORTCUTS[layer]["format_code_block"]) == "ctrl+r"
+    action = next(a for a in ACTION_REGISTRY if a.id == "format_code_block")
+    assert normalize(action.default["browse"]) == "ctrl+r"
+    assert normalize(action.default["edit"]) == "ctrl+r"
 
 
 # ---------------- B. Alt+Z 自动换行（用户报告的 BUG）----------------

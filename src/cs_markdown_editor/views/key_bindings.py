@@ -1006,6 +1006,12 @@ class KeyDispatcher:
             if actions is not None and not self._native_field_focused(actions):
                 actions.set_block(BlockType.QUOTE)
             return
+        # Ctrl+R：当前行转为代码块（浏览/编辑两态均生效；新块默认语法 Python）。
+        # 代码块/表格聚焦时跳过（避免在原生控件内误触发行级转换）。
+        if matches(combo, shortcuts.get("format_code_block", "ctrl+r")):
+            if actions is not None and not self._native_field_focused(actions):
+                actions.set_block(BlockType.CODE)
+            return
         # Ctrl+Shift+U：当前行转为水平分割线（浏览/编辑两态均生效）。
         if matches(combo, shortcuts.get("format_hr", "ctrl+shift+u")):
             if actions is not None and not self._native_field_focused(actions):

@@ -32,6 +32,7 @@ import time
 import ui
 
 import cs_markdown_editor.parser as parser
+from cs_markdown_editor.config.settings import DEFAULT_CODE_BLOCK_LANG
 from cs_markdown_editor.models.document import BlockType
 from cs_markdown_editor.styles import block_text_size
 from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES
@@ -882,6 +883,7 @@ def build_cursor(ctx: CursorEnv):
         after = raw[off:]
 
         # Typora 式：```[lang] 独占一行 + 回车（光标在行尾）→ 当前行转为代码块。
+        # 未显式写语言（```）时默认语法为 Python（DEFAULT_CODE_BLOCK_LANG）。
         # 仅段落行触发（标题/列表/引用的 before 含前缀，正则不匹配，自然不触发）。
         # 代码块创建走 _make_code_line（parse_markdown 合并围栏），不能用 _reparse_atomic
         # （后者无法把段落转为 CODE 块）。创建后退出光标编辑态，待点击进入编辑。
@@ -891,7 +893,7 @@ def build_cursor(ctx: CursorEnv):
             and (m := _RE_FENCE_TRIGGER.match(before)) is not None
         ):
             ctx.clear_secondary_cursors()
-            new_line = _make_code_line(m.group(1), "")
+            new_line = _make_code_line(m.group(1) or DEFAULT_CODE_BLOCK_LANG, "")
             # 原地替换行 + notify()，避免 O(N) 列表重建
             ctx.document.lines[li] = new_line
             ctx.document.notify()

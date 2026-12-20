@@ -81,6 +81,7 @@
 - **文件夹实时监测**：打开文件夹后后台轮询监测外部变化（创建 / 删除 / 重命名 / 移动等树结构变化），文件树自动刷新——零依赖方案（后台线程重扫 + 签名对比，2 秒间隔天然节流，无第三方库）；应用内文件操作触发的重扫会同步监测基准，不会被轮询重复上报；切换目录时旧监测自动退出
 - 导出 HTML（纯 Python 原生渲染，含表格、脚注、任务列表等扩展）
 - 自动保存（可配置间隔，异步回写避免阻塞 UI）
+- **会话恢复**：关闭程序（点窗口关闭按钮 / Alt+F4 / 系统注销）时自动记住本次会话——打开的文件夹、文件标签（含左右拆分组与各组的激活标签）、拆分编辑布局与焦点视口、视野中文档滚动到的那一行——写入与 `settings.json` 同目录的 `session.json`（随程序失焦 / 最小化也会刷新快照）；再次启动直接恢复：标签内容与普通打开走同一装载口径，失效项（文件已不存在 / 非可编辑文本）自动跳过，滚动行号按装载后的行数鉗制。设置 → 行为 → 会话恢复 →「关闭时记住会话」可开关（默认开启）；关闭开关会清除已记住的会话与工作区文件夹，下次启动回到干净状态。未命名草稿仍由退出备份 / 恢复面板兜底，对比标签不进会话
 - 最近文件列表（侧边栏无 `file_path` 时显示）
 - 文件对比保存：对比标签 `Ctrl+S` 分别保存两侧脏文档到各自路径，任一侧无修改则跳过
 
@@ -640,6 +641,7 @@ page.on_keyboard_event → KeyDispatcher.handle(e)
 cs-markdown-editor/
 ├── main.py                  # 启动引导：把 src/ 放进 sys.path 后调用 bootstrap.run()
 ├── settings.json            # 用户设置（内容宽度、边距、字号、行高、主题、代码高亮、快捷键等）
+├── session.json             # 会话快照（关闭时记住的标签 / 拆分布局 / 滚动位置，选配功能自动生成，不提交）
 ├── pyproject.toml           # 项目元数据与依赖
 ├── assets/                  # 应用资源（图标 / 示例图片）；字体随 cs-ui 包分发，这里不放
 └── src/cs_markdown_editor/  # 应用包（下列功能子包均在其下）
@@ -655,6 +657,7 @@ cs-markdown-editor/
     │   ├── _diff_controller.py  # 对比标签创建 / 选源 / 脏状态上报
     │   ├── _settings_controller.py # 设置更新 / 主题 / 快捷键捕获 / 侧边栏 / 导入导出
     │   ├── _split_editor.py     # 拆分组开关（右组创建/合并）/ 对比焦点视口切换
+    │   ├── _session_controller.py # 会话快照：关闭时采集并落盘 / 启动时还原初始 state / 清快照
     │   ├── _focus_router.py     # 焦点路由 / 跳转 / 脏状态按组路由与共享副本同步
     │   ├── _keyboard.py         # KeyDispatcher 构造 + page.on_keyboard_event 绑定
     │   ├── _render.py           # 渲染树：sidebar/双TabBar/editor_area/footer/dialogs/Stack
@@ -679,6 +682,7 @@ cs-markdown-editor/
     │   ├── file_io.py           # read_text / write_text（原子写入）
     │   ├── file_ops.py          # 文件树操作（新建/重命名/删除/复制/移动/在资源管理器中显示）
     │   ├── backup.py / recovery.py / export.py # 备份 / 崩溃恢复 / 导出
+    │   ├── session.py           # 会话快照纯逻辑：build_snapshot / normalize / restore_plan / 读写
     │   └── clipboard_html.py / html_to_markdown.py # 富文本剪贴板转换
     ├── utils/
     │   ├── segment_helpers.py   # PREFIX_SEGTYPES / MONO_SEGTYPES / WRAP_SYNTAX / display_text / split_seg_for_display

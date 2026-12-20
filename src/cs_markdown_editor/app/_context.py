@@ -114,6 +114,9 @@ class AppContext:
     # 每侧会话计数 ref 镜像（同值自增模式，供单事件内多次 bump 不丢计数）
     session_left_ref: ui.Ref
     session_right_ref: ui.Ref
+    # 拆分开/关状态的 ref 镜像：窗口关闭钩子在首帧 effect 里绑定（捕获首帧 ctx），
+    # 读 state 值会拿到过期快照 → 会话快照采集必须读 ref 最新值。
+    split_editor_ref: ui.Ref
     picker_holder: ui.Ref
     clipboard_holder: ui.Ref
     page_ref: ui.Ref
@@ -250,6 +253,10 @@ class AppContext:
     toggle_split_editor: Callable = field(default=lambda: None)
     set_active_pane: Callable = field(default=lambda *a: None)
     set_diff_active_pane: Callable = field(default=lambda *a: None)
+
+    # session_controller 组：关闭时记住会话（写快照）/ 关闭开关时清除快照
+    save_session: Callable = field(default=lambda: False)
+    clear_session: Callable = field(default=lambda: None)
 
     # focus_router 组
     get_active_nav: Callable = field(default=lambda: None)

@@ -47,6 +47,7 @@
 | Git 版本管理（面板/差异/历史/分支/同步） | `services/git/`（`runner`/`porcelain`/`repository`/`difftext`/`models`/`errors`）、`app/_git_controller.py`、`views/git_panel.py`、`views/git_diff.py`、`views/git_branch_menu.py`、`views/git_widgets.py` | `CHANGELOG.md`「Git 版本管理」、`README.md`「Git 版本管理」、`tests/test_git_*.py` |
 | 文件 IO/打开/保存/导出/最近文件 | `app/_file_io_ops.py`、`services/file_io.py`、`services/document_loader.py`、`services/export.py`、`services/clipboard_html.py`、`services/html_to_markdown.py` | `README.md`「文件与导出」 |
 | 自动保存/备份/崩溃恢复 | `app/autosave.py`、`services/backup.py`、`services/recovery.py`、`app/_backup_controller.py`、`views/recovery_dialog.py` | `config/settings.py` 注释、`README.md` |
+| 会话恢复（关闭时记住会话，启动恢复：文件夹/标签/拆分布局/滚动位置） | `services/session.py`、`app/_session_controller.py`、`config/settings.py`（`restore_session` / `session_path()`）、`views/settings_dialog.py`（行为页「会话恢复」卡片）、`app/__init__.py`（初始 state 播种 + 窗口钩子） | `tests/test_session_restore.py`、`CHANGELOG.md`「会话恢复」 |
 | 设置面板/配置项增删 | `views/settings_dialog.py`、`config/settings.py`、`app/_settings_controller.py`、`config/app_meta.py`（关于页的版本与外链唯一来源） | `README.md`、`config/settings.py` 模块文档字符串、`tests/test_settings_dialog.py` |
 | 主题配色/字号阶梯/间距常量 | `styles.py` | `README.md`「样式系统」 |
 | 搜索替换 | `views/editor/_replace.py` | `.trae/documents/搜索替换功能实现计划.md` |

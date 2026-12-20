@@ -26,6 +26,7 @@ SIGNATURE_ENV = {
     "build_git_controller": "GitEnv",
     "build_settings_controller": "SettingsEnv",
     "build_split_editor": "SplitEnv",
+    "build_session_controller": "SessionEnv",
     "build_focus_router": "FocusRouterEnv",
     "build_backup_controller": "BackupEnv",
     "build_keyboard": "KeyboardEnv",

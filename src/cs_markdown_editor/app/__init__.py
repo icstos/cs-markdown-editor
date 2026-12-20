@@ -47,6 +47,10 @@ from cs_markdown_editor.app._focus_router import build_focus_router
 from cs_markdown_editor.app._git_controller import build_git_controller
 from cs_markdown_editor.app._keyboard import build_keyboard
 from cs_markdown_editor.app._render import build_render
+from cs_markdown_editor.app._session_controller import (
+    build_session_controller,
+    plan_startup_session,
+)
 from cs_markdown_editor.app._settings_controller import build_settings_controller
 from cs_markdown_editor.app._split_editor import build_split_editor
 from cs_markdown_editor.app._tab_helpers import new_tab
@@ -74,14 +78,22 @@ def App():
     settings, set_settings = ui.use_state(load_settings)
     # 日志级别：环境变量优先（启动最早期已生效），否则用设置里的值
     apply_settings_level(settings.get("log_level"))
+    # 启动会话恢复：设置「关闭时记住会话」开启且上次关闭留有有效快照时，一次性算出
+    # 初始标签 / 拆分布局 / 各组激活 / 滚动锚点（同步装载快照里的文件，只执行一次）。
+    # 空 StartupSession（tabs=()）= 无可恢复会话 → 走既有默认启动：首启示例或空白文档。
+    startup_session, _set_startup_session = ui.use_state(
+        lambda: plan_startup_session(settings)
+    )
     # 多文档标签：每个 tab 持有 {document, file_path, dirty}；active_index 指向当前标签
-    # 初始文档：仅首次启动展示内置示例（SAMPLE_MD 约 298 行 → 首次渲染 ~225ms /
-    # 2400+ 控件）；之后启动直接空白文档（~63ms / 558 控件），客户端需构建的控件
-    # 树同步缩小，启动明显更快。首启标记由 _mark_sample_shown effect 落盘。
+    # 初始文档：会话恢复有结果 → 恢复出的标签；否则首启展示内置示例（SAMPLE_MD 约
+    # 298 行 → 首次渲染 ~225ms / 2400+ 控件），之后启动直接空白文档（~63ms / 558
+    # 控件），客户端需构建的控件树同步缩小，启动明显更快。首启标记由
+    # _mark_sample_shown effect 落盘。
     # 初始标签同样走 new_tab 工厂：分配进程内唯一的 _tid —— TabBar 的标签 key
     # 就是它（拖拽排序 / 关闭后同步都按身份定位，不能靠会漂移的下标）。
     tabs, set_tabs = ui.use_state(
-        lambda: [
+        lambda: list(startup_session.tabs)
+        or [
             new_tab(
                 document=parser.parse_markdown(
                     "" if settings.get("sample_shown", False) else SAMPLE_MD
@@ -91,17 +103,19 @@ def App():
             )
         ]
     )
-    active_index, set_active_index = ui.use_state(0)
+    active_index, set_active_index = ui.use_state(startup_session.active_index)
     session, set_session = ui.use_state(0)  # 切换标签时自增，强制编辑器重置内部状态
     # 拆分编辑组（VSCode 风格）：每侧组各自的激活标签全局索引与会话计数。
     # 不变式：active_index == 焦点侧组的激活索引（activate_index 统一维护）。
     # session_left/right 仅该组激活标签变化时递增 → 另一侧编辑器 key 不变，
     # 光标/滚动不重置；编辑器 key 统一用组会话（f"{session_left}-0" 等），
     # 切换拆分模式时左编辑器 key 不变、不重建。
-    active_index_left, set_active_index_left = ui.use_state(0)
-    active_index_right, set_active_index_right = ui.use_state(0)
+    # 初始值来自会话恢复计划（未恢复时：单组 0 / 无拆分）——恢复拆分态时右组
+    # 会话初始值用 1（与左组 0 错开），两侧各自认领自己的滚动锚点。
+    active_index_left, set_active_index_left = ui.use_state(startup_session.active_index_left)
+    active_index_right, set_active_index_right = ui.use_state(startup_session.active_index_right)
     session_left, set_session_left = ui.use_state(0)
-    session_right, set_session_right = ui.use_state(0)
+    session_right, set_session_right = ui.use_state(startup_session.right_session_seed)
     # 跨文件"打开后跳转"：open_file_by_path(path, jump_to=(li, off)) 暂存跳转任务，
     # session 变化（重建 MarkdownEditor）或 sig 变化（文件已是当前 tab，session 不变）
     # 时 _fire_pending_jump effect 消费并调用 jump_to_line(li, off)。
@@ -160,11 +174,15 @@ def App():
     # 共享同一 document（@ft.observable 自动同步），独立光标/滚动。
     # nav_ref_split 为右侧编辑器的导航接口；active_pane 跟踪当前焦点视口（0=左, 1=右），
     # KeyDispatcher 据此选择 actions_ref，状态栏据此选择光标位置来源。
-    split_editor, set_split_editor = ui.use_state(False)
-    active_pane, set_active_pane = ui.use_state(0)
+    split_editor, set_split_editor = ui.use_state(startup_session.split_editor)
+    active_pane, set_active_pane = ui.use_state(startup_session.active_pane)
     nav_ref_split = ui.use_ref(None)
     active_pane_ref = ui.use_ref(active_pane)
     active_pane_ref.current = active_pane
+    # split_editor 的 ref 镜像：窗口关闭钩子在首帧 effect 里绑定（捕获首帧 ctx），
+    # 只有 ref 能读到最新拆分态 → 会话快照采集读这里。
+    split_editor_ref = ui.use_ref(split_editor)
+    split_editor_ref.current = split_editor
     # 切换拆分时下发的「浏览位置锚点」：((session_left, 行号), (session_right, 行号)) | None。
     # 开/收拆分都会让两个视口一起重建（单编辑器 ↔ Row 内左右视口，控件树路径不同，
     # Flutter 不复用元素），而 ListView 默认停在文档首行——用户却在文档中部阅读，
@@ -173,7 +191,8 @@ def App():
     # 用行号而非像素偏移：拆分后窗格宽度减半，软换行口径随之改变，像素偏移会落到
     # 别的行上。每个视口只认自己那组的会话号 → 组内换标签（该组 session 递增）锚点
     # 即自动失效，不需要"消费后清除"的额外生命周期。
-    split_scroll, set_split_scroll = ui.use_state(None)
+    # 初始值＝会话恢复计划里的滚动锚点（恢复上次关闭时各视口顶部可见行）；无会话时 None。
+    split_scroll, set_split_scroll = ui.use_state(startup_session.scroll_anchors)
 
     # FilePicker / Clipboard：service 实例，通过 ref 在事件回调中访问
     picker_holder = ui.use_ref()
@@ -496,6 +515,7 @@ def App():
         active_index_right_ref=active_index_right_ref,
         session_left_ref=session_left_ref,
         session_right_ref=session_right_ref,
+        split_editor_ref=split_editor_ref,
         picker_holder=picker_holder,
         clipboard_holder=clipboard_holder,
         page_ref=page_ref,
@@ -772,6 +792,9 @@ def App():
 
     split_cbs = build_split_editor(ctx)
 
+    # 会话快照控制器：关闭时记住会话（写快照）/ 关闭开关时清快照。
+    session_cbs = build_session_controller(ctx)
+
     focus_cbs = build_focus_router(ctx)
 
 
@@ -794,7 +817,7 @@ def App():
     _UNSTORED = ['autosave_on_exit', 'bind_keyboard', 'dispatcher']
     _HAND_WIRED = ('active_index', 'bump_fs_version', 'close_current_tab', 'close_doc_search', 'doc_search_active', 'doc_search_active_ref', 'doc_search_case', 'doc_search_doc', 'doc_search_focus_seq', 'doc_search_map', 'doc_search_map_version', 'doc_search_matches_ref', 'doc_search_next', 'doc_search_open', 'doc_search_open_ref', 'doc_search_prev', 'doc_search_query', 'doc_search_regex', 'doc_search_total', 'focus_search', 'global_search', 'native_input_ref', 'open_doc_search', 'open_external', 'open_file_and_jump', 'page_ref', 'push_cursor_to_status', 'replace_all', 'replace_current', 'schedule_status_count_update', 'set_doc_search_case', 'set_doc_search_query', 'set_doc_search_regex', 'set_status_message', 'toggle_replace_bar')
     for _group in (tab_cbs, file_cbs, dialog_cbs, diff_cbs, backup_cbs,
-                   settings_cbs, git_cbs, split_cbs, focus_cbs):
+                   settings_cbs, git_cbs, split_cbs, session_cbs, focus_cbs):
         for _slot, _fn in _group.items():
             if _slot in _RENAMED or _slot in _UNSTORED or _slot in _HAND_WIRED:
                 continue
@@ -1141,12 +1164,19 @@ def App():
             etype_str = str(getattr(etype, "value", etype) or "").lower()
             if etype_str in ("blur", "minimize", "hide"):
                 ctx.trigger_autosave_now()
+                # 失焦/最小化/隐藏时顺带刷新会话快照：进程被强杀/崩溃时仍能
+                # 恢复到最近一次离开窗口时的会话（关闭路径另有一次落盘）。
+                ctx.save_session()
             elif etype_str == "close":
+                # 直接关窗口（X / Alt+F4）→ 先记下本次会话（小快照即时落盘，
+                # 不依赖后面较重的备份）再自动保存 + 写退出哨兵。
+                ctx.save_session()
                 ctx.autosave_on_exit()
                 ctx.write_exit_sentinel()
 
         def _on_disconnect(_e):
-            # websocket 断连（含崩溃）→ 尽力同步自动保存 + 写入退出哨兵
+            # websocket 断连（含崩溃）→ 记住会话 + 尽力同步自动保存 + 写退出哨兵
+            ctx.save_session()
             ctx.autosave_on_exit()
             ctx.write_exit_sentinel()
 

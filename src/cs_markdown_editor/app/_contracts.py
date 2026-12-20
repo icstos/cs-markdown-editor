@@ -127,9 +127,10 @@ class DiffEnv(Protocol):
 
 
 class SettingsEnv(Protocol):
-    """设置 / 主题 / 快捷键捕获 / 侧边栏（build_settings_controller 实际读取的 19 个字段）。"""
+    """设置 / 主题 / 快捷键捕获 / 侧边栏（build_settings_controller 实际读取的 20 个字段）。"""
 
     apply_content_layout: Callable[..., Any]
+    clear_session: Callable[..., Any]
     clipboard_holder: Any
     native_input_ref: ui.Ref
     page_ref: ui.Ref
@@ -181,6 +182,23 @@ class SplitEnv(Protocol):
     set_split_scroll: Callable[..., None]
     set_tabs: Callable[..., None]
     split_editor: bool
+    tabs_ref: ui.Ref
+
+
+class SessionEnv(Protocol):
+    """会话快照采集与清除（build_session_controller 实际读取的 8 个字段）。
+
+    只读 ref 最新值（窗口钩子在首次渲染的 effect 里绑定，捕获的 ctx 是首帧快照）：
+    tabs / 两组激活索引 / 拆分与焦点视口 / 两侧编辑器导航接口（`get_top_line`）。
+    """
+
+    active_index_left_ref: ui.Ref
+    active_index_right_ref: ui.Ref
+    active_pane_ref: ui.Ref
+    nav_ref: ui.Ref
+    nav_ref_split: ui.Ref
+    settings_ref: ui.Ref
+    split_editor_ref: ui.Ref
     tabs_ref: ui.Ref
 
 

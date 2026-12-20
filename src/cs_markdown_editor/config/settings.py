@@ -7,6 +7,7 @@
 对外接口：
 - DEFAULT_SETTINGS：dict，应用级默认设置
 - SETTINGS_PATH：str，settings.json 绝对路径
+- session_path() -> str：会话快照（session.json）绝对路径（与 settings.json 同目录）
 - load_settings() -> dict：读取并深合并用户设置
 - save_settings(settings: dict) -> None：持久化设置
 
@@ -18,6 +19,7 @@
 
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 from cs_markdown_editor._paths import settings_path
@@ -30,6 +32,19 @@ type Settings = dict[str, Any]
 log = logging.getLogger(__name__)
 
 SETTINGS_PATH: str = str(settings_path())
+
+# 会话快照文件名（与 settings.json 同目录）：关闭程序时记录上次打开的标签、
+# 拆分布局与滚动位置，下次启动恢复（设置项 restore_session 控制开关）。
+SESSION_FILENAME: str = "session.json"
+
+
+def session_path() -> str:
+    """会话快照文件路径（动态由 SETTINGS_PATH 派生）。
+
+    与 settings.json 放在同一目录：测试/沙箱只需把 SETTINGS_PATH 指到临时目录，
+    会话文件就随之隔离，不会读写项目根的真实会话。
+    """
+    return str(Path(SETTINGS_PATH).with_name(SESSION_FILENAME))
 
 # 新建代码块（工具栏 / Ctrl+R / ```+回车）的默认语法标识（Markdown 围栏语言）。
 # 与 utils/text_formats.LANG_BY_EXT 及 cs-ui 内置语言选择器使用同一套语言键。
@@ -68,6 +83,13 @@ DEFAULT_SETTINGS: Settings = {
     "search_whole_word": False,    # 查找整个单词（\b 边界）
     "search_regex": False,         # 正则表达式
     "search_replace_expanded": False,  # 替换栏展开状态（VSCode 风格可折叠，Ctrl+H 切换）
+    # ============ 会话恢复（关闭时记住，启动时恢复）============
+    # 开启时：窗口关闭（含失焦/退出）把「文件标签、拆分布局、视野中文档的滚动
+    # 位置」写成 session.json，下次启动据此恢复标签/拆分/滚动；打开的文件夹由本
+    # 字典 workspace_folder 持久化，下次启动同样恢复。
+    # 关闭本开关时会一并清空 workspace_folder 与会话快照，使下次启动回到干净状态
+    # （不会把旧会话拽回来）。
+    "restore_session": True,
     # ============ 自动保存（Typora 风格间隔触发）============
     # auto_save=False 时全部失效；interval=5 表示每 5 分钟对有路径的脏文档自动写盘
     "auto_save_interval": 5,        # 自动保存间隔（分钟），范围 1-30

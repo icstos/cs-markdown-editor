@@ -600,6 +600,20 @@ def _behavior_panel(
             ),
             _card(
                 c,
+                title="会话恢复",
+                controls=[
+                    _switch_row(
+                        c, "关闭时记住会话", settings.get("restore_session", True),
+                        lambda e: on_update("restore_session", e.control.value),
+                        desc=(
+                            "下次启动恢复上次打开的文件夹、文件标签、拆分布局与视野中文档的滚动位置。"
+                            "关闭开关会清除已记住的会话（含工作区文件夹）。"
+                        ),
+                    ),
+                ],
+            ),
+            _card(
+                c,
                 title="自动保存",
                 controls=[
                     _switch_row(

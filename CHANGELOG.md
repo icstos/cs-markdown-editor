@@ -4,6 +4,38 @@
 
 ## [未发布]
 
+### 2026-12-20 会话恢复：直接关闭程序时记住会话（文件夹 / 文件 / 布局 / 滚动位置），再次启动恢复
+
+诉求原文：「直接关闭程序时记住会话（所打开的文件夹、文件、布局（是否拆分等）、视野中的文档的滚动到的位置），再次打开程序时恢复。并配置设置功能是否开启该功能」
+
+#### 设计口径
+
+- 会话快照 `session.json`（与 `settings.json` 同目录，自动生成不入库）：记录左/右两组标签路径与顺序、各组激活位置、是否拆分与焦点视口；**滚动位置只记「视野中的文档」**（每组激活标签的视口顶部可见行号，与拆分滚动锚点同源）；未命名草稿（由退出备份/恢复面板兜底）与对比标签不进快照。
+- 文件夹不重复存：沿用 `settings.workspace_folder` 的跨会话持久化；关闭「记住会话」开关时把它一并置空，下次启动为真正干净状态。
+- 恢复走与「打开文件」同一装载口径（`load_document`）：失效项（文件已删/非文本类型/读取失败）逐项跳过，激活项失效时回落该组首个可恢复标签，滚动行号按装载后行数鉗制；右组全失效 → 自动不拆分，左组全失效而右组仍在 → 收归左组。
+- 滚动恢复复用既有 `initial_scroll_line` 锚点机制（`split_scroll` state 的初始值），恢复拆分态时右组初始会话号用 1 与左组 0 错开。
+- 落盘时机：窗口 close（X / Alt+F4）、 websocket 断连（崩溃）、平台失焦/最小化/隐藏时都会刷新快照（幂等、原子写、失败不影响退出）。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `services/session.py`（新增） | 会话快照纯逻辑 + 薄 IO：`build_snapshot`（只收有路径的普通标签，滚动只挂激活标签）/ `normalize`（版本与结构校验、钳制激活位置）/ `load_snapshot` / `save_snapshot`（临时文件→替换的原子写）/ `clear_snapshot` / `restore_plan`（装载文档、跳过失效项、钳制滚动行） |
+| `app/_session_controller.py`（新增） | `plan_startup_session(settings)` 生成启动初始 state（标签走 `new_tab` 工厂 / 拆分 / 两组激活 / 滚动锚点）；`build_session_controller(ctx)` 提供 `save_session`（读 ref 最新值采集落盘，设置关闭不写盘）与 `clear_session`（删快照） |
+| `app/__init__.py` | 初始 `tabs / active_index / active_index_left|right / session_right / split_editor / active_pane / split_scroll` 改由恢复计划播种（无会话时仍为既有默认：首启示例 / 空白）；新增 `split_editor_ref`（窗口钩子绑在首帧 effect，读 state 会拿到过期快照，采集一律读 ref 最新值）；窗口钩子 close/disconnect/blur(minimize/hide) 调 `ctx.save_session()`（close/disconnect 里放在既有退出链最前面：小快照先落盘，不依赖后续较重的备份） |
+| `config/settings.py` | `DEFAULT_SETTINGS["restore_session"] = True`；新增 `SESSION_FILENAME` 与 `session_path()`（动态由 `SETTINGS_PATH` 派生，沙箱/测试隔离设置路径时会话文件一并隔离） |
+| `app/_settings_controller.py` | `update_setting("restore_session", False)` → 同一次写入里把 `workspace_folder` 置空并 `ctx.clear_session()`；开启开关不清旧快照 |
+| `views/settings_dialog.py` | 「行为」页新增「会话恢复」卡片：开关「关闭时记住会话」+ 说明（默认开启） |
+| `app/_context.py` / `app/_contracts.py` | AppContext 新增 `split_editor_ref` / `save_session` / `clear_session` 字段；新增 `SessionEnv` 契约（8 字段），`SettingsEnv` 补 `clear_session` |
+| `.gitignore` / `README.md` | 忽略 `/session.json`；README 补会话恢复功能说明与文件结构条目 |
+| `tests/test_session_restore.py`（新增，33 条） | 快照构造（滚动只挂激活标签 / 跳过草稿与对比 / 激活项被跳过回落）/ 校验与读写往返 / 恢复计划（装载口径、失效跳过与激活重映射、钳制、拆分降级、纯文本无行号锚点）/ 控制器采集与清除 / 关闭开关清快照与文件夹 / 设置面板行为页开关渲染 / App 集成（带快照启动后的初始 state、拆分、锚点与 `_tid`） |
+| `tests/test_app_contracts.py` | 契约表同步：新增 `build_session_controller → SessionEnv` |
+
+#### 验证
+
+- `tests/test_session_restore.py` 33 条全绿；`test_app_contracts / test_app_wiring / test_boot_smoke / test_first_run_sample / test_split_editor / test_split_scroll_anchor / test_settings_dialog / test_tab_management / test_backup / test_autosave` 等核心回归 265 条全绿；全量回归除 8 条（代码块换行按钮 / 表格依赖扫描等，经 HEAD 基线核实为改动前既存的无关失败）外全部通过。
+- 进程内探针：带快照渲染真实 App 后初始 state 为恢复结果（3 标签分属左/右组、split、焦点右视口、锚点 ((0,14),(1,22))）；模拟窗口 close/blur 事件时 `session.json` 确实落盘；带滚动锚点（第 20 行）启动时编辑器挂载后确实发起贴顶滚动。
+
 ### 2026-12-20 分隔线颜色改回浅色：中性灰细横线，与整体线条层次协调
 
 诉求原文：「分隔线颜色仍保持浅色。要求线条美观、科学，与整体协调。」

@@ -107,11 +107,19 @@ def build_settings_controller(ctx: SettingsEnv):
     def update_setting(key: str, value):
         next_settings = dict(latest_settings())
         next_settings[key] = value
+        if key == "restore_session" and not value:
+            # 关闭「记住会话」：同时忘掉工作区文件夹（下次启动不自动打开），
+            # 使它真正回到干净启动；开关打开后再次关闭时才重新记住。
+            next_settings["workspace_folder"] = None
         if ctx.settings_ref is not None:
             # 立即回填：同一 tick 内后续调用（如 Ctrl+Shift+F 连写 3 个键）才能叠加
             ctx.settings_ref.current = next_settings
         ctx.set_settings(next_settings)
         save_settings(next_settings)
+        if key == "restore_session" and not value:
+            # 清除已保存的会话快照：下次启动按默认空白文档启动，
+            # 也避免以后重新打开开关时把很久以前的旧会话拽回来。
+            ctx.clear_session()
         ctx.apply_content_layout()
         if key == "shortcuts":
             layer, action = ctx.shortcut_mgr.first_conflict_target()

@@ -87,6 +87,9 @@ class Colors:
     # 让"可输入"这块在自己的面板里立起来；不能直接用 bg —— 亮色下 #FAFBFC
     # 与侧栏的 #FFFFFF 几乎同色，输入框会显得"虚"，只剩一圈淡边框。
     input_bg: str = "#F2F4F7"
+    # 次级按钮文字色：比 muted 深一档，在弹层/工具栏底上达到 WCAG AA（≥4.5:1）
+    # ——muted 用于提示性小字，直接当按钮标签时亮色主题对比度只有 ~2.9，看不清
+    muted_strong: str = "#5C6573"
     highlight_bg: str = "#FBF2A8"  # ==高亮== 背景（Typora 式柔和荧光笔黄）
     supsub_fg: str = "#8A919E"  # 上下标文字色
     # 搜索匹配段高亮（区别于 ==高亮== 语法，独立 token 便于单独调色）
@@ -185,6 +188,7 @@ _DARK = Colors(
     toolbar_bg="#1A1D22",    # 工具栏底
     border="#2F353D",        # 偏暖边框
     input_bg="#22262E",      # 输入框填充底（略亮于 surface，暗底上才看得出）
+    muted_strong="#B0B8C1",  # 次级按钮文字（暗底上比 muted 略亮，对比度充足）
     search_active_bg="#A67B12",  # 激活匹配：暗底上的琥珀橙黄（比普通匹配 #5D4E1A 醒目）
     highlight_bg="#5D4E1A",  # 暗琥珀高亮（Typora 式，与 search_match_bg 一致更鲜明）
     search_match_bg="#5D4E1A",  # 暗琥珀搜索匹配

@@ -112,3 +112,55 @@ def test_reload_external_switches_to_tab(tmp_path):
     assert new_tab["_last_known_mtime"] == f.stat().st_mtime
     # 重新加载后切换到对应文件
     ctx.select_tab.assert_called_once_with(0)
+
+
+# ---- 对话框按钮可读性：文字与背景对比度 ----
+def _relative_luminance(hex_color: str) -> float:
+    if hex_color == "white":
+        hex_color = "#FFFFFF"
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+    def _lin(ch: float) -> float:
+        return ch / 12.92 if ch <= 0.03928 else ((ch + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
+
+
+def _contrast(fg: str, bg: str) -> float:
+    a, b = _relative_luminance(fg), _relative_luminance(bg)
+    hi, lo = max(a, b), min(a, b)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_confirm_button_text_contrast_meets_aa():
+    """删除（危险）与普通确认按钮都是白字 + 深底，对比度 ≥ 4.5:1。
+
+    回归：危险按钮曾把文字色与背景色都设为同一个红，文字直接不可见。
+    """
+    import ui
+
+    from cs_markdown_editor.views.file_dialogs import (
+        _DANGER_BG,
+        _DANGER_COLOR,
+        _confirm_button_colors,
+    )
+
+    assert _DANGER_BG.lower() != _DANGER_COLOR.lower()
+    for mode in (ui.ThemeMode.LIGHT, ui.ThemeMode.DARK):
+        for danger in (True, False):
+            fg, bg = _confirm_button_colors(danger, mode)
+            assert _contrast(fg, bg) >= 4.5, (mode, danger, fg, bg)
+
+
+def test_dialog_secondary_button_text_contrast_meets_aa():
+    """弹窗次级按钮（取消/跳过等）文字在工具栏底上 ≥ 4.5:1。"""
+    from cs_markdown_editor.styles import get_colors
+
+    import ui
+
+    for mode in (ui.ThemeMode.LIGHT, ui.ThemeMode.DARK):
+        c = get_colors(mode)
+        assert _contrast(c.muted_strong, c.toolbar_bg) >= 4.5, (
+            mode, c.muted_strong, c.toolbar_bg
+        )

@@ -168,7 +168,7 @@ def RecoveryDialog(
                     ui.Row(
                         controls=[
                             ui.Container(expand=True),
-                            _text_btn("跳过", on_close, c.muted),
+                            _text_btn("跳过", on_close, c.muted_strong),
                         ],
                         spacing=Spacing.LG,
                         vertical_alignment=ui.CrossAxisAlignment.CENTER,
@@ -290,7 +290,7 @@ def _backup_card(
                         ui.TextButton(
                             "删除",
                             on_click=lambda e, p=info.backup_path: on_delete(p),
-                            style=ui.ButtonStyle(color=c.muted),
+                            style=ui.ButtonStyle(color=c.muted_strong),
                         ),
                     ],
                     spacing=Spacing.SM,

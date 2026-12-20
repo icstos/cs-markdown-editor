@@ -328,8 +328,8 @@ def ConfirmCloseDialog(
                     ui.Row(
                         controls=[
                             ui.Container(expand=True),
-                            _text_btn("取消", on_cancel, c.muted),
-                            _text_btn("不保存", on_close_without_save, c.muted),
+                            _text_btn("取消", on_cancel, c.muted_strong),
+                            _text_btn("不保存", on_close_without_save, c.muted_strong),
                             ui.ft.Button(
                                 save_label,
                                 on_click=lambda e: on_save_and_close(),

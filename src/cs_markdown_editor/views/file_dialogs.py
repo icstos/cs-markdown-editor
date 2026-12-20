@@ -22,8 +22,24 @@ from cs_markdown_editor.styles import (
 )
 from cs_markdown_editor.views.native_scope import native_focus_hooks
 
-# 危险操作（删除）的确认按钮红色
+# 危险操作（删除）的警示色：图标 / 描边用鲜红；按钮底色再深一档，
+# 配纯白文字才能达到 WCAG AA（白字 vs #D1343A ≈ 4.9:1），
+# 不能用同一个红色既当文字又当背景——那样文字会“消失”在按钮里
 _DANGER_COLOR = "#E5484D"
+_DANGER_BG = "#D1343A"
+# 普通确认按钮底色：比主题 link 蓝深一档，白字对比度 ≥ 5:1（亮暗各取一个）
+_PRIMARY_BG_LIGHT = "#0958D9"
+_PRIMARY_BG_DARK = "#2563EB"
+
+
+def _confirm_button_colors(
+    danger: bool, theme_mode: ui.ThemeMode | str
+) -> tuple[str, str]:
+    """确认按钮的（文字色, 背景色）：两种形态都是白字 + 深底，保证清晰可读。"""
+    if danger:
+        return ui.Colors.WHITE, _DANGER_BG
+    is_dark = theme_mode == ui.ThemeMode.DARK or str(theme_mode).endswith("DARK")
+    return ui.Colors.WHITE, (_PRIMARY_BG_DARK if is_dark else _PRIMARY_BG_LIGHT)
 
 
 @ui.component
@@ -86,8 +102,7 @@ def FileActionDialog(
     icon_color = _DANGER_COLOR if danger else c.link
 
     # ---- 确认按钮 ----
-    confirm_color = _DANGER_COLOR if danger else ui.Colors.WHITE
-    confirm_bgcolor = _DANGER_COLOR if danger else c.link
+    confirm_color, confirm_bgcolor = _confirm_button_colors(danger, theme_mode)
     confirm_btn = ui.ft.Button(
         confirm_label,
         on_click=lambda e: _on_submit(e),
@@ -176,7 +191,7 @@ def FileActionDialog(
                     ui.Row(
                         controls=[
                             ui.Container(expand=True),
-                            _text_btn(cancel_label, on_cancel, c.muted),
+                            _text_btn(cancel_label, on_cancel, c.muted_strong),
                             confirm_btn,
                         ],
                         spacing=Spacing.LG,

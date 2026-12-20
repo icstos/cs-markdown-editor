@@ -4,6 +4,31 @@
 
 ## [未发布]
 
+### 2026-12-20 优化效果：删除确认弹窗按钮文字清晰可读（对比度达 WCAG AA）
+
+诉求原文：「优化效果：删除文件时，弹窗的按钮文字与背景色差异小，看不清」
+
+#### 根因与设计
+
+- 根因：`FileActionDialog` 危险确认按钮把文字色与背景色都设成同一个 `#E5484D`，红字压红底对比度 1.0:1，按钮文字几乎不可见。
+- 按钮配色抽成纯函数 `_confirm_button_colors(danger, theme_mode)`：
+  - 危险（删除）：纯白字 + 深一档 `#D1343A` 红底（对比度 4.9:1），图标仍用鲜红 `#E5484D` 作警示。
+  - 普通确认：纯白字 + 深一档主色底（亮 `#0958D9` / 暗 `#2563EB`，对比度均 ≥ 5:1）；不再直接用 `c.link`（暗色下白字仅 2.6:1）。
+- 次级按钮（取消/不保存/跳过）与恢复面板操作按钮改用新增的 `Colors.muted_strong`（亮 `#5C6573`、暗 `#B0B8C1`），在 `toolbar_bg` 上对比度 5.3:1 / 8.4:1，替代原来亮色仅 ~2.9:1 的 `c.muted`。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `styles.py` | `Colors` 新增 `muted_strong`（亮/暗各一档），供次级按钮文字使用 |
+| `views/file_dialogs.py` | 新增 `_confirm_button_colors` 与 `_DANGER_BG` / `_PRIMARY_BG_*`；危险按钮改白字深红底；取消按钮用 `muted_strong` |
+| `views/tab_bar.py` / `views/recovery_dialog.py` | 关闭确认弹窗与恢复面板的次级按钮文字同改用 `muted_strong` |
+| `tests/test_file_dialogs.py` | 新增对比度用例：确认按钮（危险/普通 × 亮/暗）与次级按钮文字对比度 ≥ 4.5:1 |
+
+#### 验证
+
+- 新增 2 条对比度用例通过（自算 WCAG 相对亮度）；相关文件 `py_compile` 通过。
+
 ### 2026-12-20 移除 Ctrl+Enter 切换源码模式：原文模式两层统一为 Ctrl+/
 
 诉求原文：「去除Ctrl+Enter快捷键切换到源码模式（Ctrl+/仍保留）」

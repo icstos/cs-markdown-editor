@@ -36,6 +36,12 @@ def _make_ctx(active_pane=0, diff_active_pane=0, split_editor=False,
         session_left_ref=SimpleNamespace(current=0),
         session_right_ref=SimpleNamespace(current=0),
         set_split_scroll=MagicMock(),
+        # 焦点切换同步 active_index 所需：默认左组激活 0 / 右组激活 1
+        tabs_ref=SimpleNamespace(current=[{"group": 0}, {"group": 1}]),
+        active_index_left_ref=SimpleNamespace(current=0),
+        active_index_right_ref=SimpleNamespace(current=1),
+        active_index_ref=SimpleNamespace(current=0),
+        set_active_index=MagicMock(),
     )
 
 
@@ -103,6 +109,54 @@ class TestSetActivePaneNoRecursion:
         _assemble(ctx)
         ctx.set_active_pane(1)
         raw_setter.assert_not_called()
+        ctx.set_active_index.assert_not_called()
+
+
+class TestSetActivePaneSyncsActiveIndex:
+    """焦点切到另一侧时 active_index 跟随该组激活标签（主编辑器＝聚焦/光标所在）。"""
+
+    def test_focus_right_syncs_active_index_to_right_group(self):
+        ctx = _make_ctx(active_pane=0, split_editor=True)
+        ctx.active_index_left_ref.current = 0
+        ctx.active_index_right_ref.current = 2
+        ctx.active_index_ref.current = 0
+        ctx.tabs_ref.current = [
+            {"group": 0}, {"group": 0}, {"group": 1},
+        ]
+        _assemble(ctx)
+        ctx.set_active_pane(1)
+        ctx.set_active_index.assert_called_once_with(2)
+        assert ctx.active_index_ref.current == 2
+
+    def test_focus_left_syncs_active_index_to_left_group(self):
+        ctx = _make_ctx(active_pane=1, split_editor=True)
+        ctx.active_index_left_ref.current = 1
+        ctx.active_index_right_ref.current = 2
+        ctx.active_index_ref.current = 2
+        ctx.tabs_ref.current = [
+            {"group": 0}, {"group": 0}, {"group": 1},
+        ]
+        _assemble(ctx)
+        ctx.set_active_pane(0)
+        ctx.set_active_index.assert_called_once_with(1)
+        assert ctx.active_index_ref.current == 1
+
+    def test_focus_already_matching_index_does_not_rerender(self):
+        ctx = _make_ctx(active_pane=0, split_editor=True)
+        ctx.active_index_ref.current = 1
+        ctx.active_index_left_ref.current = 1
+        _assemble(ctx)
+        ctx.set_active_pane(0)
+        ctx.set_active_index.assert_not_called()
+
+    def test_out_of_range_group_index_ignored(self):
+        """异常防御：组激活索引失效时不写入越界 active_index。"""
+        ctx = _make_ctx(active_pane=0, split_editor=True)
+        ctx.active_index_right_ref.current = 99
+        _assemble(ctx)
+        ctx.set_active_pane(1)
+        ctx.set_active_index.assert_not_called()
+        assert ctx.active_index_ref.current == 0
 
 
 class TestToggleSplit:
@@ -290,5 +344,10 @@ if __name__ == "__main__":
     a.test_split_on_reads_focused_pane_nav()
     a.test_split_on_nav_not_ready_publishes_none()
     a.test_split_on_nav_raises_publishes_none()
-    a.test_split_off_reads_left_nav_even_when_right_focused()
+    s.test_split_off_reads_left_nav_even_when_right_focused()
+    z = TestSetActivePaneSyncsActiveIndex()
+    z.test_focus_right_syncs_active_index_to_right_group()
+    z.test_focus_left_syncs_active_index_to_left_group()
+    z.test_focus_already_matching_index_does_not_rerender()
+    z.test_out_of_range_group_index_ignored()
     print("\n所有 _split_editor 单元测试通过 ✅")

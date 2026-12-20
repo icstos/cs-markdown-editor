@@ -179,11 +179,33 @@ def build_split_editor(ctx: SplitEnv):
         else:
             _split_on()
 
+    def _sync_active_index(pane: int):
+        """让 active_index 跟上焦点侧组的激活标签（维护全局不变式）。
+
+        焦点切到另一侧时，该组已有一个激活标签（active_index_left/right）；
+        但 active_index 仍停在上一次激活的标签上。Ctrl+W / Ctrl+S / 关闭
+        当前标签等以 active_index_ref 为「当前标签」的逻辑都会错位到旧侧，
+        故焦点切换时同步过去（校验索引落在当前标签列表内，防异常状态）。
+        """
+        ts = ctx.tabs_ref.current
+        gi = (ctx.active_index_right_ref if pane == 1
+              else ctx.active_index_left_ref).current
+        if not (0 <= gi < len(ts)):
+            return
+        if ctx.active_index_ref.current != gi:
+            ctx.set_active_index(gi)
+            ctx.active_index_ref.current = gi
+
     def set_active_pane(pane: int):
-        """切换焦点视口（点击/光标聚焦触发）。同值不重渲染。"""
+        """切换焦点视口（点击/光标聚焦触发）。同值不重渲染。
+
+        同时把 active_index 同步为焦点侧组的激活标签——「聚焦/光标所在」
+        才是主编辑器，关闭等逻辑必须作用于它而非上一次激活的标签。
+        """
         if ctx.active_pane_ref.current != pane:
             _set_active_pane_state(pane)
             ctx.active_pane_ref.current = pane
+            _sync_active_index(pane)
 
     def set_diff_active_pane(pane: int):
         """切换对比模式焦点视口（0=左, 1=右）。同值不重渲染。"""

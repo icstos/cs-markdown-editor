@@ -26,6 +26,7 @@ from cs_markdown_editor.styles import (
     block_edging,
     block_text_size,
     heading_text_color,
+    hr_color,
     only_border,
     outline_heading_weight,
 )
@@ -657,9 +658,9 @@ def LineView(
             content=ui.Container(
                 content=ui.Container(
                     height=1,
-                    # 分隔线颜色与一级标题（H1）文字色保持一致：复用同一取色口
-                    # heading_text_color(1, c)，切主题时随标题色同步（不另写死色值）。
-                    bgcolor=heading_text_color(1, c),
+                    # 分隔线保持浅色：统一走 styles.hr_color(c) 取色口（muted 中性灰
+                    # 低透明度派生），比块边界略清晰一档但不抢正文；切主题自动同步。
+                    bgcolor=hr_color(c),
                     border_radius=0.5,
                     width=float("inf"),
                 ),

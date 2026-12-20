@@ -401,6 +401,28 @@ def quote_bg_color(level: int, c: Colors | None = None) -> str:
     return ui.Colors.with_opacity(QUOTE_BG_ALPHA, quote_level_color(level, colors))
 
 
+# ---------------------------------------------------------------------------
+# 分隔线（HR）配色：浅色、克制的“内容级”横线
+# ---------------------------------------------------------------------------
+# 设计口径（与整体线条体系协调）：
+# - 与 `Colors.border` 同属中性灰语言、同为 1px 发丝线，但比块边界略清晰一档；
+#   视觉层次为 「块边界(border) < 分隔线(HR) < 正文(text)」，分隔线不抢正文与标题；
+# - 不取标题色：横线是结构分隔，不是层级语义，避免与 H1 争夺视觉重心；
+# - 以 `muted` 按低不透明度派生，亮/暗主题随配色自动合成浅灰线：
+#   亮色 ≈ #DCDFE2（白底上比 border #E5E8ED 深一档），
+#   暗色 ≈ #383C42（深底上比 border #2F353D 亮一档），明暗对比量级一致。
+HR_ALPHA: float = 0.30  # 分隔线横线不透明度（muted 中性灰派生）
+
+
+def hr_color(c: Colors | None = None) -> str:
+    """分隔线（HR）横线颜色：中性灰低透明度派生，保持浅色且随主题同步。
+
+    c：当前主题配色。渲染函数已持有 `_current_colors()` 时显式传入，避免重复取色。
+    """
+    colors = c if c is not None else _current_colors()
+    return ui.Colors.with_opacity(HR_ALPHA, colors.muted)
+
+
 def git_status_color(kind: object, c: Colors | None = None) -> str:
     """Git 变更类型的标记色：侧边栏面板 / 状态栏角标 / diff 头部**共用的唯一取色口**。
 

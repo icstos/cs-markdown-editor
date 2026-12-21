@@ -4,6 +4,37 @@
 
 ## [未发布]
 
+### 2026-12-21 优化超链接支持：Ctrl+左键在浏览器打开，普通左键仍是编辑光标
+
+诉求原文：「优化超链接支持：Ctrl+鼠标左键点击时浏览器打开网站（仅鼠标左键点击时仍为编辑的光标）」
+
+#### 背景 / 根因
+
+- **打开链接这一步此前是坏的**：`views/segment_view._open_link_url`、设置「关于」页外链、帮助菜单都还在调 `page.launch_url(url, web_popup_window_name=...)`——这是旧版 flet 的 API，当前 flet 1.2 的 `Page` 上已没有 `launch_url`，点下去只会在异步任务里抛 `AttributeError`，浏览器根本不会打开。flet 1.2 的正路是 `UrlLauncher` 服务：`await UrlLauncher().launch_url(url, web_only_window_name=...)`。
+- **普通左键曾会直接打开浏览器**：表格单元格的行内链接由 `segment_to_span(..., link_click=True)` 绑了 `on_click`（单击即开浏览器，进不了编辑）；编辑器行内链接一直不绑 span `on_click`，靠点击入口判定 Ctrl+Click，两边口径不一致。
+- **Ctrl 判定只信 ref 会误判**：`ctrl_pressed_ref` 由 `page.on_keyboard_event` 的 Ctrl 状态维护——KeyUp 在窗口失焦 / 控件重建的焦点空档会丢（ref 残留 True → 之后普通左键点链接被误当成 Ctrl+Click 打开浏览器）；拆分 / 对比模式下每侧编辑器各持一份 ref，KeyDispatcher 只同步「焦点侧」，在另一侧 Ctrl+Click 读到的仍是 False。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `services/url_ops.py`（新增） | `open_url(url)`：每页复用一个 `ui.UrlLauncher` 服务，`page.run_task` 异步 `launch_url(url, web_only_window_name="_blank")`；无页面上下文 / 空 URL / 启动失败返回 False 并只记 debug 日志（不打断点击处理） |
+| `views/_line_helpers.py` | 新增 `_ctrl_key_down()`（Windows `GetAsyncKeyState(VK_CONTROL)` 物理键查询，同 `key_bindings._arrow_key_still_down` 做法）与 `ctrl_held(ref)`（物理键优先、查不到时（非 Windows）回退 ref）；`_open_link_if_ctrl` 改用它 |
+| `views/segment_view.py` | `_open_link_url` 委托 `url_ops.open_url`；删掉 `_click_open_link` 与 `link_click` 开关（超链接 span 不再绑「单击打开浏览器」，只留 URL tooltip）；`segment_to_spans_partial` 同步去掉该参数 |
+| `views/_spans.py` | 移除已无意义的 `link_click=False` 传参 |
+| `views/table_view.py` | 单元格链接文字改绑 Ctrl 感知回调（`_cell_link_click_handler`）：**Ctrl+左键 → 打开浏览器；普通左键 → `_start_edit` 进入该格编辑**（TextSpan 点击优先于 DataCell.on_tap，普通左键的进编辑要显式做）；`_render_cell_spans` 增 `link_click_handler` 参数、默认不绑点击；`TableView` 新增 `ctrl_pressed_ref` prop |
+| `views/editor/_render.py` | TableView 传入 `ctrl_pressed_ref` |
+| `app/__init__.py` / `app/_context.py` / `app/_render.py` / `views/editor/__init__.py` | Ctrl 状态 ref 改为**全应用共享**（App 建一只 → `_editor_common` / `_diff_common` 下发给每个 `MarkdownEditor`，未传时局部 ref 兜底，同 `arrow_repeat_ref` 模式）：拆分 / 对比两侧编辑器共读同一个 Ctrl 状态（KeyDispatcher 只同步焦点侧 `actions.ctrl_pressed_ref` 也覆盖全部视口） |
+| `app/_render.py` / `views/global_menu.py` | 「关于」页外链 / 帮助菜单外链改走 `url_ops.open_url`（同一入口，顺带修好本来也坏的打开） |
+| `tests/test_link_open.py`（新增 18 条） | 物理键优先于 ref、非 Windows 回退 ref、Ctrl+左键打开且不定位光标（真实 `RenderedLine` 手势）、普通左键定位光标不打开、ref 残留 True 不劫持普通左键、点链接外不打开、`open_url` 走 `UrlLauncher` 且每页只构一个服务、无页面上下文 / 空串 / `launch_url` 抛错都静默、源码不许再出现旧 `page.launch_url`、表格单元格 Ctrl 打开 / 普通左键进编辑、编辑器接受共享 ctrl ref / 不传时局部兜底、单编辑器 + 拆分 + 对比公共 props 都注入共享 ref |
+| `tests/test_table_inline_render.py` | 链接默认不绑 `on_click`；新增 `link_click_handler` 路由用例 |
+
+#### 交互口径
+
+- 编辑器行内（段落 / 标题 / 列表 / 引用 / 任务项）与表格单元格统一：**Ctrl+鼠标左键点链接文字 → 系统默认浏览器打开**，不移动光标、不进入编辑；**普通左键 → 仍是编辑光标**（行内定位光标 / 单元格进编辑）。
+- 链接 span 仍保留 URL tooltip（悬停预览完整地址）；选区态 / 拖拽选中文本不绑任何打开回调，不误开浏览器。
+- 进程内渲染夹具验证（`tests/test_link_open.py` + 全量回归除 4 条既有环境失败外全绿）；真机行为请以实际运行确认。
+
 ### 2026-12-21 优化：文件功能区右键菜单改用页面浮层（参考标签右键效果，极速响应）
 
 诉求原文：「优化文件功能区右键上下文菜单，（参考标签的右键效果）保持极速响应」

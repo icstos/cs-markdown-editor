@@ -190,6 +190,9 @@ def MarkdownEditor(
     on_dirty_change: Callable[[bool], None] | None = None,
     nav_ref: ui.Ref | None = None,
     arrow_repeat_ref: ui.Ref | None = None,
+    # Ctrl 键状态：App 传入时全应用共享同一只 ref（拆分 / 对比两侧编辑器都读它，
+    # KeyDispatcher 只同步焦点侧 actions 也覆盖全部视口）；未传时局部 ref 兜底。
+    ctrl_pressed_ref: ui.Ref | None = None,
     clipboard_ref: ui.Ref | None = None,
     picker_ref: ui.Ref | None = None,
     theme_mode: ui.ThemeMode = ui.ThemeMode.LIGHT,
@@ -360,7 +363,11 @@ def MarkdownEditor(
     outward_sel, set_outward_sel = ui.use_state(None)
     outward_sel_ref = ui.use_ref(None)
     shift_pressed_ref = ui.use_ref(False)
-    ctrl_pressed_ref = ui.use_ref(False)
+    # Ctrl 状态（与 App 共享，见入参说明）：局部 ref 无条件建（钩子顺序必须稳定），
+    # App 没传（单元测试 / 旧调用）时用它兜底。
+    _ctrl_pressed_local_ref = ui.use_ref(False)
+    if ctrl_pressed_ref is None:
+        ctrl_pressed_ref = _ctrl_pressed_local_ref
     # 跳转目标行脉冲高亮
     flash_li, set_flash_li = ui.use_state(-1)
     # 代码块 / 表格聚焦

@@ -44,6 +44,7 @@ import ui
 
 import cs_markdown_editor.parser as parser
 from cs_markdown_editor.app._tab_helpers import tab_display_name, tab_group
+from cs_markdown_editor.services import url_ops
 from cs_markdown_editor.styles import get_colors
 from cs_markdown_editor.views.activity_bar import ActivityBar
 from cs_markdown_editor.views.diff_markers import DiffHeader
@@ -172,14 +173,10 @@ def build_render(ctx) -> ui.Control:
     # ============ 设置弹层 ============
 
     def _open_settings_url(url: str):
-        """「关于」页外链：交给系统浏览器打开（与帮助菜单同一路径）。"""
-        page = ctx.page_ref.current
-        if page is None or not url:
+        """「关于」页外链：交给系统浏览器打开（与超链接打开、帮助菜单同一入口）。"""
+        if not url:
             return
-        try:
-            page.launch_url(url, web_popup_window_name=ui.UrlTarget.BLANK)
-        except Exception:
-            log.debug("打开外链失败 url=%s", url, exc_info=True)
+        url_ops.open_url(url)
 
     def _copy_settings_text(text: str):
         """「关于」页复制（邮箱 / 版本号 / 运行环境）。"""
@@ -313,6 +310,8 @@ def build_render(ctx) -> ui.Control:
         # 不给（编辑器会自己建一个局部 ref）→ KeyUp 清的是局部 ref，KeyDispatcher
         # 里的重复任务没人叫停 → 光标持续往上/下走（拆分编辑器实测复现）。
         "arrow_repeat_ref": ctx.arrow_repeat_ref,
+        # Ctrl 状态共享 ref：拆分 / 对比两侧共读同一份（Ctrl+左键打开超链接用）
+        "ctrl_pressed_ref": ctx.ctrl_pressed_ref,
         "theme_mode": ctx.theme_mode,
         "on_toggle_theme": ctx.toggle_theme,
         "settings": ctx.settings,
@@ -749,6 +748,8 @@ def _build_diff_area(
         "picker_ref": ctx.picker_holder,
         # 同 _editor_common：上/下键长按重复的任务槽必须与 KeyDispatcher 共用
         "arrow_repeat_ref": ctx.arrow_repeat_ref,
+        # Ctrl 状态共享 ref：拆分 / 对比两侧共读同一份（Ctrl+左键打开超链接用）
+        "ctrl_pressed_ref": ctx.ctrl_pressed_ref,
         "theme_mode": ctx.theme_mode,
         "on_toggle_theme": ctx.toggle_theme,
         "settings": ctx.settings,

@@ -30,6 +30,7 @@
 | 撤销/重做 | `core/history.py`、`views/editor/_history.py` | `README.md`「撤销/重做（混合快照）」 |
 | 快捷键路由/自定义键位 | `views/key_bindings.py`、`views/editor/_key.py`、`services/shortcuts.py`、`views/settings_dialog.py` | `.trae/documents/快捷键自定义功能实现计划.md`、`README.md`「键盘事件分发」 |
 | 行内格式（加粗/斜体/链接等 Toggle） | `views/editor/_inline_format.py`、`parser/selection.py` | `README.md`「关键设计决策」 |
+| 超链接打开（Ctrl+左键外部浏览器 / 普通左键编辑光标） | `services/url_ops.py`（flet 1.2 `UrlLauncher` 服务统一入口）、`views/_line_helpers.py`（`ctrl_held` 物理键查询 / `_open_link_if_ctrl`）、`views/segment_view.py`（超链接 span 不绑点击）、`views/table_view.py`（单元格链接 Ctrl 感知回调） | `tests/test_link_open.py`、`CHANGELOG.md`「优化超链接支持」 |
 | 向外选区（Shift+方向键/跨段选区/剪切） | `views/editor/_outward.py`、`views/editor/_clipboard.py` | `.trae/documents/向外选区键盘路由补全.md`、`.trae/documents/段级编辑-向外选区与剪切删除支持.md` |
 | 文档头文件 / 格式化维护头文件 / 预置值 / 默认收起 | `services/frontmatter.py`、`views/editor/_format.py`、`views/_frontmatter.py`、`views/frontmatter_settings.py`、`views/settings_dialog.py`、`config/settings.py` | `tests/test_document_header.py`、`tests/test_frontmatter_header_ui.py`、`CHANGELOG.md`「文档头文件」、`config/settings.py` 注释 |
 | 代码块/表格/公式围栏岛屿 | `views/code_block.py`、`views/editor/_fence.py`、`views/table_view.py`、`utils/table_helpers.py` | `.trae/documents/table-refactoring-plan.md`、`.trae/documents/公式功能实现计划.md` |

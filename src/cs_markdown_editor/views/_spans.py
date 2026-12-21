@@ -127,7 +127,7 @@ def spans_with_selection(
     标记可见性必须与 `_line_raw_offsets_x` 的测量口径一致：光标所在段即使
     被选区覆盖也保留语法标记（keep_markers=True），否则拖选超链接等含长标记
     的段会瞬间折叠成渲染态、文本宽度跳变，选区偏移错位导致无法选中文本。
-    选区渲染不绑定链接打开回调（点击应定位光标/清选区，而非误开浏览器）。
+    选区渲染不给链接绑点击（单击定位光标/清选区；打开由 Ctrl+左键在入口判定）。
     """
     from cs_markdown_editor.views.segment_view import segment_to_span, segment_to_spans_partial
 
@@ -173,7 +173,7 @@ def spans_with_selection(
                 spans.extend(gray_marker_spans(seg, base, heading_level))
             else:
                 spans.append(segment_to_span(
-                    seg, seg_idx, None, base, heading_level, link_click=False,
+                    seg, seg_idx, None, base, heading_level,
                 ))
         else:
             # 有交集：字符级拆分高亮；编辑态可见的段保留标记（不因拖选折叠）
@@ -183,7 +183,6 @@ def spans_with_selection(
                 hl_start_local=inter_start - seg_start,
                 hl_end_local=inter_end - seg_start,
                 keep_markers=bool(keep),
-                link_click=False,
             ))
         raw_offset = seg_end
     return spans

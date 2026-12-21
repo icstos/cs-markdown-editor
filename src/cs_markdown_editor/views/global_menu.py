@@ -22,6 +22,7 @@ import ui
 
 from cs_markdown_editor.config import app_meta
 from cs_markdown_editor.models.document import BlockType
+from cs_markdown_editor.services import url_ops
 from cs_markdown_editor.styles import FONT_MAIN, Radius, Spacing, get_colors
 
 # 菜单字号（紧凑，与标签栏一致）
@@ -381,11 +382,8 @@ def GlobalMenu(
 
     # ============ 帮助菜单 ============
     def _open_url(e, url: str):
-        """调用系统默认浏览器打开 URL。"""
-        ctx = _host()
-        page = ctx.page_ref.current if ctx is not None else None
-        if page is not None:
-            page.launch_url(url, web_popup_window_name=ui.UrlTarget.BLANK)
+        """调用系统默认浏览器打开 URL（委托 services.url_ops 统一入口）。"""
+        url_ops.open_url(url)
 
     # 外链统一来自 config/app_meta（设置「关于」页与这里共用同一来源，
     # 避免两处各写一份 URL 后悄悄漂移成不一致）。

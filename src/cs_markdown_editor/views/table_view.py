@@ -44,7 +44,8 @@ from collections.abc import Callable
 import ui
 
 import cs_markdown_editor.parser as parser
-from cs_markdown_editor.models.document import BlockType, Line
+from cs_markdown_editor.models.document import BlockType, Line, SegType
+from cs_markdown_editor.services import url_ops
 from cs_markdown_editor.services.clipboard import copy_code_to_clipboard
 from cs_markdown_editor.styles import (
     FONT_MAIN,
@@ -55,6 +56,7 @@ from cs_markdown_editor.styles import (
     block_edging,
 )
 from cs_markdown_editor.utils.table_helpers import ALIGN_RE, split_row
+from cs_markdown_editor.views import _line_helpers
 from cs_markdown_editor.views._menu_items import menu_item, menu_separator
 from cs_markdown_editor.views.segment_view import segment_to_span
 
@@ -161,12 +163,19 @@ def _cell_text(cell: str) -> str:
     return cell.strip() or "\u00a0"  # 不换行空格：确保空单元格有可测量宽度
 
 
-def _render_cell_spans(cell_text: str, base_size: int = 14) -> list[ui.TextSpan]:
+def _render_cell_spans(
+    cell_text: str,
+    base_size: int = 14,
+    link_click_handler: Callable[[str], Callable[[object], None]] | None = None,
+) -> list[ui.TextSpan]:
     """把单元格文本解析为行内 markdown 并渲染为 TextSpan 列表（Typora 式）。
 
     复用 parse_inline + segment_to_span：**bold** *italic* `code` ~~strike~~
     ==hl== [link](url) 等行内语法正确渲染样式，标记折叠仅显示内容文本。
-    - 链接段保留 on_click 打开 URL（DataCell.on_tap 不冲突：TextSpan 点击优先）
+    - 链接文字不直接绑「单击打开浏览器」：普通左键是编辑光标，Ctrl+左键才打开
+      （与编辑器行内超链接同一套交互）。给了 ``link_click_handler(url) → 回调``
+      时由它接管链接文字上的点击（TableView 传入的工厂按 Ctrl 是否按下来分流：
+      打开浏览器 / 进入该格编辑）；不给则不绑点击（普通点击落回 DataCell.on_tap）
     - 其余段不绑定点击（on_activate=None），由 DataCell.on_tap 进入编辑
     - 空单元格返回单个不换行空格 span，确保空格可点击进入编辑
     """
@@ -176,7 +185,16 @@ def _render_cell_spans(cell_text: str, base_size: int = 14) -> list[ui.TextSpan]
     segs = parser.parse_inline(text)
     spans: list[ui.TextSpan] = []
     for i, seg in enumerate(segs):
-        spans.append(segment_to_span(seg, i, on_activate=None, base_size=base_size))
+        span = segment_to_span(seg, i, on_activate=None, base_size=base_size)
+        if (
+            link_click_handler is not None
+            and seg.seg_type == SegType.LINK
+            and seg.url
+        ):
+            # 链接文字上的点击单独分流（TextSpan 点击优先于 DataCell.on_tap，
+            # 所以「普通左键进编辑」也要由这个回调显式做）
+            span.on_click = link_click_handler(seg.url)
+        spans.append(span)
     return spans or [ui.TextSpan(text=text, style=ui.TextStyle(size=base_size))]
 
 
@@ -270,6 +288,9 @@ def TableView(
     # 边框色不刷新。通过 theme_mode 变化触发 memo 失效，重新执行函数体取色。
     # TableView 内部不读取此值（取色走 `_current_colors()`），仅作 memo 触发用。
     theme_mode: ui.ThemeMode = ui.ThemeMode.LIGHT,
+    # Ctrl 键状态（编辑器传入）：单元格内超链接 Ctrl+左键打开浏览器，普通左键
+    # 进编辑——与编辑器行内超链接同一套判定（views._line_helpers.ctrl_held）。
+    ctrl_pressed_ref: ui.Ref | None = None,
 ):
     """自管理的表格编辑组件（独立岛屿，不使用 active/draft 系统）。
 
@@ -406,6 +427,25 @@ def TableView(
         set_edit_cell(None)
         if on_table_blur is not None:
             on_table_blur()
+
+    def _cell_link_click_handler(li: int, ci: int):
+        """单元格内链接文字的点击工厂：``url -> 点击回调``。
+
+        Ctrl+左键 → 系统浏览器打开（不进入编辑）；普通左键 → 进入该格编辑
+        （定位编辑光标）——与编辑器行内超链接「单击定位光标、Ctrl+左键打开」
+        的 Typora 式交互一致。TextSpan 点击优先于 DataCell.on_tap，故普通
+        左键的「进编辑」也要在这里显式做。
+        """
+        def factory(url: str):
+            def _on_click(_e=None):
+                if _line_helpers.ctrl_held(ctrl_pressed_ref):
+                    url_ops.open_url(url)
+                else:
+                    _start_edit(li, ci)
+
+            return _on_click
+
+        return factory
 
     # ---- 导航 ----
     def _move_cell(delta: int):
@@ -852,7 +892,11 @@ def TableView(
             if is_editing:
                 content = _cell_edit_surface(ci, key=f"td-edit-{nav_seq}")
             else:
-                spans = _render_cell_spans(row[ci], base_size=_CELL_FONT)
+                spans = _render_cell_spans(
+                    row[ci],
+                    base_size=_CELL_FONT,
+                    link_click_handler=_cell_link_click_handler(source_li, ci),
+                )
                 inner = ui.Container(
                     content=ui.Text(
                         # 行内 markdown 渲染：**bold** *italic* `code` ~~strike~~

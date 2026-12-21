@@ -25,6 +25,7 @@ from collections.abc import Callable
 import ui
 
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
+from cs_markdown_editor.services import url_ops
 from cs_markdown_editor.styles import (
     _current_colors,
     block_weight,
@@ -41,27 +42,8 @@ from cs_markdown_editor.utils.segment_helpers import (
 
 
 def _open_link_url(url: str) -> None:
-    """在系统浏览器中打开链接，不进入段级编辑。"""
-    target = (url or "").strip()
-    if not target:
-        return
-    page = ui.context.page
-    if page is None:
-        return
-
-    async def _launch():
-        await page.launch_url(target, web_popup_window_name=ui.UrlTarget.BLANK)
-
-    page.run_task(_launch)
-
-
-def _click_open_link(url: str) -> Callable[[object], None]:
-    """返回「点击打开链接」的回调；url 在工厂里显式绑定，循环内也不会晚绑定。"""
-
-    def handler(e) -> None:
-        _open_link_url(url)
-
-    return handler
+    """在系统浏览器中打开链接，不进入段级编辑（委托 services.url_ops 统一入口）。"""
+    url_ops.open_url(url)
 
 
 def _click_activate(on_activate: Callable[[int], None], seg_idx: int) -> Callable[[object], None]:
@@ -80,15 +62,17 @@ def segment_to_span(
     base_size: int,
     heading_level: int = 0,
     highlight_bg: str | None = None,
-    link_click: bool = True,
 ) -> ui.TextSpan:
     """渲染态：段 -> TextSpan（可点击激活）。on_activate=None 时不绑定 on_click。
 
     heading_level > 0 时覆盖文字颜色为标题级别色（红橙绿青蓝紫）。
     无序列表前缀圆点按缩进级别复用同一套色阶。
     highlight_bg 非 None 时注入 bgcolor（用于向外选区高亮），覆盖段自身 bgcolor。
-    link_click=False 时不绑定链接打开回调（编辑器选区渲染用：点击应定位光标/清选区，
-    而不是绕过 Ctrl+Click 交互直接打开浏览器）。
+
+    **超链接不在 span 上绑「单击打开浏览器」**：普通左键在任何状态下都应定位
+    编辑光标（Typora 式），Ctrl+左键才打开链接——判定与打开统一由点击入口做
+    （编辑器行走 views._line_helpers._open_link_if_ctrl；表格单元格走
+    table_view 传入的 Ctrl 感知点击回调）。这里只保留 URL tooltip 预览。
     """
     c = _current_colors()  # 当前主题颜色（亮/暗）
     style = (
@@ -138,8 +122,6 @@ def segment_to_span(
         )
     kwargs: dict = {"text": display_text(seg), "style": style}
     if seg.seg_type == SegType.LINK and seg.url:
-        if link_click:
-            kwargs["on_click"] = _click_open_link(seg.url)
         # 悬停显示完整 URL（Typora 式链接预览）。Flet TextSpan.tooltip 底层
         # 依赖 Flutter TextSpan.tooltip，若该版本不支持则静默无效，不影响功能。
         kwargs["tooltip"] = seg.url
@@ -163,7 +145,6 @@ def segment_to_spans_partial(
     hl_start_local: int,
     hl_end_local: int,
     keep_markers: bool = False,
-    link_click: bool = True,
 ) -> list[ui.TextSpan]:
     """渲染段为多个 TextSpan，在 hl_start_local/hl_end_local 处做字符级高亮拆分。
 
@@ -175,7 +156,7 @@ def segment_to_spans_partial(
     并按 raw 字符参与高亮。编辑光标在段内时选区渲染必须开启——与
     `_line_raw_offsets_x` 的测量口径一致，否则拖选瞬间标记折叠会切换成渲染态、
     文本宽度跳变导致选区错位/无法选中（尤其超链接含 URL，跳动最大）。
-    link_click=False：不绑定链接打开回调（见 `segment_to_span`）。
+    超链接不绑定点击（同 `segment_to_span`：单击定位光标，Ctrl+左键由入口打开）。
     """
     c = _current_colors()
     hl_bg = selection_highlight_bg()
@@ -220,7 +201,6 @@ def segment_to_spans_partial(
             segment_to_span(
                 seg, seg_idx, on_activate, base_size, heading_level,
                 highlight_bg=hl_bg,
-                link_click=link_click,
             )
         ]
 
@@ -273,12 +253,9 @@ def segment_to_spans_partial(
         bgcolor=hl_bg,
     )
 
-    # on_click 处理
+    # on_click 处理：超链接不绑点击（打开判定在点击入口做，见 segment_to_span）
     on_click = None
-    if seg.seg_type == SegType.LINK and seg.url:
-        if link_click:
-            on_click = _click_open_link(seg.url)
-    elif on_activate is not None:
+    if seg.seg_type != SegType.LINK and on_activate is not None:
         on_click = _click_activate(on_activate, seg_idx)
 
     def _mk_span(text: str, style: ui.TextStyle, attach_click: bool,
@@ -305,7 +282,7 @@ def segment_to_spans_partial(
 
         normal_style = marker_style if is_marker else base_style
         selected_style = marker_hl_style if is_marker else hl_style
-        # 标记不绑定点击激活/打开链接，内容段才绑定
+        # 标记不绑定点击激活，内容段才绑定（超链接此处不绑，见上）
         attach_click = not is_marker
 
         # 按高亮范围拆分
@@ -347,7 +324,7 @@ def segment_to_spans_partial(
         return [
             segment_to_span(
                 seg, seg_idx, on_activate, base_size, heading_level,
-                highlight_bg=hl_bg, link_click=link_click,
+                highlight_bg=hl_bg,
             )
         ]
 

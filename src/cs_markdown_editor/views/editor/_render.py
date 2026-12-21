@@ -266,6 +266,9 @@ def build_line_controls(
                     ),
                     # 主题失效 prop：切换主题时让 ft.memo 失效，重新取色
                     theme_mode=theme_mode,
+                    # 单元格内超链接 Ctrl+左键打开 / 普通左键进编辑：与行内链接
+                    # 同一套 Ctrl 判定（views._line_helpers.ctrl_held）
+                    ctrl_pressed_ref=ctrl_pressed_ref,
                 )
             )
         else:

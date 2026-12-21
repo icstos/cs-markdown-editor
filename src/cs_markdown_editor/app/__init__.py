@@ -229,6 +229,10 @@ def App():
     paste_old_draft = ui.use_ref("")
     # 上/下键自驱动重复标志（KeyDispatcher 启动/停止，editor _on_key_up 停止）
     arrow_repeat_ref = ui.use_ref(None)
+    # Ctrl 键状态：全应用共享一只 ref（KeyDispatcher 同步焦点侧 actions.ctrl_pressed_ref
+    # → 拆分 / 对比两侧编辑器都看得到同一个 Ctrl 状态；Ctrl+左键打开超链接、Ctrl+Tab
+    # 判定都读它）。按需交给各编辑器（同 arrow_repeat_ref 的共享模式）。
+    ctrl_pressed_ref = ui.use_ref(False)
     # dispatcher_ref：渲染期同步赋值最新 dispatcher，_handler 通过 ref 读取。
     # 修复 use_effect(_bind_keyboard, []) 空依赖导致 _handler 闭包捕获首次渲染
     # dispatcher 的过期问题——改快捷键后新键位才能立即生效（无需重启）。
@@ -528,6 +532,7 @@ def App():
         native_input_ref=native_input_ref,
         paste_old_draft=paste_old_draft,
         arrow_repeat_ref=arrow_repeat_ref,
+        ctrl_pressed_ref=ctrl_pressed_ref,
         status_ref=status_ref,
         sidebar_replace_ref=sidebar_replace_ref,
         sidebar_tree_ref=sidebar_tree_ref,

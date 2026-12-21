@@ -3,7 +3,8 @@
 验证 _render_cell_spans 把单元格文本解析为带样式 TextSpan：
 - 纯文本 → 单 TEXT span
 - **bold** / *italic* / `code` / ~~strike~~ / ==hl== → 对应样式 span，标记折叠
-- [link](url) → LINK span，保留 on_click
+- [link](url) → LINK span（默认不绑 on_click：普通左键是编辑光标，Ctrl+左键才
+  打开；给了 link_click_handler 时链接文字绑上它）
 - 混合内容 → 多 span
 - 空单元格 → 不换行空格 span
 """
@@ -64,11 +65,32 @@ def test_strikethrough_rendered():
 
 
 def test_link_rendered():
-    """[text](url) → 显示 "text"，color=link，绑定 on_click。"""
+    """[text](url) → 显示 "text"，color=link；默认不绑点击（单击仍应是编辑光标）。"""
     spans = _render_cell_spans("[label](https://example.com)", base_size=14)
     assert _span_text(spans) == "label"
     link_span = next(s for s in spans if s.text == "label")
+    assert link_span.on_click is None
+
+
+def test_link_click_handler_routes_url():
+    """给了 link_click_handler(url) → 回调时，链接文字 span 绑上它（Ctrl 分流）。"""
+    seen: list[str] = []
+
+    def handler(url: str):
+        def _on_click(_e=None):
+            seen.append(url)
+
+        return _on_click
+
+    spans = _render_cell_spans(
+        "[label](https://example.com)",
+        base_size=14,
+        link_click_handler=handler,
+    )
+    link_span = next(s for s in spans if s.text == "label")
     assert link_span.on_click is not None
+    link_span.on_click(None)
+    assert seen == ["https://example.com"]
 
 
 def test_mixed_content_multiple_spans():

@@ -129,6 +129,7 @@ class AppContext:
     dispatcher_ref: ui.Ref  # KeyDispatcher 实例
     paste_old_draft: ui.Ref  # 粘贴前 draft 快照（供 handle_paste 做 diff 定位）
     arrow_repeat_ref: ui.Ref  # 上/下键自驱动重复标志（KeyDispatcher 与 editor _on_key_up 共享）
+    ctrl_pressed_ref: ui.Ref  # Ctrl 键状态（全应用共享：KeyDispatcher 同步、编辑器 Ctrl+左键读）
     # 非编辑器原生输入框（侧边栏搜索/替换/过滤、文件对话框输入等）焦点域 ref。
     # current 非 None（token）＝键盘焦点在外部输入框 → KeyDispatcher 只放行
     # 全局窗口级快捷键，文档编辑/选区/导航/剪贴板键交原生输入框处理。

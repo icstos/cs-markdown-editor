@@ -4,10 +4,43 @@
 与组件状态无关，独立后可单独推理与测试。
 """
 
+import sys
+
 import ui
 
 from cs_markdown_editor.models.document import Line, SegType
 from cs_markdown_editor.styles import FONT_MAIN, _current_colors
+
+# ---- 修饰键物理查询（Ctrl+左键打开超链接的判定源）----
+# page.on_keyboard_event 的 Ctrl 状态（ctrl_pressed_ref）有两个已知缺口：
+# 1. 窗口失焦 / 控件重建的焦点空档里 KeyUp 会丢 → ref 残留 True，之后普通左键
+#    点链接会被误判成 Ctrl+Click 直接打开浏览器；
+# 2. 拆分 / 对比模式下每侧编辑器各持一份 ref，KeyDispatcher 只同步「焦点侧」，
+#    在另一侧 Ctrl+Click 读到的仍是 False。
+# 点击当下直接问操作系统「Ctrl 物理上还按着吗」可同时避开两者（Windows
+# GetAsyncKeyState，同 views.key_bindings._arrow_key_still_down 的做法）。
+_IS_WIN = sys.platform == "win32"
+_VK_CONTROL = 0x11  # Windows 虚拟键码：Ctrl（左右通用）
+
+
+def _ctrl_key_down() -> bool | None:
+    """物理 Ctrl 键此刻是否按着。非 Windows / 查询失败返回 None（未知）。"""
+    if not _IS_WIN:
+        return None
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.user32.GetAsyncKeyState(_VK_CONTROL) & 0x8000)
+    except Exception:
+        return None
+
+
+def ctrl_held(ctrl_pressed_ref) -> bool:
+    """交互时刻 Ctrl 是否按着：物理键优先，查不到时回退 ref（非 Windows）。"""
+    state = _ctrl_key_down()
+    if state is not None:
+        return state
+    return ctrl_pressed_ref is not None and bool(ctrl_pressed_ref.current)
 
 
 def _has_visible_text(line: Line) -> bool:
@@ -58,11 +91,12 @@ def _line_raw_len(line: Line) -> int:
 
 def _open_link_if_ctrl(e: ui.TapEvent, line: Line, raw_off: int,
                        ctrl_pressed_ref: ui.Ref | None) -> bool:
-    """Ctrl+Click 链接段 → 系统浏览器打开。返回是否消费了事件。
+    """Ctrl+左键点击链接段 → 系统浏览器打开。返回是否消费了事件。
 
-    Typora 式交互：普通点击定位光标，Ctrl+Click 打开链接。
+    Typora 式交互：普通左键定位编辑光标（不打开），Ctrl+左键打开链接。
+    Ctrl 判定走 ``ctrl_held``（物理键优先，见上）。
     """
-    if ctrl_pressed_ref is None or not bool(ctrl_pressed_ref.current):
+    if not ctrl_held(ctrl_pressed_ref):
         return False
     # 定位 raw_off 落在哪个段
     acc = 0

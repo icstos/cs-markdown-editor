@@ -94,9 +94,15 @@ def build_blocks(ctx: BlocksEnv):
             # （基于 parse_markdown）整体替换，与 TABLE 一致的早返回模式。
             # 新建代码块默认语法为 Python（DEFAULT_CODE_BLOCK_LANG）。
             new_line = _make_code_line(DEFAULT_CODE_BLOCK_LANG, content)
-            ctx.document.lines = (
-                [*ctx.document.lines[:li], new_line, *ctx.document.lines[li + 1:]]
-            )
+            was_last = li == len(ctx.document.lines) - 1
+            new_lines = [*ctx.document.lines[:li], new_line, *ctx.document.lines[li + 1:]]
+            if was_last:
+                # 末行生成代码块：在下方补一个空段落承接光标（Typora 式）。
+                # 围栏块是岛屿、没有行内文本光标可落；代码块落在文档末行时
+                # 下方没有行，光标就无处可去（点击下方空白 / Ctrl+End 都只能
+                # 挤回代码块里），用户无法继续在代码块下方写内容。
+                new_lines.append(parser.parse_markdown("").lines[0])
+            ctx.document.lines = new_lines
             ctx.mark_dirty()
             # 退出光标编辑态，代码块待用户点击进入编辑（Typora 式）
             ctx.set_cursor_line(li)

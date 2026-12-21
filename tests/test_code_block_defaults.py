@@ -73,3 +73,28 @@ def test_set_block_code_from_empty_paragraph_defaults_python():
     assert line.block_type == BlockType.CODE
     assert line.lang == "python"
     assert line.segments[0].text == ""
+
+
+def test_set_block_code_on_last_line_appends_trailing_paragraph():
+    """末行生成代码块：下方补一个空段落（Typora 式），否则无法往代码块下方编辑。"""
+    doc = Document(lines=[_para_line("before"), _para_line("x = 1")])
+    ctx, _calls = _make_ctx(doc, li=1)
+    build_blocks(ctx)["set_block"](BlockType.CODE)
+
+    assert len(doc.lines) == 3
+    assert doc.lines[1].block_type == BlockType.CODE
+    assert doc.lines[2].raw == ""
+    assert doc.lines[2].block_type != BlockType.CODE
+    # 承接行自带可编辑文本段（光标能落上去）
+    assert doc.lines[2].segments and doc.lines[2].segments[0].text == ""
+
+
+def test_set_block_code_not_last_line_does_not_append_paragraph():
+    """非末行生成代码块：下方已有行，不额外补空段落。"""
+    doc = Document(lines=[_para_line("x = 1"), _para_line("after")])
+    ctx, _calls = _make_ctx(doc, li=0)
+    build_blocks(ctx)["set_block"](BlockType.CODE)
+
+    assert len(doc.lines) == 2
+    assert doc.lines[0].block_type == BlockType.CODE
+    assert doc.lines[1].raw == "after"

@@ -126,3 +126,23 @@ def test_click_inside_content_or_top_padding_does_not_move_cursor():
         assert moves == before, f"空白判定不通过的点击不应改光标：{moves}"
     finally:
         h.dispose()
+
+
+def test_click_below_generated_last_line_code_block_lands_on_trailing_paragraph():
+    """末行生成的代码块会带一个尾随空段落：点击下方空白落进该段落，可继续编辑。
+
+    生成形态（set_block(CODE) / ```+Enter）序列化即 ``...```\n``（带尾随换行）,
+    parse_markdown 还原为 [CODE, BLANK] 两行。
+    """
+    h, doc, moves = _render("```python\nx\n```\n")
+    try:
+        assert len(doc.lines) == 2
+        assert doc.lines[0].block_type.value == "code_block"
+        blank_uid = doc.lines[1].uid
+        assert _cursor_field_for(h.tree, blank_uid) == []
+        _tap_at(h, h.tree, 10000.0)
+        tree = h.tree
+        assert len(_cursor_field_for(tree, blank_uid)) == 1, "光标应落到代码块下方空段落"
+        assert moves[-1] == (2, 1), f"光标应在第 2 行行首，实际 {moves[-1]}"
+    finally:
+        h.dispose()

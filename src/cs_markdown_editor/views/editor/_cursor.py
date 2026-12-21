@@ -964,6 +964,10 @@ def build_cursor(ctx: CursorEnv):
             new_line = _make_code_line(m.group(1) or DEFAULT_CODE_BLOCK_LANG, "")
             # 原地替换行 + notify()，避免 O(N) 列表重建
             ctx.document.lines[li] = new_line
+            if li == len(ctx.document.lines) - 1:
+                # 末行生成代码块：下方补一个空段落承接光标（Typora 式）。
+                # 否则代码块占住末行、下方无行可编辑（与 set_block(CODE) 同口径）。
+                ctx.document.lines.insert(li + 1, parser.parse_markdown("").lines[0])
             ctx.document.notify()
             ctx.mark_dirty()
             ctx.suppress_blur.current = True

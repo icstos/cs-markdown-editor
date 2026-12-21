@@ -148,3 +148,28 @@ def test_heading_line_not_triggered():
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+def test_triple_backtick_on_last_line_appends_trailing_paragraph():
+    """末行 ```+回车 生成代码块：下方补一个空段落承接光标。"""
+    doc = Document(lines=[_para_line("before"), _para_line("```python")])
+    ctx, _calls = _make_ctx(doc, cursor_li=1, base=len("```python"))
+    on_submit = build_cursor(ctx)["on_submit"]
+    on_submit("")
+
+    assert len(doc.lines) == 3
+    assert doc.lines[1].block_type == BlockType.CODE
+    assert doc.lines[2].raw == ""
+    assert doc.lines[2].block_type != BlockType.CODE
+
+
+def test_triple_backtick_with_following_line_does_not_append_paragraph():
+    """代码块后面已有行：不再补空段落。"""
+    doc = Document(lines=[_para_line("```python"), _para_line("after")])
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=len("```python"))
+    on_submit = build_cursor(ctx)["on_submit"]
+    on_submit("")
+
+    assert len(doc.lines) == 2
+    assert doc.lines[0].block_type == BlockType.CODE
+    assert doc.lines[1].raw == "after"

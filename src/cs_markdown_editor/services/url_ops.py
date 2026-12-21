@@ -64,11 +64,17 @@ def open_url(url: str) -> bool:
         return False
     try:
         page = ui.context.page
-    except RuntimeError:
+    except Exception:
         page = None
     if page is None:
         return False
-    launcher = _launcher_for(page)
+    try:
+        launcher = _launcher_for(page)
+    except Exception:
+        # Service 构造同样可能因 flet API 变更 / 当前无页面上下文而失败：
+        # 与调度、launch_url 失败一样挡在点击链路之外，不让点击回调被带崩。
+        log.debug("创建 UrlLauncher 失败 url=%s", target, exc_info=True)
+        return False
     try:
         page.run_task(_launch, launcher, target)
     except Exception:

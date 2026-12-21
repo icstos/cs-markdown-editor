@@ -246,6 +246,24 @@ def test_open_url_blank_returns_false():
     assert url_ops.open_url("   ") is False
 
 
+def test_open_url_launcher_construction_failure_is_swallowed(monkeypatch):
+    """UrlLauncher 构造失败（flet API 变化 / 服务不可用）也不得冒泡到点击链路。"""
+
+    def _broken_factory():
+        raise AttributeError("UrlLauncher missing")
+
+    monkeypatch.setattr(url_ops, "_new_launcher", _broken_factory)
+    monkeypatch.setattr(url_ops, "_launcher", None)
+    monkeypatch.setattr(url_ops, "_launcher_page_ref", None)
+
+    h = RenderHarness()
+    try:
+        assert h.interact(url_ops.open_url, URL) is False
+    finally:
+        h.dispose()
+    assert url_ops._launcher is None
+
+
 def test_open_url_launch_failure_is_swallowed(monkeypatch):
     """launch_url 抛错不得冒泡到点击处理（点击链路保持无感）。"""
     calls: list[str] = []

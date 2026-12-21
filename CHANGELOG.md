@@ -4,6 +4,26 @@
 
 ## [未发布]
 
+### 2026-12-21 修复：点开链接时异步任务崩溃（`page.launch_url` 已移除）
+
+现场：`logs/crash-20261221-202614-task.log`（用户机器快照）——点击超链接后
+`views/segment_view._open_link_url.<locals>._launch` 调 `page.launch_url(...)` 抛
+`AttributeError: 'Page' object has no attribute 'launch_url'`（flet 1.2 已移除该 API）。
+
+#### 现状与加固
+
+- 打开链接已统一迁到 `services/url_ops.py`（flet 1.2 `UrlLauncher` 服务 +
+  `web_only_window_name="_blank"`），源码中不再有旧的 `page.launch_url` /
+  `web_popup_window_name`；编辑器超链接、表格单元格、帮助菜单、关于页外链同一入口。
+- `open_url` 的 `_launcher_for` 构造调用补上异常保护：服务构造失败（API 变化 /
+  无页面上下文）与调度、`launch_url` 失败一样返回 `False` 并只记 debug 日志，
+  不再从点击回调冒泡；`ui.context.page` 读取也统一兜住异常。
+- `tests/test_link_open.py` 新增构造失败不冒泡用例。
+
+#### 验证
+
+- `tests/test_link_open.py`（19 条）、`tests/test_table_inline_render.py` 全绿。
+
 ### 2026-12-21 修复：最后一行生成代码块时无法往代码块下方编辑
 
 诉求原文：「修复BUG：最后一行生成代码块时，无法往代码块下方编辑」

@@ -4,6 +4,35 @@
 
 ## [未发布]
 
+### 2026-12-21 优化：文件功能区右键菜单改用页面浮层（参考标签右键效果，极速响应）
+
+诉求原文：「优化文件功能区右键上下文菜单，（参考标签的右键效果）保持极速响应」
+
+#### 设计口径
+
+- 参考标签右键菜单（cs-ui `AdvancedTabs` + `ui.use_float_layer`）：页面浮层自绘卡片、指针定位并夹进视口、点击外部收起，无原生弹窗路由与展开动画。
+- 文件功能区（文件树行 / 文件夹行 / 最近文件行 / 空白区）此前用零尺寸共享原生 `ContextMenu` + effect 异步 `open()`：右键要绕「重渲染 Sidebar → effect → 异步 open → 原生弹窗动画」。现改为同一浮层路径：
+  - `FileMenuState`（`@ui.observable` 小对象，Sidebar 持 ref 写入）只驱动唯一订阅者浮层组件 `FileContextMenuLayer` 重渲染；右键不重建 Sidebar / 文件树 / 编辑器（夹具实测单次右键周期约 1.9ms，Sidebar 渲染体身份不变）。
+  - 浮层面板由 `views._menu_items.menu_panel` 用既有条目工厂产出，版面与标签右键菜单逐像素同档（212 宽 / 32 行高 / 16 图标 / 8 分隔 / Radius.LG 圆角 + 1px 发丝边 + elevation 3 轻阴影 + 4px 内边距；行定宽 204、圆角 6、ink 悬停）。
+  - 位置按标签同口径 `clamp_menu_position` 夹进视口（8px 边距）；点击条目先收起浮层再执行动作；点击外部遮罩收起并复位行 / 空白分流标志；文件面板切走 / 侧栏关闭时收起。
+  - 条目仍按需构建：未右键不建菜单控件、不调条目工厂；空白区菜单抽为纯工厂 `blank_context_items`。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/_menu_items.py` | 新增 `menu_panel`（浮层面板 + 高度）、`clamp_menu_position`、`ROW_WIDTH` / `MENU_MARGIN` |
+| `views/_file_menu.py`（新增） | `FileMenuState`（observable）+ `FileContextMenuLayer`（`ui.use_float_layer` 浮层） |
+| `views/_widgets.py` | 新增 `blank_context_items`；`_wrap_blank_context_menu` 改为纯右键触发器（不再建 ContextMenu 载体） |
+| `views/sidebar.py` | 去掉 row_menu state / 共享 ContextMenu 载体 / effect open；接入 FileMenuState 与浮层组件 |
+| `tests/test_context_menu_lazy.py` | 重写为浮层护栏：不预建、右键仅重渲染浮层组件、指针定位与夹取、点击先收起再执行、外部收起后空白菜单仍可弹 |
+| `tests/test_context_menu_style.py` | 新增浮层面板比例 / on_pick / 禁用态 / 位置夹取护栏；空白菜单改测纯工厂 |
+| `tests/test_flat_design.py` | 阴影白名单加入 `_menu_items.py`（浮层菜单面板） |
+
+#### 验证
+
+- `test_context_menu_lazy.py`、`test_context_menu_style.py`、`test_flat_design.py`（除既有正文阴影扫描项）、侧栏 / 标签 / 表格 / 接线相关用例通过。
+
 ### 2026-12-20 修复：拖选期间界面无响应（失效控件事件反复触发全树扫描）
 
 现象：`logs/crash-20261220-202916-freeze.log`（用户机器现场）——主线程心跳停 5.1s，

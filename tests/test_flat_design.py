@@ -279,6 +279,7 @@ def test_content_flow_views_never_pass_shadow():
     """
     views = Path(__file__).resolve().parent.parent / "src/cs_markdown_editor/views"
     overlay_files = {
+        "_menu_items.py",
         "file_dialogs.py",
         "floating_search.py",
         "git_branch_menu.py",

@@ -30,9 +30,11 @@ from cs_markdown_editor.views._menu_items import (
     MENU_WIDTH,
     SEPARATOR_HEIGHT,
     SEPARATOR_INSET,
+    clamp_menu_position,
     is_separator,
     item_label,
     menu_item,
+    menu_panel,
     menu_separator,
 )
 
@@ -255,11 +257,8 @@ def test_sidebar_folder_menu_is_compact():
 
 
 def test_blank_area_menu_is_compact():
-    """工作区空白区右键菜单：同一工厂比例 + 紧凑分隔。"""
-    holder = _widgets._wrap_blank_context_menu(
-        ui.Container(), "C:/proj", lambda action, path: None, None, {}
-    )[1]
-    items = holder.items
+    """工作区空白区右键菜单：同一工厂比例 + 紧凑分隔（纯条目工厂，按需构建）。"""
+    items = _widgets.blank_context_items("C:/proj", lambda action, path: None)
     rows = [i for i in items if not is_separator(i)]
     labels = [item_label(i) for i in rows]
     assert labels == ["新建文件", "新建文件夹", "复制路径", "打开文件位置"], labels
@@ -286,6 +285,95 @@ def test_git_more_menu_is_compact():
     # 无仓库时「撤销上一次提交」置灰（禁用层 + 不绑点击）
     undo = next(i for i in rows if item_label(i) == "撤销上一次提交")
     assert undo.disabled is True and undo.on_click is None
+
+
+# ---------------------------------------------------------------------------
+# 2b. 页面浮层面板（文件功能区，与 cs-ui 标签右键菜单同款版面）
+# ---------------------------------------------------------------------------
+
+
+def test_overlay_menu_panel_mirrors_tab_menu_metrics():
+    """浮层面板 = 标签右键菜单同款卡片：212 宽 / 圆角 8 / 发丝边 / 轻阴影 / 4px 内边距。
+
+    行高 32 / 分隔 8 与原生菜单共用同一批条目工厂（行高按条目实际高度累加）。
+    """
+    from cs_markdown_editor.styles import Radius
+
+    items = [
+        menu_item("打开", icon=ui.Icons.OPEN_IN_NEW, on_click=lambda e: None),
+        menu_separator(),
+        menu_item("删除", icon=ui.Icons.DELETE_OUTLINE, danger=True,
+                  on_click=lambda e: None),
+    ]
+    panel, height = menu_panel(items)
+
+    assert panel.width == MENU_WIDTH == 212
+    assert panel.bgcolor == ui.Colors.SURFACE_CONTAINER_LOWEST
+    assert panel.border_radius == Radius.LG
+    assert panel.border == ui.Border.all(1, ui.Colors.OUTLINE_VARIANT)
+    assert panel.padding == ui.Padding.symmetric(
+        vertical=4, horizontal=4
+    )
+    assert isinstance(panel.shadow, ui.BoxShadow)
+    assert panel.shadow.blur_radius == 6
+    assert panel.shadow.offset == ui.Offset(0, 2)
+
+    col = panel.content
+    assert isinstance(col, ui.Column)
+    assert col.spacing == 0 and col.tight is True
+    rows = col.controls
+    assert len(rows) == 3
+
+    # 普通行：204 宽（面板 212 − 内边距 8）、32 行高、圆角 6、行内边距 8 + 内容 188
+    row = rows[0]
+    assert row.width == MENU_WIDTH - 2 * 4 == 204
+    assert row.height == ITEM_HEIGHT
+    assert row.border_radius == Radius.MD
+    assert row.padding == ui.Padding.symmetric(horizontal=ITEM_PAD_H, vertical=0)
+    assert row.ink is True
+    assert row.on_click is not None
+    assert row.content.width == ITEM_CONTENT_WIDTH == 188
+    assert item_label(items[0]) == "打开"
+
+    # 分隔线：8px 高、左右 8 缩进、1px 发丝
+    sep = rows[1]
+    assert sep.height == SEPARATOR_HEIGHT
+    assert sep.width == 204
+    assert sep.padding == ui.Padding.symmetric(horizontal=SEPARATOR_INSET)
+    assert sep.content.height == 1
+    assert sep.content.bgcolor == ui.Colors.OUTLINE_VARIANT
+    assert sep.on_click is None
+
+    # 总高 = 上下内边距 + 两行 32 + 一分隔 8
+    assert height == 2 * 4 + 2 * ITEM_HEIGHT + SEPARATOR_HEIGHT
+
+
+def test_overlay_menu_panel_on_pick_and_disabled():
+    """浮层行点击经 on_pick(item, e) 统一上抛；禁用项不可点、无回弹。"""
+    picked: list = []
+    items = [
+        menu_item("打开", icon=ui.Icons.OPEN_IN_NEW, on_click=lambda e: None),
+        menu_item("撤销", icon=ui.Icons.UNDO, disabled=True, on_click=lambda e: None),
+    ]
+    panel, _height = menu_panel(items, on_pick=lambda item, e: picked.append(item_label(item)))
+    rows = panel.content.controls
+    evt = object()
+    rows[0].on_click(evt)
+    assert picked == ["打开"]
+    assert rows[1].on_click is None
+    assert rows[1].ink is False
+
+
+def test_clamp_menu_position_pulls_back_within_margin():
+    """菜单贴边放不下时向回缩，保留 8px 边距；页面尺寸未知时原样返回。"""
+    # 右侧 / 下方都放不下 → 夹到 page - menu - margin
+    assert clamp_menu_position(495, 595, 500, 600, 212, 360) == (280.0, 232.0)
+    # 左 / 上越过边距 → 至少留 8px
+    assert clamp_menu_position(1, 2, 800, 600, 212, 360) == (8.0, 8.0)
+    # 空间足够 → 贴着指针
+    assert clamp_menu_position(100, 120, 800, 600, 212, 360) == (100.0, 120.0)
+    # 页面尺寸未知（首帧 0）→ 原样返回
+    assert clamp_menu_position(50, 60, 0, 0, 212, 360) == (50.0, 60.0)
 
 
 # ---------------------------------------------------------------------------

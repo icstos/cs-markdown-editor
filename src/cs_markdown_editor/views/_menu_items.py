@@ -45,12 +45,12 @@
   ITEM_CONTENT_WIDTH / SEPARATOR_HEIGHT / SEPARATOR_INSET：与测试共用的比例常量
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import ui
 
-from cs_markdown_editor.styles import FONT_MAIN, FONT_MAIN_FALLBACK, MENU_PANEL_PAD
+from cs_markdown_editor.styles import FONT_MAIN, FONT_MAIN_FALLBACK, MENU_PANEL_PAD, Radius
 
 # ---- 比例（与 cs-ui AdvancedTabs 标签右键菜单同档：212 宽 / 32 行高 / 14 字 / 16 图标 / 8 间距）----
 ITEM_HEIGHT = 32
@@ -67,6 +67,10 @@ ITEM_CONTENT_WIDTH = MENU_WIDTH - 2 * MENU_PANEL_PAD - 2 * ITEM_PAD_H
 # 分隔线：1px 发丝居中 + 左右各 8 缩进，8px 高的紧凑占位（标签菜单 MENU_SEP_HEIGHT=8）
 SEPARATOR_HEIGHT = 8
 SEPARATOR_INSET = 8
+# 浮层面板里一行（含左右内边距）的定宽 = 面板宽 − 2×面板内边距（204）
+ROW_WIDTH = MENU_WIDTH - 2 * MENU_PANEL_PAD
+# 菜单距视口边缘的最小距离（与 cs-ui 标签右键菜单 MENU_MARGIN=8 一致）
+MENU_MARGIN = 8
 
 
 def menu_item(
@@ -189,3 +193,113 @@ def item_label(item: ui.PopupMenuItem) -> str:
             if isinstance(control, ui.Text):
                 return str(control.value or "")
     return ""
+
+
+# ---------------------------------------------------------------------------
+# 页面浮层面板（自绘右键菜单：与 cs-ui 标签右键菜单同一套版面，零原生弹窗开销）
+# ---------------------------------------------------------------------------
+def menu_panel(
+    items: Sequence[Any],
+    *,
+    on_pick: Callable[[Any, Any], None] | None = None,
+) -> tuple[ui.Control, float]:
+    """把菜单条目渲染成与标签右键菜单同款的浮层卡片，返回 ``(面板控件, 总高度)``。
+
+    标签右键菜单（cs-ui ``AdvancedTabs``）走 ``ui.use_float_layer`` 页面浮层：
+    右键后下一帧即在指针处出现，没有平台 ``PopupMenu`` 的路由切换与展开动画。
+    文件功能区此前用 Flet 原生 ``ContextMenu``（零尺寸共享载体 + ``open``），
+    视觉已对齐但响应仍要「重渲染 → effect → 异步 open → 客户端弹窗动画」好几跳。
+    这里把同一批条目（仍由 ``menu_item`` / ``menu_separator`` 产出）直接铺进
+    浮层面板，视觉与标签菜单逐像素同档（212 宽 / 32 行高 / 16 图标 / 8 分隔 /
+    圆角 8 + 发丝边 + 3 档轻阴影 + 4px 内边距）。
+
+    Args:
+        items: ``menu_item`` / ``menu_separator`` 产出的条目（可含分隔线）。
+        on_pick: 点击普通项时的统一入口 ``(item, event) -> None``；不给则直接调用
+            条目自己的 ``on_click``。调用方用它先收菜单再执行动作。
+
+    返回的高度 = 面板内边距上下 + 各行高（普通项 32 / 分隔 8），供调用方夹进视口。
+    """
+    rows: list[ui.Control] = []
+    height = float(2 * MENU_PANEL_PAD)
+    for item in items:
+        if is_separator(item):
+            rows.append(
+                ui.Container(
+                    width=ROW_WIDTH,
+                    height=SEPARATOR_HEIGHT,
+                    alignment=ui.Alignment.CENTER,
+                    padding=ui.Padding.symmetric(horizontal=SEPARATOR_INSET),
+                    content=ui.Container(
+                        height=1,
+                        bgcolor=ui.Colors.OUTLINE_VARIANT,
+                    ),
+                )
+            )
+            height += SEPARATOR_HEIGHT
+            continue
+
+        disabled = bool(getattr(item, "disabled", False))
+        click = getattr(item, "on_click", None)
+        if disabled or click is None:
+            handler: Callable[[Any], None] | None = None
+        elif on_pick is not None:
+            handler = lambda e, _it=item: on_pick(_it, e)  # noqa: E731
+        else:
+            handler = click
+        rows.append(
+            ui.Container(
+                width=ROW_WIDTH,
+                height=ITEM_HEIGHT,
+                border_radius=Radius.MD,
+                padding=ui.Padding.symmetric(horizontal=ITEM_PAD_H, vertical=0),
+                ink=not disabled,
+                clip_behavior=ui.ClipBehavior.HARD_EDGE,
+                on_click=handler,
+                content=item.content,
+            )
+        )
+        height += ITEM_HEIGHT
+
+    panel = ui.Container(
+        width=MENU_WIDTH,
+        bgcolor=ui.Colors.SURFACE_CONTAINER_LOWEST,
+        border=ui.Border.all(1, ui.Colors.OUTLINE_VARIANT),
+        border_radius=Radius.LG,
+        padding=ui.Padding.symmetric(
+            vertical=MENU_PANEL_PAD, horizontal=MENU_PANEL_PAD
+        ),
+        # 与 cs-ui `elevation(3)`（标签右键菜单）同值：blur 6 / dy 2 / alpha 0.06
+        shadow=ui.BoxShadow(
+            blur_radius=6,
+            spread_radius=0,
+            color=ui.Colors.with_opacity(0.06, ui.Colors.SHADOW),
+            offset=ui.Offset(0, 2),
+        ),
+        content=ui.Column(spacing=0, tight=True, controls=rows),
+    )
+    return panel, height
+
+
+def clamp_menu_position(
+    x: float,
+    y: float,
+    page_width: float,
+    page_height: float,
+    menu_width: float,
+    menu_height: float,
+    margin: float = MENU_MARGIN,
+) -> tuple[float, float]:
+    """把浮层菜单夹进视口（与 cs-ui 标签菜单 ``clamp_menu_position`` 同口径）。
+
+    右侧 / 下方放不下时向回缩，但不越过 ``margin``；页面尺寸未知（0 或负数）
+    时原样返回——首帧拿不到窗口尺寸时宁可贴着鼠标，也不要弹到左上角。
+    """
+    out_x, out_y = float(x), float(y)
+    if page_width > 0:
+        max_x = max(float(margin), page_width - menu_width - margin)
+        out_x = min(max(out_x, float(margin)), max_x)
+    if page_height > 0:
+        max_y = max(float(margin), page_height - menu_height - margin)
+        out_y = min(max(out_y, float(margin)), max_y)
+    return out_x, out_y

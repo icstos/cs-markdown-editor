@@ -138,9 +138,9 @@ def _wrap_context_menu(
 ) -> ui.GestureDetector:
     """把行包成「右键菜单触发器」：只挂 secondary_tap_down，不预建菜单项。
 
-    右键按下 → ``on_menu(e)``（e 带 global_position）→ 调用方（Sidebar）构菜单并
-    打开共享菜单载体（见 ``Sidebar._request_row_menu``）；菜单控件只保留一份，
-    不再每行一份。
+    右键按下 → ``on_menu(e)``（e 带 global_position）→ 调用方（Sidebar）把
+    「哪一行 + 指针位置」写入共享的 ``FileMenuState``（见 views._file_menu）；
+    浮层菜单组件在下一帧直接播出条目，不预建控件、不经过原生弹窗。
 
     on_focus：右键时先把焦点落到该行（随后 F2 才有作用对象）。
     menu_state：工作区模式（外层有空白菜单 GestureDetector）下置 inner_active 标志，
@@ -162,35 +162,18 @@ def _wrap_context_menu(
     )
 
 
-def _wrap_blank_context_menu(
-    content: ui.Control,
+def blank_context_items(
     root_dir: str,
     on_action: Callable[[str, str], None],
-    c,
-    menu_state: dict,
-) -> tuple[ui.GestureDetector, ui.ContextMenu]:
-    """文件面板空白区域右键菜单（VSCode 资源管理器风格）。
+) -> list[ui.PopupMenuItem]:
+    """文件面板空白区域的右键菜单条目（VSCode 资源管理器风格，惰性构建）。
 
     仅包含不依赖具体文件项的操作：新建文件 / 新建文件夹 / 复制路径 / 打开文件位置。
     path=root_dir（is_dir=True），复用 on_sidebar_context_action 的新建逻辑
     （dir_path = path if is_dir else dirname(path) → 在根目录下创建）。
-
-    返回 (blank_body, holder)：
-    - blank_body：GestureDetector 包裹列表主体（含其外层根 DragTarget），
-      on_secondary_tap_down 手动 open 菜单，必须在所有 DragTarget 外层
-      （实测 DragTarget 会吞掉其子孙 GD 的右键 tap 识别器）；
-    - holder：零尺寸 ContextMenu 载体，不参与命中测试（自动触发物理上不可能），
-      仅在 open() 时显示 items——不依赖客户端对 secondary_trigger=None 的支持。
-
-    行/空白分流机制（拖拽模式）：行的最外层「竞技场占位 GD」（见
-    _wrap_row_gesture）以更深的识别器在右键行时赢得手势竞技场，本 GD 被竞技场
-    拒绝——只有右键空白区域时本 GD 才是唯一识别器而获胜并弹菜单。行的右键菜单
-    请求走 _wrap_context_menu 的 GD / 共享菜单载体（惰性构建），不再每行预建一套。
-
-    inner_active 标志为非拖拽模式的兜底（无 DragTarget 时行内标志 GD 存活，
-    置位后此处跳过；行菜单关闭时由 Sidebar 的 on_row_menu_close 复位，无残留）。
+    与 ``file_context_items`` 一样是纯条目工厂：只在真正右键的那一刻调用。
     """
-    items: list[ui.PopupMenuItem] = [
+    return [
         menu_item(
             "新建文件", icon=ui.Icons.NOTE_ADD,
             on_click=lambda e, p=root_dir: on_action("new_file", p),
@@ -210,25 +193,39 @@ def _wrap_blank_context_menu(
         ),
     ]
 
-    async def _on_blank_secondary_down(e):
-        # child-first：右键文件项时内层已置位标志（同 down 相位、必先执行），
-        # 此处跳过并复位；右键空白区域时标志为 False → 立即弹空白菜单
+
+def _wrap_blank_context_menu(
+    content: ui.Control,
+    on_blank_menu: Callable[[Any], None] | None,
+    menu_state: dict,
+) -> ui.GestureDetector:
+    """文件面板空白区域的右键触发器（VSCode 资源管理器风格）。
+
+    只挂 ``on_secondary_tap_down``：右键空白时经 ``on_blank_menu(e)`` 上报指针
+    位置（Sidebar 写共享的 ``FileMenuState``），菜单面板由页面浮层组件在下一帧
+    直接画出（见 views._file_menu）——不再持有原生 ContextMenu 载体，也不预建
+    条目。
+
+    必须包在所有 DragTarget 外层（实测 DragTarget 会吞掉其子孙 GD 的右键 tap
+    识别器）。行 / 空白分流机制（拖拽模式）：行的最外层「竞技场占位 GD」（见
+    ``_wrap_row_gesture``）以更深的识别器在右键行时赢得手势竞技场，本 GD 被
+    竞技场拒绝——只有右键空白区域时本 GD 才是唯一识别器而获胜。非拖拽模式用
+    ``menu_state["inner_active"]`` 兜底：右键文件项时内层行 GD 已置位标志（同
+    down 相位、必先执行），此处跳过并复位；菜单关闭时由浮层 dismiss 回调复位。
+    """
+
+    def _on_blank_secondary_down(e):
         if menu_state.get("inner_active"):
             menu_state["inner_active"] = False
             return
-        await holder.open(global_position=e.global_position)
+        if on_blank_menu is not None:
+            on_blank_menu(e)
 
-    blank_body = ui.GestureDetector(
+    return ui.GestureDetector(
         content=content,
         on_secondary_tap_down=_on_blank_secondary_down,
         expand=True,
     )
-    holder = ui.ContextMenu(
-        content=ui.Container(width=0, height=0),
-        items=items,
-        key="blank-area",
-    )
-    return blank_body, holder
 
 
 # ---- 文件树拖拽（VSCode 资源管理器风格） ----

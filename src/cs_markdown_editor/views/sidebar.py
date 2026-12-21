@@ -65,6 +65,7 @@ from cs_markdown_editor.styles import (
     only_border,
 )
 from cs_markdown_editor.utils import text_formats
+from cs_markdown_editor.views._file_menu import FileContextMenuLayer, FileMenuState
 from cs_markdown_editor.views._row_cache import RowCache
 from cs_markdown_editor.views._widgets import (
     _compact_btn,
@@ -78,7 +79,6 @@ from cs_markdown_editor.views._widgets import (
     _wrap_draggable,
     _wrap_drop_target,
     _wrap_row_gesture,
-    file_context_items,
 )
 from cs_markdown_editor.views.native_scope import (
     DOMAIN_FILE_RENAME,
@@ -568,15 +568,11 @@ def _render_files_panel(
     # 行内输入框（重命名 / 新建共用）的控件引用：Sidebar 的 effect 据此主动聚焦
     inline_field_ref: ui.Ref | None = None,
     on_filter_focus: Callable[[], None] | None = None,
-    # ---- 行右键菜单（惰性构建 + 共享载体）----
-    # row_menu_items：当前「被右键的那一行」的菜单条目（Sidebar 构好传入；未右键时为空）。
-    # row_menu_holder_ref：零尺寸 ContextMenu 载体引用（Sidebar 的 effect 据此 open()）。
-    # on_row_menu_request(path, is_dir, e)：行右键 → Sidebar 记录菜单目标 + 指针位置。
-    # on_row_menu_close(e)：菜单选中 / 关闭 → Sidebar 清空目标（释放菜单控件）。
-    row_menu_items: list | None = None,
-    row_menu_holder_ref: ui.Ref | None = None,
+    # ---- 右键菜单（惰性构建 + 页面浮层，见 views._file_menu）----
+    # on_row_menu_request(path, is_dir, e)：行右键 → Sidebar 写共享 FileMenuState。
+    # on_blank_menu_request(e)：空白区右键 → 同上（空白区菜单条目）。
     on_row_menu_request: Callable[[str, bool, Any], None] | None = None,
-    on_row_menu_close: Callable[[Any], None] | None = None,
+    on_blank_menu_request: Callable[[Any], None] | None = None,
     # ---- 工作区文件夹标题带动作（文件夹名行：关闭右侧的新建文件/新建文件夹/全部收起/定位到当前文件）----
     on_new_file: Callable[[], None] | None = None,
     on_new_folder: Callable[[], None] | None = None,
@@ -594,7 +590,7 @@ def _render_files_panel(
     文件树扫描与扁平化由 Sidebar 异步预计算后传入（flat），本函数仅负责
     渲染：根目录模式渲染搜索框 + ListView（虚拟化，仅构建可见行）；
     无根目录模式渲染最近文件 ListView。每个文件/文件夹项的右键由行上的
-    GestureDetector 上报给 Sidebar（row_menu_items 惰性构建 + 一份共享菜单载体）；
+    GestureDetector 上报给 Sidebar（共享 FileMenuState + 页面浮层，见 _file_menu）；
     compare_source 非空时文件项显示「比较」。
     flat 为空且 root_dir 存在时显示「无匹配 / 无文件」或异步加载提示。
 
@@ -1180,7 +1176,6 @@ def _render_files_panel(
     # GestureDetector 的右键 tap 识别器，故空白菜单 GD 必须在根 DragTarget
     # 外层（GD > DT > ListView）；行/空白分流靠手势竞技场（行占位 GD 更深
     # 先赢，见 _wrap_row_gesture），右键行弹行级菜单、右键空白弹空白菜单
-    blank_holder: ui.Control | None = None
     if root_dir:
         # 根区域拖放目标在内层：拖到列表空白区（行间/底部）= 移动到工作区根目录
         if can_drag:
@@ -1189,9 +1184,7 @@ def _render_files_panel(
                 _set_hl, key="root-drop",
             )
         # 空白菜单 GD 最外层（自带 expand=True 撑满 Column）
-        body, blank_holder = _wrap_blank_context_menu(
-            body, root_dir, on_file_context_action, c, menu_state
-        )
+        body = _wrap_blank_context_menu(body, on_blank_menu_request, menu_state)
 
     # 工作区模式：顶部文件夹标题带（文件夹名 + 关闭/新建文件/新建文件夹/全部收起/定位当前文件）
     header_controls: list[ui.Control] = []
@@ -1210,20 +1203,6 @@ def _render_files_panel(
             )
         )
 
-    # 行右键菜单共享载体（零尺寸、不占布局、不可命中）：全列表只这一份菜单控件，
-    # 不再每一行预建一套（300 行 ≈ 1.5 万控件 → 1 份 ≈ 52 个）；右键时由 Sidebar
-    # 换掉 items 再 effect open()。
-    row_menu_holder: ui.Control | None = None
-    if row_menu_holder_ref is not None:
-        row_menu_holder = ui.ContextMenu(
-            content=ui.Container(width=0, height=0),
-            items=list(row_menu_items or []),
-            key="row-menu",
-            on_select=on_row_menu_close,
-            on_dismiss=on_row_menu_close,
-        )
-        row_menu_holder_ref.current = row_menu_holder
-
     return ui.Column(
         controls=[
             *header_controls,
@@ -1239,10 +1218,6 @@ def _render_files_panel(
                 ),
             ),
             body,
-            # 空白菜单零尺寸载体（不占布局、不可命中），供手动 open() 显示
-            *( [blank_holder] if blank_holder is not None else [] ),
-            # 行菜单共享载体（同上，零尺寸）
-            *( [row_menu_holder] if row_menu_holder is not None else [] ),
         ],
         spacing=0,
         expand=True,
@@ -1822,62 +1797,23 @@ def Sidebar(
     focused_path_ref.current = focused_path
     creating_ref.current = creating
 
-    # ---- 行右键菜单：惰性构建 + 共享载体（性能）----
-    # 旧做法：每行预建一套 ContextMenu（14 项 ≈ 52 个控件）。300 个文件 = 1.5 万个
-    # 控件随行一起构出来并发给客户端（实测首次渲染 1207ms，其中 ~1076ms 全花在
-    # 菜单控件上——菜单却要等用户真去右键才看得到）。
-    # 现在：行只挂 GestureDetector 上报右键 → 记下「哪一行 + 指针位置」→ 重渲染
-    # （行控件命中 RowCache，只有 1 份菜单是新控件）→ effect 调共享载体 open()。
-    # row_menu：None 或 {"path", "is_dir", "pos", "seq"}（seq 连点同一行也要重开）。
-    row_menu, set_row_menu = ui.use_state(None)
-    row_menu_ref = ui.use_ref(None)
-    row_menu_ref.current = row_menu
-    row_menu_seq_ref = ui.use_ref(0)
-    row_menu_holder_ref = ui.use_ref(None)
+    # ---- 文件功能区右键菜单：observable 状态 + 页面浮层（参考标签右键，极速响应）----
+    # 菜单状态放在 @ui.observable 的 FileMenuState 里（不放 use_state）：
+    # 右键只通知唯一订阅者 FileContextMenuLayer 重渲染并绘制浮层（~1ms），
+    # Sidebar 本体 / 文件树 / 编辑器都不跟着重建——与标签右键（observable →
+    # 只重渲染标签组件）同一条快路径。菜单条目不预建：只在浮层组件渲染时按需现构。
+    file_menu_ref = ui.use_ref(None)
+    if file_menu_ref.current is None:
+        file_menu_ref.current = FileMenuState()
+    file_menu: FileMenuState = file_menu_ref.current
 
-    def _request_row_menu(path: str, is_dir: bool, e) -> None:
-        """行右键：记下菜单目标 + 指针位置（菜单控件与 open 由 effect 做）。
+    def _request_row_menu(path: str, is_dir: bool, e: Any) -> None:
+        """行右键：把「哪一行 + 指针位置」写进共享状态（浮层下一帧直接画出）。"""
+        file_menu.open_row(path or "", bool(is_dir), getattr(e, "global_position", None))
 
-        指针位置存事件里那个 global_position 对象本身（flet 的 Offset），effect 里
-        原样传回 open() —— 这样菜单正好弹在右键的那一点。
-        """
-        row_menu_seq_ref.current += 1
-        set_row_menu({
-            "path": path or "",
-            "is_dir": bool(is_dir),
-            "pos": getattr(e, "global_position", None),
-            "seq": row_menu_seq_ref.current,
-        })
-
-    def _close_row_menu(_e=None) -> None:
-        """菜单选中 / 关闭：清空目标（菜单控件随之释放，不留在树里）。
-
-        同时复位行 / 空白右键分流标志 ``menu_state["inner_active"]``：行右键时由行
-        GD 置位（防外层空白 GD 同时弹菜单），旧实现靠行 ContextMenu 的 on_select /
-        on_dismiss 复位；现在菜单是共享载体，就在同一个「菜单关闭」回调里复位。
-        """
-        session = _panel_session_ref.current
-        if session is not None:
-            session["menu_state"]["inner_active"] = False
-        if row_menu_ref.current is not None:
-            set_row_menu(None)
-
-    async def _open_row_menu():
-        """菜单目标变化（seq 变）→ 共享载体在下一次渲染后 open() 到指针位置。
-
-        谓词放在 effect 里（不是右键回调里直接 open）：open 前必须先让带新 items 的
-        载体渲染并下发到客户端，否则弹出的会是上一份（或空）菜单。
-        """
-        target = row_menu
-        if target is None:
-            return
-        holder = row_menu_holder_ref.current
-        if holder is None:
-            return
-        with contextlib.suppress(Exception):
-            await holder.open(global_position=target["pos"])
-
-    ui.use_effect(_open_row_menu, [row_menu["seq"] if row_menu else 0])
+    def _request_blank_menu(e: Any) -> None:
+        """空白区右键：把根目录 + 指针位置写进共享状态。"""
+        file_menu.open_blank(root_dir or "", getattr(e, "global_position", None))
 
     # 行内输入框引用（重命名 / 行内新建共用）：进入修改态后由 effect 主动聚焦。
     # autofocus 不够用——Flutter 的 autofocus 只在焦点域里没有其他焦点时才生效，
@@ -2831,7 +2767,7 @@ def Sidebar(
         "on_create_commit": _commit_inline_create,
         "on_filter_focus": _clear_focus,
         "on_row_menu_request": _request_row_menu,
-        "on_row_menu_close": _close_row_menu,
+        "on_blank_menu_request": _request_blank_menu,
         # 工作区文件夹标题带动作（关闭按钮右侧）：新建文件 / 新建文件夹 / 全部收起 / 定位到当前文件
         "on_new_file": lambda: _request_header_create("file"),
         "on_new_folder": lambda: _request_header_create("folder"),
@@ -2844,7 +2780,7 @@ def Sidebar(
         "on_file_drop", "set_highlight_dir", "on_focus_item",
         "on_rename_change", "on_rename_commit",
         "on_create_change", "on_create_commit", "on_filter_focus",
-        "on_row_menu_request", "on_row_menu_close",
+        "on_row_menu_request", "on_blank_menu_request",
         "on_new_file", "on_new_folder", "on_collapse_all", "on_reveal_current",
     )
 
@@ -2871,16 +2807,6 @@ def Sidebar(
 
     # ---- 面板选择 ----
     if active_panel == "files":
-        # 行右键菜单条目：只有「右键目标非空」时才构（~1ms），平时是空列表
-        # （不再每行预建一套菜单控件，见 _request_row_menu 上方注释）。
-        row_menu_items: list = []
-        if row_menu is not None and on_file_context_action is not None:
-            row_menu_items = file_context_items(
-                row_menu["path"],
-                row_menu["is_dir"],
-                on_file_context_action,
-                compare_source,
-            )
         panel: ui.Control = _render_files_panel(
             file_path,
             recent_files,
@@ -2920,10 +2846,8 @@ def Sidebar(
             on_create_commit=_panel_cbs["on_create_commit"],
             inline_field_ref=inline_field_ref,
             on_filter_focus=_panel_cbs["on_filter_focus"],
-            row_menu_items=row_menu_items,
-            row_menu_holder_ref=row_menu_holder_ref,
             on_row_menu_request=_panel_cbs["on_row_menu_request"],
-            on_row_menu_close=_panel_cbs["on_row_menu_close"],
+            on_blank_menu_request=_panel_cbs["on_blank_menu_request"],
             on_new_file=_panel_cbs["on_new_file"],
             on_new_folder=_panel_cbs["on_new_folder"],
             on_collapse_all=_panel_cbs["on_collapse_all"],
@@ -2977,6 +2901,21 @@ def Sidebar(
     # - dragging 时 animate=None 即时跟随，否则 200ms 动画（展开/折叠平滑过渡）
     # - 内容 Container 用 expand=True 撑满减去 drag_handle(6px) 的空间，零溢出
     # - STRETCH 让 drag_handle 竖向填满，全高可抓
+    # 文件功能区右键菜单浮层（零尺寸组件，只是挂载页面浮层的 hook；视觉面板在
+    # page.overlay 上）：菜单状态变化只重渲染这一小块组件，Sidebar 本体不重建。
+    file_menu_layer = FileContextMenuLayer(
+        menu=file_menu,
+        root_dir=root_dir or "",
+        compare_source=compare_source,
+        on_action=(
+            _panel_cbs["on_file_context_action"]
+            if on_file_context_action is not None
+            else None
+        ),
+        enabled=bool(active_panel == "files" and sidebar_open),
+        inner_state=_panel_session["menu_state"],
+    )
+
     return ui.Container(
         width=width if sidebar_open else 0,
         animate=None if dragging else ui.Animation(200, ui.AnimationCurve.EASE_OUT),
@@ -2987,7 +2926,7 @@ def Sidebar(
                     expand=True,
                     bgcolor=c.surface,
                     content=ui.Column(
-                        controls=[panel],
+                        controls=[panel, file_menu_layer],
                         spacing=0,
                         expand=True,
                     ),

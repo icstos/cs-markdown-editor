@@ -873,6 +873,10 @@ ON_SURFACE_VARIANT / SURFACE_CONTAINER_LOWEST` 等），`styles.cs_color_scheme(
      1080p / 1440p 窗口），更高的视口（4K / 小字号）在首屏布局完成后由
      `on_content_resize` 按 `viewport_window_rows()` 把窗口补到覆盖视口（只增不减）；
    - 一次打开 / 一次切换都只触发 **1 次** App 重渲染。
+   - **文件功能区右键菜单**（文件 / 文件夹 / 最近文件行与空白区）走 `FileMenuState`
+     （`@ui.observable`）→ 只重渲染浮层组件 `FileContextMenuLayer` → `ui.use_float_layer`
+     页面浮层直接画出与标签右键同款的面板：不重建 Sidebar / 文件树、不走原生弹窗动画，
+     右键下一帧即在指针处出现，并自动夹进视口（`tests/test_context_menu_lazy.py` 守护）。
 
 进程内无头实测（同机交替测量 3 轮取最小，ms）：
 

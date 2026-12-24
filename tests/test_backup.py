@@ -12,6 +12,7 @@
 import datetime
 import json
 import os
+import stat
 import sys
 import time
 from unittest.mock import MagicMock
@@ -21,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 from cs_markdown_editor.services import backup as bk
+from cs_markdown_editor.services import file_io as fio
 from cs_markdown_editor.services import recovery as rc
 from cs_markdown_editor.services.file_io import read_text, write_text, write_text_atomic
 
@@ -162,6 +164,83 @@ class TestWriteTextAtomic:
         write_text_atomic(str(p), "content")
         assert len(calls) == 1
         assert calls[0][1] == str(p)
+
+    def _win_permission_error(self) -> PermissionError:
+        """构造 WinError 5 (ERROR_ACCESS_DENIED) 的 PermissionError。"""
+        err = PermissionError(5, "拒绝访问。")
+        err.winerror = 5
+        return err
+
+    def test_retries_replace_when_transiently_occupied(self, tmp_path, monkeypatch):
+        """Windows 上目标被短暂占用（WinError 5）→ 退避重试后提交成功。"""
+        p = tmp_path / "locked.md"
+        write_text(str(p), "old")
+        if os.name != "nt":
+            monkeypatch.setattr(fio.os, "name", "nt")
+        real_replace = os.replace
+        state = {"calls": 0}
+
+        def _flaky_replace(src, dst):
+            state["calls"] += 1
+            if state["calls"] <= 2:
+                raise self._win_permission_error()
+            return real_replace(src, dst)
+
+        monkeypatch.setattr(fio.os, "replace", _flaky_replace)
+        monkeypatch.setattr(fio, "_REPLACE_RETRY_DELAYS", (0.0, 0.0, 0.0))
+
+        write_text_atomic(str(p), "new")
+
+        assert state["calls"] == 3, "应在占用释放后重试成功"
+        assert read_text(str(p)) == "new"
+        assert [f for f in os.listdir(str(tmp_path)) if ".md-tmp-" in f] == []
+
+    def test_falls_back_to_in_place_when_replace_always_blocked(self, tmp_path, monkeypatch):
+        """重试耗尽且目标可写 → 退化为原地覆盖（内容落盘、临时文件清理）。"""
+        p = tmp_path / "held.md"
+        write_text(str(p), "old")
+        if os.name != "nt":
+            monkeypatch.setattr(fio.os, "name", "nt")
+        monkeypatch.setattr(fio.os, "replace", MagicMock(side_effect=self._win_permission_error()))
+        monkeypatch.setattr(fio, "_REPLACE_RETRY_DELAYS", (0.0,))
+
+        write_text_atomic(str(p), "new content")
+
+        assert read_text(str(p)) == "new content"
+        assert [f for f in os.listdir(str(tmp_path)) if ".md-tmp-" in f] == []
+
+    def test_blocked_replace_reports_actionable_error(self, tmp_path, monkeypatch):
+        """重试 + 原地覆盖都失败 → 给出可操作提示，原文件不变、临时文件清理。"""
+        p = tmp_path / "held.md"
+        write_text(str(p), "old")
+        if os.name != "nt":
+            monkeypatch.setattr(fio.os, "name", "nt")
+        monkeypatch.setattr(fio.os, "replace", MagicMock(side_effect=self._win_permission_error()))
+        monkeypatch.setattr(
+            fio, "_write_in_place_verified", MagicMock(side_effect=PermissionError("still locked"))
+        )
+        monkeypatch.setattr(fio, "_REPLACE_RETRY_DELAYS", (0.0,))
+
+        with pytest.raises(PermissionError) as excinfo:
+            write_text_atomic(str(p), "new")
+
+        msg = str(excinfo.value)
+        assert "占用" in msg and str(p) in msg
+        assert read_text(str(p)) == "old"
+        assert [f for f in os.listdir(str(tmp_path)) if ".md-tmp-" in f] == []
+
+    def test_readonly_target_gives_actionable_message(self, tmp_path):
+        """目标文件带只读属性 → 明确提示（而非模糊的 WinError 5）。"""
+        p = tmp_path / "ro.md"
+        write_text(str(p), "old")
+        os.chmod(str(p), stat.S_IREAD)
+        try:
+            with pytest.raises(PermissionError) as excinfo:
+                write_text_atomic(str(p), "new")
+            assert "只读" in str(excinfo.value)
+            assert read_text(str(p)) == "old"
+        finally:
+            os.chmod(str(p), stat.S_IWRITE | stat.S_IREAD)
 
 
 # ===========================================================================

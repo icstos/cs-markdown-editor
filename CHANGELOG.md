@@ -4,6 +4,46 @@
 
 ## [未发布]
 
+### 2026-12-24 修复：保存失败 PermissionError（WinError 5）与「强制保存」点击 TypeError
+
+现场（用户机器日志）：
+
+- `17:33:32` 保存 `0-InBox-TODO-待办事项.md`：`write_text_atomic` 的
+  `os.replace(tmp, path)` 抛 `PermissionError: [WinError 5] 拒绝访问`，保存失败。
+- `17:33:45` 在失败弹窗点「强制保存」：`page.run_task(ctx.force_save_doc, tab_index)`
+  抛 `TypeError: handler must be a coroutine function`，点击回调直接崩、强制保存未执行。
+
+#### 根因
+
+1. Windows 的 `os.replace`（`MoveFileExW(REPLACE_EXISTING)`）在目标文件被其他
+   进程/线程打开且未允许删除共享（资源管理器预览窗格、同步盘、杀毒扫描、本程序
+   其他线程读取原文件做备份）时直接报 WinError 5/32/33；原实现一次失败就放弃，
+   哪怕只是几十毫秒的短暂占用。同路径写入也未串行化：自动保存（后台线程）与
+   手动/同步保存可能同时写同文件，互相挡住对方的替换句柄。
+2. `force_save_doc` 写成同步函数，而 `page.run_task` 只接受协程函数，导致
+   「保存失败 → 强制保存」这条兑底路径永远点不动。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `services/file_io.py` | `write_text_atomic`：同路径进程内串行化（`_path_lock`）；`os.replace` 遇 Windows 占用（WinError 5/32/33）退避重试（0.02→0.2s，约 0.5s）；重试耗尽且目标可写时退化为「原地覆盖 + 写后 SHA256 校验」；目标带只读属性提前报明确提示；彻底失败时翻译成可操作文案（被预览窗格/同步盘/其他编辑器占用）并清理临时文件、原文件不变 |
+| `app/_file_io_ops.py` | `force_save_doc` 改为 `async def`；整篇拼接 + `write_text` + 失败兑底备份搬进后台线程（`_force_write_snapshot`），与 `save_doc` 一致不占 UI 线程 |
+| `app/_file_dialogs.py` | 「强制保存」改调度 `_run_force_save` 协程包装：await 异步实现、兼容装配未就绪时的同步 no-op |
+| `tests/test_backup.py` | 新增 4 条：短暂占用重试成功 / 持续占用退化为原地覆盖 / 彻底失败的可操作提示与临时文件清理 / 只读属性提示 |
+| `tests/test_nonblocking_io.py` | 新增 `force_save_doc` 是协程函数且写盘在后台线程的护卫用例 |
+| `tests/test_file_dialogs.py` | 新增「强制保存」点击经 `run_task` 调度协程函数、兼容同步 no-op 的回归 |
+
+#### 验证
+
+- `tests/test_backup.py` / `tests/test_file_dialogs.py` / `tests/test_nonblocking_io.py`：104 passed。
+- 全量回归：2474 passed、2 skipped，4 条既有环境性失败（与本次改动无关：
+  `test_flat_design` 阴影、`test_plain_text_docs` 代码块语言提示、`test_shortcut` 缓存、
+  `test_table_view_native` 旧依赖扫描）。
+- 真实复现：本机对已另持有读取句柄的文件调用 `write_text_atomic`，由原先抛
+  WinError 5 改为重试后自动退化为原地覆盖写入成功（日志：「原子替换被占用，
+  已退化为原地覆盖写入」），无临时文件残留。
+
 ### 2026-12-21 修复：点开链接时异步任务崩溃（`page.launch_url` 已移除）
 
 现场：`logs/crash-20261221-202614-task.log`（用户机器快照）——点击超链接后

@@ -19,14 +19,117 @@
 - 临时文件与目标文件位于同一目录同一文件系统，保证 os.replace 是原子操作。
 - 完整性校验：写入后立即重新读取临时文件并比对内容长度与 SHA256，确保落盘数据
   与内存一致（防止磁盘错误 / 写缓存未刷盘导致内容缺失）。
+- Windows 占用兜底：os.replace 被短暂占用（预览窗格 / 同步盘 / 杀毒扫描 / 同进程
+  并发保存）挡住时先退避重试，仍失败且目标可写则退化为原地覆盖写入（写后校验）。
+  只读属性会提前给出明确提示，不做无谓重试。
 - 失败兜底：任一步骤异常时立即删除临时文件，原文件保持不变（用户数据安全优先）。
 - 大文件优化：单次 write+read 即可，避免分段写入；fsync 仅对临时文件调用一次。
+- 并发保护：同一路径的写入在进程内串行化（自动保存 / 手动保存可能同时写同一文件）。
 """
 
 
 import hashlib
+import logging
 import os
 import tempfile
+import threading
+import time
+
+log = logging.getLogger(__name__)
+
+# ---- Windows 原子替换被占用时的退避重试与兜底 ----
+# os.replace 在 Windows 上是 MoveFileExW(REPLACE_EXISTING)：目标文件只要被别的
+# 进程/线程打开且未允许删除共享（资源管理器预览窗格、同步盘、杀毒扫描、本程序
+# 其它线程读取原文件做备份），就会抛 PermissionError（WinError 5/32/33）。
+# 这类占用多数在几十到数百毫秒内释放，所以先短退避重试；仍失败且目标可写时
+# 退化为「原地覆盖」（等价用户手动点「强制保存」），确保编辑内容能落盘。
+_REPLACE_RETRY_DELAYS: tuple[float, ...] = (0.02, 0.05, 0.1, 0.15, 0.2)
+# ERROR_ACCESS_DENIED / ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
+_TRANSIENT_REPLACE_WINERRORS: frozenset[int] = frozenset({5, 32, 33})
+
+# 同路径并发写入串行化：自动保存（异步线程）与手动/同步保存可能同时写同一文件，
+# 两个线程同时走「读原文件备份 → os.replace」会互相挡住对方的替换句柄。
+# 键为归一化绝对路径，条目数 = 本会话保存过的不同路径数（有界且极小）。
+_PATH_LOCKS_GUARD = threading.Lock()
+_PATH_LOCKS: dict[str, threading.RLock] = {}
+
+
+def _path_lock(path: str) -> threading.RLock:
+    """取目标路径的进程内互斥锁（按 normcase 绝对路径归一，大小写不敏感）。"""
+    key = os.path.normcase(os.path.abspath(path))
+    with _PATH_LOCKS_GUARD:
+        lock = _PATH_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _PATH_LOCKS[key] = lock
+        return lock
+
+
+def _is_readonly(path: str) -> bool:
+    """目标文件是否存在且带只读属性（Windows 上 os.access W_OK 即查该属性）。"""
+    try:
+        return os.path.exists(path) and not os.access(path, os.W_OK)
+    except OSError:
+        return False
+
+
+def _is_transient_replace_error(exc: OSError) -> bool:
+    """异常是否属于 Windows「目标文件被占用」类可重试失败。
+
+    非 Windows 一律 False（POSIX 的 PermissionError 是目录/文件权限问题，重试无意义）。
+    """
+    if os.name != "nt":
+        return False
+    winerror = getattr(exc, "winerror", None)
+    if winerror is not None:
+        return winerror in _TRANSIENT_REPLACE_WINERRORS
+    return isinstance(exc, PermissionError)
+
+
+def _replace_with_retry(tmp_path: str, path: str) -> None:
+    """os.replace 原子替换；Windows 短暂占用时退避重试（总等待约 0.5 秒）。"""
+    delays = _REPLACE_RETRY_DELAYS
+    for attempt in range(len(delays) + 1):
+        try:
+            os.replace(tmp_path, path)
+            return
+        except OSError as exc:
+            if attempt >= len(delays) or not _is_transient_replace_error(exc):
+                raise
+            log.debug(
+                "原子替换被占用，%.0fms 后重试 path=%s attempt=%d error=%s",
+                delays[attempt] * 1000, path, attempt + 1, exc,
+            )
+            time.sleep(delays[attempt])
+
+
+def _write_in_place_verified(path: str, data: bytes, src_digest: str) -> None:
+    """退化写入：直接覆盖目标文件（不经 rename），写后重读校验 SHA256。
+
+    用于 os.replace 被占用阻挡、而目标文件本身仍可写的情况（某些占用只阻止
+    删除/改名，不阻止写入）。任一步失败都抛异常，由调用方翻译成友好提示。
+    """
+    with open(path, "r+b") as f:
+        f.seek(0)
+        f.write(data)
+        f.truncate()
+        f.flush()
+        os.fsync(f.fileno())
+    with open(path, "rb") as f:
+        written = f.read()
+    if hashlib.sha256(written).hexdigest() != src_digest:
+        raise OSError("写入完整性校验失败：目标文件内容与原文不匹配")
+
+
+def _blocked_replace_error(
+    exc: OSError, path: str, fallback_exc: Exception
+) -> PermissionError:
+    """把「重试 + 原地覆盖都失败」的权限错误翻译成用户能照着做的提示。"""
+    return PermissionError(
+        f"无法写入 {path}：文件正被其他程序占用（如资源管理器预览窗格、同步盘或"
+        f"另一编辑器），或目录无写权限。请关闭占用它的程序后重试。"
+        f"（原始错误：{exc}；直接覆盖也失败：{fallback_exc}）"
+    )
 
 
 def read_text(path: str) -> str:
@@ -130,22 +233,39 @@ def write_text_atomic(path: str, text: str, encoding: str = "utf-8") -> None:
     1. 在目标文件同目录创建临时文件（ NamedTemporaryFile 保留扩展名便于排查）。
     2. 写入文本并 flush+fsync，确保数据刷盘（系统断电后仍可恢复）。
     3. 关闭临时文件后立即重新读取并校验 SHA256 与原文一致。
-    4. 校验通过后用 os.replace 原子替换原文件（POSIX/Windows 均为原子操作）。
-    5. 任一步骤失败：立即删除临时文件，原文件保持不变，向上抛出原始异常。
+    4. 校验通过后用 os.replace 原子替换原文件（POSIX/Windows 均为原子操作）；
+       Windows 上被短暂占用时退避重试，仍被阻挡且目标仍可写则退化为原地
+       覆盖写入（写后校验 SHA256），用户数据优先落盘。
+    5. 任一步骤失败：立即删除临时文件，原文件保持不变，向上抛出异常
+       （只读属性 / 持续被占用会给出可操作的提示文案）。
 
     编码：先 `text.encode(encoding)` 成字节，再全程按**字节**写入与校验。
     这样既不会被平台换行转换污染（内存文本里的 \\r 原样落盘），也天然覆盖
     非 UTF-8 文件（gb18030 / utf-8-sig / utf-16 的 BOM 都由编码器自己带）。
 
+    并发：同一路径的调用在进程内串行化，避免自动保存与手动保存同时写同一
+    文件时互相挡住对方的替换句柄。
+
     异常策略：与 write_text 一致，失败时抛出异常由调用方处理（保存失败时上层
     会触发兜底备份，确保数据不丢失）。
     """
+    with _path_lock(path):
+        _write_text_atomic_locked(path, text, encoding)
+
+
+def _write_text_atomic_locked(path: str, text: str, encoding: str) -> None:
+    """write_text_atomic 的实现主体（调用方已持有同路径互斥锁）。"""
     target_dir = os.path.dirname(os.path.abspath(path))
     if not target_dir:
         target_dir = os.getcwd()
     # 确保目录存在（保存到不存在的目录时给出明确错误）
     if not os.path.isdir(target_dir):
         raise FileNotFoundError(f"目标目录不存在：{target_dir}")
+    # 只读属性会稳定导致替换/写入失败，提前给明确提示（不必白等重试）
+    if _is_readonly(path):
+        raise PermissionError(
+            f"无法写入 {path}：文件带只读属性，请去掉只读属性后重试"
+        )
 
     data = text.encode(encoding)
     src_digest = hashlib.sha256(data).hexdigest()
@@ -169,13 +289,25 @@ def write_text_atomic(path: str, text: str, encoding: str = "utf-8") -> None:
         if hashlib.sha256(verified).hexdigest() != src_digest:
             raise OSError("写入完整性校验失败：临时文件内容与原文不匹配")
 
-        # 原子替换：os.replace 在同文件系统下是原子操作（POSIX rename / Win MoveFileEx）
-        os.replace(tmp_path, path)
-    except Exception:
-        # 失败兜底：清理临时文件，原文件保持不变
+        # 原子替换：os.replace 在同文件系统下是原子操作（POSIX rename / Win MoveFileEx）。
+        # Windows 上目标被其它进程/线程占用（未允许删除共享）时会报 WinError 5/32/33，
+        # 先退避重试；仍被占用则退化为原地覆盖（目标已存在且仍可写时）。
         try:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
+            _replace_with_retry(tmp_path, path)
+        except OSError as exc:
+            if not _is_transient_replace_error(exc) or not os.path.isfile(path):
+                raise
+            try:
+                _write_in_place_verified(path, data, src_digest)
+            except Exception as fallback_exc:
+                raise _blocked_replace_error(exc, path, fallback_exc) from exc
+            log.warning(
+                "原子替换被占用，已退化为原地覆盖写入 path=%s error=%s", path, exc
+            )
+    finally:
+        # 成功时临时文件已被 replace 消费（remove 抛 FileNotFoundError 即忽略）；
+        # 其余路径兜底清理临时文件，原文件要么未动、要么已完整替换/原地写入。
+        try:
+            os.remove(tmp_path)
         except OSError:
             pass
-        raise

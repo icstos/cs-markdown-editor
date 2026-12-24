@@ -28,6 +28,7 @@ open_delete_dialog / on_tab_context_action / on_sidebar_context_action
 - app._tab_helpers.tab_paths
 """
 
+import inspect
 import logging
 import os
 
@@ -69,6 +70,18 @@ def build_file_dialogs(ctx: FileDialogsEnv):
         函数（内部自行调度异步任务），故需要这一层 async 包装。
         """
         ctx.git_confirm_dialog_action(action, target)
+
+    async def _run_force_save(tab_index: int) -> None:
+        """调度「强制保存」：兼容异步（file_io_ops 实现）与同步两种 handler。
+
+        ``page.run_task`` 只接受**协程函数**（否则抛 ``TypeError: handler must be
+        a coroutine function``，用户点「强制保存」后直接报错、保存未执行）。
+        file_io_ops 的 ``force_save_doc`` 是协程函数；这里再包一层 awaitable 兼容，
+        防止装配未就绪时默认 no-op（lambda）或未来改回同步实现时再次让点击回调崩溃。
+        """
+        result = ctx.force_save_doc(tab_index)
+        if inspect.isawaitable(result):
+            await result
 
     def show_snack(msg: str):
         """SnackBar 提示（委托 services.ui_feedback.show_snack，page 从 page_ref 读取）。
@@ -175,7 +188,7 @@ def build_file_dialogs(ctx: FileDialogsEnv):
             tab_index = state.get("target_tab_index")
             page = ctx.page_ref.current
             if tab_index is not None and page is not None:
-                page.run_task(ctx.force_save_doc, tab_index)
+                page.run_task(_run_force_save, tab_index)
         elif action == "reload_external":
             # 外部修改检测：用户选择「重新加载」→ 用磁盘最新内容覆盖当前标签
             tab_index = state.get("target_tab_index")

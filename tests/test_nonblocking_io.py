@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import os
 import sys
 import threading
@@ -170,6 +171,38 @@ def test_save_as_doc_writes_off_main_thread(tmp_path, monkeypatch):
 
     assert ok is True
     assert seen == [str(new)], f"写盘路径异常：{seen}"
+
+
+def test_force_save_doc_is_async_and_runs_off_main_thread(tmp_path, monkeypatch):
+    """「强制保存」必须是协程函数（page.run_task 要求）且写盘不占主线程。
+
+    回归：force_save_doc 曾是同步函数，被 page.run_task 调度后单击「强制保存」
+    立即抛 TypeError: handler must be a coroutine function（保存未执行）。
+    """
+    target = tmp_path / "a.md"
+    target.write_text("old", encoding="utf-8")
+    ctx = _fake_ctx(tmp_path)
+    force = fio.build_file_io_ops(ctx)["force_save_doc"]
+
+    assert inspect.iscoroutinefunction(force), "force_save_doc 必须是协程函数"
+
+    real_write = fio.write_text
+    seen: list[str] = []
+
+    def spy_write(path, text, encoding="utf-8"):
+        assert threading.current_thread() is not _MAIN, "强制保存写盘在主线程执行"
+        seen.append(path)
+        return real_write(path, text, encoding=encoding)
+
+    monkeypatch.setattr(fio, "write_text", spy_write)
+    monkeypatch.setattr(fio, "write_backup", lambda *a, **kw: None)
+
+    ok = asyncio.run(force(0))
+
+    assert ok is True
+    assert seen == [str(target)], f"强制保存写盘路径异常：{seen}"
+    assert target.read_text(encoding="utf-8") == "hello"
+    assert ctx.tabs_ref.current[0]["dirty"] is False
 
 
 # ---------------------------------------------------------------------------

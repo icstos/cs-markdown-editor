@@ -114,6 +114,71 @@ def test_reload_external_switches_to_tab(tmp_path):
     ctx.select_tab.assert_called_once_with(0)
 
 
+def test_force_save_action_dispatches_async_handler():
+    """保存失败弹窗点「强制保存」：交给 run_task 的 handler 必须是协程函数。
+
+    回归：``page.run_task(ctx.force_save_doc, ...)`` 曾因 force_save_doc 是同步
+    函数直接抛 ``TypeError: handler must be a coroutine function``。
+    """
+    import asyncio
+    import inspect as _inspect
+
+    called: list[int | None] = []
+
+    async def force_save_doc(tab_index):
+        called.append(tab_index)
+        return True
+
+    class _Page:
+        def __init__(self):
+            self.coros = []
+
+        def run_task(self, handler, *args):
+            # flet 的真实约束：handler 不是协程函数直接抛 TypeError
+            if not _inspect.iscoroutinefunction(handler):
+                raise TypeError("handler must be a coroutine function")
+            self.coros.append(handler(*args))
+
+    page = _Page()
+    ctx = SimpleNamespace(
+        file_dialog={"mode": "confirm", "action": "force_save", "target_tab_index": 0},
+        set_file_dialog=MagicMock(),
+        page_ref=SimpleNamespace(current=page),
+        force_save_doc=force_save_doc,
+    )
+    cbs = build_file_dialogs(ctx)
+    cbs["on_file_dialog_confirm"]()
+
+    assert page.coros, "未调度强制保存任务"
+    asyncio.run(page.coros[0])
+    assert called == [0]
+
+
+def test_force_save_action_tolerates_sync_handler():
+    """装配未就绪时 force_save_doc 的默认实现是同步 lambda：不崩溃、不白屏。"""
+    import asyncio
+
+    class _Page:
+        def __init__(self):
+            self.coros = []
+
+        def run_task(self, handler, *args):
+            self.coros.append(handler(*args))
+
+    page = _Page()
+    ctx = SimpleNamespace(
+        file_dialog={"mode": "confirm", "action": "force_save", "target_tab_index": 0},
+        set_file_dialog=MagicMock(),
+        page_ref=SimpleNamespace(current=page),
+        force_save_doc=lambda tab_index: False,
+    )
+    cbs = build_file_dialogs(ctx)
+    cbs["on_file_dialog_confirm"]()
+
+    assert page.coros
+    asyncio.run(page.coros[0])
+
+
 # ---- 对话框按钮可读性：文字与背景对比度 ----
 def _relative_luminance(hex_color: str) -> float:
     if hex_color == "white":

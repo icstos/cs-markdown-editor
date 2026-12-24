@@ -149,6 +149,31 @@ def _persist_document(
     write_text_atomic(path, text, encoding=encoding)
     return text
 
+
+def _force_write_snapshot(
+    path: str,
+    snapshot: tuple[tuple[str, ...], str],
+    encoding: str,
+    settings: dict,
+    tab_data: dict,
+) -> None:
+    """强制保存落盘（**只在后台线程调用**）：整篇拼接 + 直接覆盖写。
+
+    保存失败弹窗的「强制保存」走这里：跳过临时文件 / SHA256 校验，直接
+    ``write_text`` 覆盖（等价用户确认后放弃原子写入）。失败时把当前内容兜底
+    备份到恢复目录（尽力而为），再由调用方给出提示。
+    """
+    text = _text_from_snapshot(snapshot)
+    try:
+        write_text(path, text, encoding=encoding)
+    except Exception:
+        try:
+            write_backup(settings, tab_data, text)
+        except Exception:
+            log.warning("强制保存失败后的兜底备份也失败 path=%s", path, exc_info=True)
+        raise
+
+
 def build_file_io_ops(ctx: FileIoEnv):
     """构造文件 IO 控制器闭包组。
 
@@ -757,12 +782,17 @@ def build_file_io_ops(ctx: FileIoEnv):
             })
             return False
 
-    def force_save_doc(tab_index: int | None = None) -> bool:
+    async def force_save_doc(tab_index: int | None = None) -> bool:
         """强制以当前编辑器内容保存（跳过原子写入与完整性校验）。
 
         保存失败弹窗中用户选择「强制保存」后调用：write_text 直接写入目标
         文件（不经临时文件/SHA256 校验）。进入此路径前，失败方已将当前
         内容自动备份到恢复目录，数据安全有兜底。
+
+        必须是**协程函数**：调用方通过 ``page.run_task`` 调度（flet 的
+        run_task 要求 handler 是 coroutine function，否则点击回调直接抛
+        ``TypeError: handler must be a coroutine function``）。整篇拼接与写盘
+        同样放后台线程（与 save_doc 一致，不阻塞 UI）。
         """
         if tab_index is None:
             tab_index = ctx.active_index_ref.current
@@ -779,13 +809,20 @@ def build_file_io_ops(ctx: FileIoEnv):
                 p = tab.get(f"{side}_path")
                 if not (tab.get(f"{side}_dirty", False) and p and doc is not None):
                     continue
+                snapshot = _capture_write_snapshot(doc)
                 try:
-                    write_text(p, _text_for_write(doc), encoding=_encoding_for_write(doc))
+                    await asyncio.to_thread(
+                        _force_write_snapshot,
+                        p,
+                        snapshot,
+                        _encoding_for_write(doc),
+                        ctx.settings,
+                        tab,
+                    )
                     doc.dirty = False
                 except Exception as e:
                     all_ok = False
                     side_label = "左侧" if side == "left" else "右侧"
-                    write_backup(ctx.settings, tab, _text_for_write(doc))
                     set_status_message(f"{side_label}强制保存失败：{e}", "error")
             if all_ok:
                 latest = list(ctx.tabs_ref.current)
@@ -804,11 +841,17 @@ def build_file_io_ops(ctx: FileIoEnv):
         path = tab.get("file_path")
         if doc is None or not path:
             return False
-        text = _text_for_write(doc)
+        snapshot = _capture_write_snapshot(doc)
         try:
-            write_text(path, text, encoding=_encoding_for_write(doc))
+            await asyncio.to_thread(
+                _force_write_snapshot,
+                path,
+                snapshot,
+                _encoding_for_write(doc),
+                ctx.settings,
+                tab,
+            )
         except Exception as e:
-            write_backup(ctx.settings, tab, text)
             set_status_message(f"强制保存失败：{e}", "error")
             ctx.show_snack(f"强制保存失败：{e}（当前内容已备份到恢复目录）")
             return False

@@ -3,9 +3,10 @@ name = "cs-markdown-editor"
 version = "0.1.0"
 description = "Typora 式段级所见即所得 Markdown 编辑器，基于 cs-ui（Flet 1.2 声明式组件）与纯 Python 原生 Markdown 解析渲染"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
-license = { text = "MIT" }
-authors = [{ name = "CSTOS" }]
+authors = [{ name = "Shawn Chen", email = "cs@cstos.com" }]
 keywords = ["markdown", "editor", "cs-ui", "flet", "wysiwyg", "typora"]
 
 dependencies = [
@@ -19,7 +20,7 @@ dependencies = [
 cs-markdown-editor = "cs_markdown_editor.bootstrap:run"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 # src 布局：开发态直接运行、pip install -e . 可编辑安装、隔离打包三种场景共存。

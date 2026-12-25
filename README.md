@@ -915,4 +915,4 @@ python tools/perf_probe.py 0 300 3000 # 交互延迟基线（含「切标签」�
 
 ## 许可证
 
-MIT
+本项目采用 [MIT 许可证](LICENSE)。

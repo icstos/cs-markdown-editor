@@ -213,3 +213,93 @@ def test_paste_plain_line_clipboard_keeps_blank_lines_and_marker():
     handle_paste_plain("# 标题\n\n段落\n")
 
     assert [line.raw for line in doc.lines] == ["A", "标题", "", "段落", "B"]
+
+
+# ---------------- HTML→Markdown：引用 / 列表内嵌块不把前缀与正文拆开 ----------------
+# 外部编辑器（Typora / Obsidian / 浏览器）复制渲染后的 Markdown 时，引用与列表项
+# 常包着 <p> / <div>：转换结果必须是「> 正文」「- 项」，不能变成「>\n正文」「-\n项」。
+
+
+def test_html_blockquote_paragraph_stays_on_quote_line():
+    html = "<blockquote><p>引用内容</p></blockquote>"
+    assert html_to_markdown(html) == "> 引用内容\n"
+
+
+def test_html_blockquote_multiple_paragraphs_all_keep_quote_prefix():
+    html = "<blockquote><p>引用一</p><p>引用二</p></blockquote>"
+    assert html_to_markdown(html) == "> 引用一\n> 引用二\n"
+
+
+def test_html_blockquote_blank_paragraph_keeps_quote_line():
+    html = "<blockquote><p>a</p><p><br></p><p>b</p></blockquote>"
+    assert html_to_markdown(html) == "> a\n>\n> b\n"
+
+
+def test_html_blockquote_br_continuation_keeps_quote_prefix():
+    assert html_to_markdown("<blockquote>a<br>b</blockquote>") == "> a\n> b\n"
+
+
+def test_html_unordered_list_paragraph_stays_on_item_line():
+    html = "<ul><li><p>项目一</p></li><li><p>项目二</p></li></ul>"
+    assert html_to_markdown(html) == "- 项目一\n- 项目二\n"
+
+
+def test_html_ordered_list_paragraph_stays_on_item_line():
+    html = "<ol><li><p>第一</p></li><li><p>第二</p></li></ol>"
+    assert html_to_markdown(html) == "1. 第一\n2. 第二\n"
+
+
+def test_html_nested_list_paragraph_keeps_proper_indent():
+    html = (
+        "<ul><li><p>项目一</p>"
+        "<ul><li><p>子项目</p></li></ul></li></ul>"
+    )
+    assert html_to_markdown(html) == "- 项目一\n  - 子项目\n"
+
+
+def test_html_list_inside_blockquote_keeps_both_prefixes():
+    html = (
+        "<blockquote><ul><li><p>项一</p></li>"
+        "<li><p>项二</p></li></ul></blockquote>"
+    )
+    assert html_to_markdown(html) == "> - 项一\n> - 项二\n"
+
+
+def test_html_loose_list_second_paragraph_indents_under_item():
+    html = "<ul><li><p>a</p><p>b</p></li></ul>"
+    assert html_to_markdown(html) == "- a\n  b\n"
+
+
+def test_vscode_div_markdown_source_quote_and_list_preserved_exactly():
+    """VS Code 复制的 Markdown 源码（div 行）按原样保留字面 > / - 行结构。"""
+    html = (
+        "<div><span>&gt;</span><span> 引用内容</span></div>"
+        "<div><span>&gt;</span></div>"
+        "<div><span>&gt;</span><span> 第二行</span></div>"
+        "<div><br></div>"
+        "<div><span>-</span><span> 项目一</span></div>"
+        "<div><span>-</span><span> 项目二</span></div>"
+    )
+    assert html_to_markdown(html) == (
+        "> 引用内容\n>\n> 第二行\n\n- 项目一\n- 项目二\n"
+    )
+
+
+def test_paste_rich_blockquote_and_list_html_creates_valid_blocks():
+    html = (
+        "<blockquote><p>引用一</p><p>引用二</p></blockquote>"
+        "<ul><li><p>项目一</p></li><li><p>项目二</p></li></ul>"
+    )
+    md = html_to_markdown(html).rstrip("\n")
+    doc = Document(lines=[_para_line("")])
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
+    handle_paste = build_cursor(ctx)["handle_paste"]
+
+    handle_paste(md)
+
+    assert [line.raw for line in doc.lines] == [
+        "> 引用一", "> 引用二", "- 项目一", "- 项目二",
+    ]
+    assert doc.lines[0].block_type == BlockType.QUOTE
+    assert doc.lines[2].block_type == BlockType.LIST_UO
+    assert all(line.raw not in (">", "-") for line in doc.lines)

@@ -4,6 +4,16 @@
 
 ## [未发布]
 
+### 2026-12-25 修复：外部编辑器复制 Markdown 粘贴后标题 / 段落之后异常多空行
+
+- 外部编辑器（VS Code / 富文本 / 浏览器）复制的 Markdown 常带标准块分隔空行；本项目
+  行模型会把空行解析为真实空段落，而 HTML→Markdown 转换器还在标题 / 段落之间额外输出
+  空行，导致粘贴后标题、段落之后多出空行。
+- 新增纯函数 `services/paste_normalize.py::normalize_pasted_markdown`：粘贴前统一
+  CRLF/CR、删除围栏块外的块分隔空行，围栏块（代码 / 公式 / frontmatter）内空行原样保留。
+- `handle_paste`（含整行剪贴板与多行分支）与 `handle_paste_plain` 接入规范化；保留
+  整行剪贴板末尾换行标记（`\n`）与整行插入语义。新增 `tests/test_paste_normalize.py` 11 条。
+
 ### 2026-12-25 修复：右键菜单「打开文件位置」「重命名」等点击无反应（静默丢事件）
 
 - 根因在 cs-ui `float_layer.py` 的复用分支：浮层宿主重渲染后，新子树只迁移了控件 `_i`，

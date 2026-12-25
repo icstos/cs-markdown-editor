@@ -35,6 +35,7 @@ import ui
 import cs_markdown_editor.parser as parser
 from cs_markdown_editor.config.settings import DEFAULT_CODE_BLOCK_LANG
 from cs_markdown_editor.models.document import BlockType
+from cs_markdown_editor.services.paste_normalize import normalize_pasted_markdown
 from cs_markdown_editor.styles import block_text_size
 from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
@@ -585,6 +586,8 @@ def build_cursor(ctx: CursorEnv):
         - 单行粘贴时 cursor_li 不变，TextField 不自动重建，需手动递增 nav_seq
           重建控件清空 Flutter 端 value（原生 TextField 已写入拼接内容）
         - 多行粘贴时 cursor_li 变化使 TextField key 变化自动重建，无需手动重建
+        - 粘贴文本先经 normalize_pasted_markdown：去掉外部 Markdown 仅作块分隔的
+          空行（否则行模型里会在标题 / 段落之后多出空段落），围栏块内空行保留
         """
         if ctx.cursor_li is None or not clip_text:
             # 防御性：重置 paste_in_progress（避免 handle_char_input 永久被拦截）
@@ -615,17 +618,26 @@ def build_cursor(ctx: CursorEnv):
                 "last_value": "",
             }
             ctx.set_cursor_field_value("")
-        ctx.push_history()
-        ctx.undo_push_pending.current = True
+        # 整行剪贴板判定先于规范化：整行复制/剪切写入的是「行 raw + 末尾换行」，
+        # 末尾换行是标记，不能被规范化顺手去掉。
+        line_clip = split_line_clipboard(clip_text)
         raw = _line_raw(line)
         off = _cursor_base(len(raw))
+        if line_clip is not None:
+            normalized = normalize_pasted_markdown("\n".join(line_clip))
+        else:
+            normalized = normalize_pasted_markdown(clip_text)
+            if not normalized:
+                # 只有空白的粘贴：与空文本粘贴一致，不产生多余空行
+                return
+        ctx.push_history()
+        ctx.undo_push_pending.current = True
         # ===== 整行剪贴板：整行插到光标所在行之前（VSCode 式） =====
         # 整行复制/剪切写入的是「行 raw + 末尾换行」；末尾换行即标记。
         # 整行插到当前行之前（不把内容拆进当前行的光标处），当前行原样保留；
         # 光标跟着原行下移 len(new_lines) 行、列位置不变。
-        line_clip = split_line_clipboard(clip_text)
         if line_clip is not None:
-            new_lines = list(parser.parse_markdown("\n".join(line_clip)).lines)
+            new_lines = list(parser.parse_markdown(normalized).lines)
             # 原地插入（切片赋值）+ notify()，避免 O(N) 列表重建
             ctx.document.lines[li:li] = new_lines
             ctx.document.notify()
@@ -633,7 +645,7 @@ def build_cursor(ctx: CursorEnv):
             ctx.suppress_blur.current = True
             _set_cursor(li + len(new_lines), off)
             return
-        parts = clip_text.split("\n")
+        parts = normalized.split("\n")
         if len(parts) == 1:
             new_raw = raw[:off] + parts[0] + raw[off:]
             _reparse_atomic(line, new_raw)
@@ -672,7 +684,13 @@ def build_cursor(ctx: CursorEnv):
         """
         if not clip_text:
             return
-        plain_text = parser.strip_markdown(clip_text)
+        is_line_clip = split_line_clipboard(clip_text) is not None
+        normalized = normalize_pasted_markdown(clip_text)
+        plain_text = parser.strip_markdown(normalized)
+        # 整行剪贴板的末尾换行是「整行插入」标记：规范化去掉空行后补回标记，
+        # 否则 Ctrl+Shift+V 会把整行内容插进当前行光标处（与原行为不符）
+        if is_line_clip and plain_text:
+            plain_text += "\n"
         handle_paste(plain_text, old_draft)
 
     def backspace_core():

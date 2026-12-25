@@ -185,8 +185,8 @@ def cursor_text_field(
         "min_lines": 1,
         "max_lines": 1,
         # 无边框、透明背景、零内边距，绝不遮挡渲染层
+        # 无边框（NoInputBorder 已无圆角概念）；flet 1.2 起 TextField.border_radius 已弃用。
         "border": ui.NoInputBorder(),
-        "border_radius": 0,
         "filled": False,
         "content_padding": ui.Padding.all(0),
         # 文字透明：输入字符不可见，仅光标可见

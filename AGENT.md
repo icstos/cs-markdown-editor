@@ -5,7 +5,7 @@
 - **定位**：对标 Typora 的光标级所见即所得（WYSIWYG）Markdown 桌面编辑器。核心能力：Stack 双层架构（底层渲染层 + 顶层透明 TextField 光标层）、像素级光标对齐（原生 OpenType 整形）、IME 友好输入、软换行 2D 视觉行布局、多文档标签、文件对比 diff、拆分编辑器（左右独立标签组，同文件副本共享 document 实时同步）、侧边栏文件树（.lnk 快捷方式支持 + 外部变化实时监测）/大纲/搜索、快捷键自定义、自动保存与崩溃恢复。
 - **技术栈与版本**：
   - Python ≥ 3.12（`requires-python`，模型层用 `StrEnum`）
-  - **cs-ui ≥ 1.2.0.dev0，< 1.3**（唯一 UI 依赖；它自带受版本约束的 flet 1.2.x。声明式原语 `@ui.component` + `use_state`/`use_effect` + `@ui.observable`/`@ui.memo`，启动 `ui.run(main)` + `page.render(App)`；`ui.DataTable` 的滚动模式已并入原独立表格扩展引擎，表格不再有独立依赖）
+  - **cs-ui ≥ 1.2.0，< 1.3**（唯一 UI 依赖；它自带受版本约束的 flet 1.2.x。声明式原语 `@ui.component` + `use_state`/`use_effect` + `@ui.observable`/`@ui.memo`，启动 `ui.run(main)` + `page.render(App)`；`ui.DataTable` 的滚动模式已并入原独立表格扩展引擎，表格不再有独立依赖）
   - Markdown 解析与 HTML 导出：纯标准库实现，零第三方依赖（`parser/_inline.py` 行内语法树 + `parser/html.py` 块级/行内渲染）
   - Pygments ≥ 2.19.0（代码块语法分词，`services/code_highlight.py`；惰性导入）
   - watchdog ≥ 4.0.0（外部修改检测，原生文件通知）
@@ -14,6 +14,8 @@
   - `ui.Row` / `ui.Column` 默认 spacing 是 8（flet 原生 10），`ui.ListView` 默认 clip_behavior 是 ANTI_ALIAS。项目里依赖原生默认值的地方都**显式传参锁住几何**（`spacing=10` / `clip_behavior=ui.ClipBehavior.HARD_EDGE`），删掉就会静默改掉全站像素。
   - 测试与探针统一 `from ui import ft`（`ui.ft` 就是 flet 模块，isinstance / 常量断言基准不变）；flet 私有 API 只在 `tests/_flet_internals.py` 一处导入。
   - 已反哺到 cs-ui 的公共能力：`ui.SearchField` / `ui.SearchFieldPalette`（行内搜索框，`views/_widgets._search_box` 消费它）、`ui.focus_ring`（实心外扩聚焦环，`styles.focus_ring` 委托它）、`ui.ObservableList`（声明式可观察列表）。改这些要同步跑 cs-ui 的 `gen_ui_registry.py`、`ui-mcp build`、`check_all.py`。
+  - **flet 1.2.0 适配口径（护栏 `tests/test_flet12_compat.py`）**：键盘事件 `e.key` 是 `ft.KeyboardKey` 枚举（与自己的字符串值相等），测试构造键盘事件用枚举键（如 `ft.KeyboardKey.ESCAPE` / `TAB`），不要用全小写字符串；组合键归一 `views/_combo.combo` 同时接受枚举与字符串。输入框边框只写 `border=ui.OutlineInputBorder(...)` / `ui.NoInputBorder()`，不得再用 `InputBorder.OUTLINE` 或 `TextField.border_radius` / `border_color` / `border_width` / `focused_border_*`（flet 1.2 弃用、1.3.0 删除）。
+  - **代码块大文件阈值归项目所有**：`views/code_block.py::_PLAIN_SIMPLE_EDIT_LINES`（80）与 `uses_simple_edit()` 是编辑器自己的性能策略；cs-ui 只保留 `CodeEditor(simple_edit=True)` 通用能力，不再提供经验阈值辅助。
 - **运行环境与前提**：Windows 优先的桌面应用；字体由 cs-ui 随包提供（`ui.core.fonts`：阿里巴巴普惠体 Regular/Bold + JetBrains Mono），本项目**不携带、不登记任何字体文件**；用户设置持久化于项目根 `settings.json`（由 `config/settings.py` 深合并管理，非源码，禁止提交改动假设）；备份目录由 `services/backup.py` 管理。
 
 ## 2. 任务-目录-文档映射表

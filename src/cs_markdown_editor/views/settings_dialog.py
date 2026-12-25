@@ -291,7 +291,7 @@ def _dropdown_row(
         controls=[
             ui.Text(label, width=_LABEL_W, size=13, color=c.text),
             ui.Dropdown(
-                options=[ui.dropdown.Option(o) for o in options],
+                options=[ui.DropdownOption(key=o, text=o) for o in options],
                 value=value, expand=True,
                 on_select=lambda e: on_select(e.control.value),
             ),

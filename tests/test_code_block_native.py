@@ -609,7 +609,7 @@ def test_flet_code_editor_dependency_removed():
 # 故缩进由组件自行写入，并把这随后的失焦当遍历副作用处理——本组测试锁定该行为。
 
 
-def _key_event(key: str) -> types.SimpleNamespace:
+def _key_event(key: str | ft.KeyboardKey) -> types.SimpleNamespace:
     return types.SimpleNamespace(key=key)
 
 
@@ -1578,7 +1578,7 @@ def test_escape_key_exits_edit_mode():
     with _rendered(blur=blur_rec) as h:
         _enter_edit(h)
         assert _edit_fields(h), "前置条件：应已进入编辑态"
-        _press(h, _edit_listener(h), "escape")
+        _press(h, _edit_listener(h), ft.KeyboardKey.ESCAPE)
         assert not _edit_fields(h), "Esc 未退出编辑态"
         assert _code_text(h) is not None, "Esc 后应回到高亮浏览态"
     assert blur_rec.calls == [(0,)], f"Esc 退出应转发 on_code_blur，实得 {blur_rec.calls}"
@@ -1589,7 +1589,7 @@ def test_escape_key_does_not_touch_document():
     change_rec = _Recorder()
     with _rendered(change=change_rec) as h:
         _enter_edit(h)
-        _press(h, _edit_listener(h), "escape")
+        _press(h, _edit_listener(h), ft.KeyboardKey.ESCAPE)
     assert change_rec.calls == [], f"Esc 不应改写文档，实得 {change_rec.calls}"
 
 
@@ -1652,7 +1652,7 @@ def test_rebuilt_row_without_pending_request_stays_in_browse_mode():
     with _rendered(enter_seq=1, enter_off=0, consumed=consumed) as h:
         assert _edit_fields(h), "前置条件：应已进入编辑态"
         assert consumed.calls, "前置条件：应已回报兑现"
-        _press(h, _edit_listener(h), "escape")
+        _press(h, _edit_listener(h), ft.KeyboardKey.ESCAPE)
 
     # ② 重建（等价于滚回渲染窗口）：父层已作废请求 → 下发 0
     with _rendered(enter_seq=0, enter_off=None) as h2:
@@ -1670,7 +1670,7 @@ def test_enter_request_is_not_reconsumed_by_unrelated_rerenders():
     """
     with _rendered(enter_seq=1, enter_off=0) as h:
         assert _edit_fields(h), "前置条件：应已进入编辑态"
-        _press(h, _edit_listener(h), "escape")
+        _press(h, _edit_listener(h), ft.KeyboardKey.ESCAPE)
         assert not _edit_fields(h), "前置条件：Esc 应已退出编辑态"
         # 两次与请求无关的重渲染（折叠 → 展开）：序号未变 → 不得重新进入
         h.interact(
@@ -1857,7 +1857,7 @@ def test_push_updates_the_known_client_text():
     with _rendered(change=lambda li, v: _doc_editor(holder[0])(li, v), on_line=holder.append) as h:
         _enter_edit(h)
         _caret(h, _edit_fields(h)[0], 0, 0)
-        _press(h, _edit_listener(h), "tab")
+        _press(h, _edit_listener(h), ft.KeyboardKey.TAB)
         indented = holder[0].segments[0].text
         assert _edit_doc(h) == indented, "前置条件：缩进后应已下发给客户端"
 
@@ -1892,7 +1892,7 @@ def test_app_rewritten_text_is_echoed_to_client():
         before = _edit_doc(h)
         del h.session.sent[:]
         # Tab 缩进：改写由组件发起（我方），必须下发到客户端
-        _press(h, _edit_listener(h), "tab")
+        _press(h, _edit_listener(h), ft.KeyboardKey.TAB)
         after = holder[0].segments[0].text
         assert after != before, "前置条件：Tab 应改写文档文本"
         assert after in _value_pushes(h), (

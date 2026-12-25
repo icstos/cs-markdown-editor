@@ -14,7 +14,8 @@
 ``code_field_ref``、进入编辑的一次性请求（``enter_seq``/``enter_off``）都与旧实现
 一致，``views/editor/_fence.py`` 与 ``views/key_bindings.py`` 无需改动。
 测试里引用的 ``_HEADER_H`` / ``_COMMON_LANGS`` / ``_span_style`` 等仍从本模块导出，
-但事实源在 cs-ui，避免两份常量各自漂移。
+但事实源在 cs-ui，避免两份常量各自漂移；``_PLAIN_SIMPLE_EDIT_LINES`` 则是编辑器
+自己的大文件阈值策略（cs-ui 只保留 ``simple_edit`` 通用能力，不内置应用侧经验值）。
 """
 
 from __future__ import annotations
@@ -69,7 +70,10 @@ _editor_impl = _code.CodeEditor
 # ---- 测试 / 项目内的事实源别名（唯一定义在 cs-ui） ----
 _CODE_LINE_HEIGHT = _code.LINE_HEIGHT
 _HEADER_H = _code._HEADER_H
-_PLAIN_SIMPLE_EDIT_LINES = _code._PLAIN_SIMPLE_EDIT_LINES
+#: 纯文本大文件编辑态改用单层可见编辑框的行数阈值。
+#: 阈值是编辑器自己的策略（多大的大文件才放弃编辑态高亮），cs-ui 只提供
+#: ``CodeEditor(simple_edit=True)`` 这个通用能力，不再内置应用侧的经验值。
+_PLAIN_SIMPLE_EDIT_LINES = 80
 _COMMON_LANGS: list[tuple[str, str]] = list(COMMON_LANGUAGES)
 _lang_display = lang_display
 _lang_entries = lang_entries
@@ -131,8 +135,13 @@ def _caret_offset_in_code(
 
 
 def uses_simple_edit(is_plain_doc: bool, line_count: int) -> bool:
-    """纯文本大文件编辑态走单层可见编辑框（性能关键分支）。"""
-    return _code.uses_simple_edit(is_plain_doc, line_count)
+    """纯文本大文件编辑态走单层可见编辑框（性能关键分支）。
+
+    叠层每次击键都要逐行重建高亮（约 0.8ms/行），超过阈值后让 Flutter 自己
+    排版可见文字，击键成本与行数无关；代价是编辑期间没有语法高亮与行号，
+    退出编辑立即恢复。
+    """
+    return bool(is_plain_doc) and line_count > _PLAIN_SIMPLE_EDIT_LINES
 
 
 def diff_line_palette(c, side: int) -> dict[str, tuple[str, str]]:

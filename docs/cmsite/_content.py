@@ -352,8 +352,8 @@ class TechItem:
 
 
 TECH_STACK: tuple[TechItem, ...] = (
-    TechItem("cs-ui", "1.2 dev", "唯一 UI 门面：flet 1.2 声明式原语 + 公共组件"),
-    TechItem("flet", "1.2 dev", "声明式 UI：@ft.component / use_state / observable / memo"),
+    TechItem("cs-ui", "1.2.0", "唯一 UI 门面：flet 1.2 声明式原语 + 公共组件"),
+    TechItem("flet", "1.2.0", "声明式 UI：@ft.component / use_state / observable / memo"),
     TechItem("font_shaper", "内置", "原生 OpenType 整形：自己解析字体 cmap / hmtx / GSUB / GPOS，零第三方依赖"),
     TechItem("Pygments", ">= 2.19", "代码分词，未知语言回退纯文本"),
     TechItem("image_size", "内置", "原生读图片格式与尺寸：只读文件头，不解码、不依赖图像库"),
@@ -369,7 +369,7 @@ pip install -e .
 python main.py
 
 # 方式二：只装运行时依赖
-pip install "cs-ui>=1.2.0.dev0,<1.3" pygments watchdog
+pip install "cs-ui>=1.2.0,<1.3" pygments watchdog
 python main.py"""
 
 # ---------------------------------------------------------------------------

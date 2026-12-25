@@ -131,7 +131,7 @@ def FileActionDialog(
                     hint_text=input_hint,
                     label=input_label,
                     dense=True,
-                    border=ui.InputBorder.OUTLINE,
+                    border=ui.OutlineInputBorder(),
                     text_size=13,
                     text_style=ui.TextStyle(font_family=FONT_MAIN),
                     autofocus=True,

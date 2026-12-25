@@ -142,8 +142,7 @@ def PresetEditor(
                             text_size=12,
                             dense=True,
                             autofocus=True,
-                            border=ui.InputBorder.OUTLINE,
-                            border_radius=Radius.MD,
+                            border=ui.OutlineInputBorder(border_radius=Radius.MD),
                             content_padding=ui.Padding.symmetric(
                                 horizontal=Spacing.MD, vertical=Spacing.SM,
                             ),
@@ -213,8 +212,7 @@ def PresetEditor(
                     text_style=field_style,
                     text_size=12,
                     dense=True,
-                    border=ui.InputBorder.OUTLINE,
-                    border_radius=Radius.MD,
+                    border=ui.OutlineInputBorder(border_radius=Radius.MD),
                     content_padding=ui.Padding.symmetric(
                         horizontal=Spacing.MD, vertical=Spacing.SM,
                     ),

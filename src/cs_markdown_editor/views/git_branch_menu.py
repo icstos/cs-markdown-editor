@@ -130,8 +130,7 @@ def GitBranchMenu(
                             value=new_name,
                             hint_text="新分支名称，如 feature/git-panel",
                             dense=True,
-                            border=ui.InputBorder.OUTLINE,
-                            border_radius=Radius.MD,
+                            border=ui.OutlineInputBorder(border_radius=Radius.MD),
                             text_size=12,
                             content_padding=ui.Padding.symmetric(
                                 horizontal=Spacing.MD, vertical=Spacing.MD

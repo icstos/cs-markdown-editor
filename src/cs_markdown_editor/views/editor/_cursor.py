@@ -586,8 +586,9 @@ def build_cursor(ctx: CursorEnv):
         - 单行粘贴时 cursor_li 不变，TextField 不自动重建，需手动递增 nav_seq
           重建控件清空 Flutter 端 value（原生 TextField 已写入拼接内容）
         - 多行粘贴时 cursor_li 变化使 TextField key 变化自动重建，无需手动重建
-        - 粘贴文本先经 normalize_pasted_markdown：去掉外部 Markdown 仅作块分隔的
-          空行（否则行模型里会在标题 / 段落之后多出空段落），围栏块内空行保留
+        - 粘贴文本先经 normalize_pasted_markdown：只统一换行符，**保留来源里的
+          原生空行**（空行解析为真实空段落）；异常多空行已在 HTML→Markdown
+          转换层修正（块边界不再无条件插空行）
         """
         if ctx.cursor_li is None or not clip_text:
             # 防御性：重置 paste_in_progress（避免 handle_char_input 永久被拦截）
@@ -684,12 +685,14 @@ def build_cursor(ctx: CursorEnv):
         """
         if not clip_text:
             return
-        is_line_clip = split_line_clipboard(clip_text) is not None
-        normalized = normalize_pasted_markdown(clip_text)
+        line_clip = split_line_clipboard(clip_text)
+        # 整行剪贴板的末尾换行是「整行插入」标记，不属于正文：先拆掉标记再规范化，
+        # 保留正文里的原生空行，最后把标记补回（否则 Ctrl+Shift+V 会把整行内容
+        # 插进当前行光标处，或把末尾空行吃掉 / 多加）
+        content = "\n".join(line_clip) if line_clip is not None else clip_text
+        normalized = normalize_pasted_markdown(content)
         plain_text = parser.strip_markdown(normalized)
-        # 整行剪贴板的末尾换行是「整行插入」标记：规范化去掉空行后补回标记，
-        # 否则 Ctrl+Shift+V 会把整行内容插进当前行光标处（与原行为不符）
-        if is_line_clip and plain_text:
+        if line_clip is not None and plain_text:
             plain_text += "\n"
         handle_paste(plain_text, old_draft)
 

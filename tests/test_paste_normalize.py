@@ -1,9 +1,11 @@
-"""粘贴 Markdown 空行规范化测试。
+"""粘贴 Markdown 空行语义测试（保留原生空行 + 不凭空制造空行）。
 
-外部编辑器（VS Code / 浏览器 / Typora）复制的 Markdown 常带标准块分隔空行
-（标题之后、段落之后）。本编辑器是行模型，空行会渲染成真实空段落，表现为
-「多出来的空行」。粘贴规范化只删除围栏块之外的空行，围栏内（代码 / 公式 /
-frontmatter）原样保留。
+背景：
+1. 外部编辑器复制的 Markdown 原生空行（标题 / 段落 / 代码块之间或内部）必须
+   原样保留，不能被粘贴流程抹掉；
+2. 「异常多空行」的真正来源是 HTML→Markdown 转换器此前在每个块边界无条件插
+   双换行（无论来源有没有空行）。转换器现改为块边界只保证单换行，源里的空块
+   （VS Code 的 ``<div><br></div>``、富文本的 ``<p><br></p>``）才产生空行。
 """
 
 from __future__ import annotations
@@ -20,39 +22,25 @@ from cs_markdown_editor.views.editor._cursor import build_cursor
 from tests.test_paste import _make_ctx, _para_line
 
 
-# ---------------- 纯规范化 ----------------
+# ---------------- 纯规范化：只统一换行符，保留原生空行 ----------------
 
 
-def test_strips_block_separator_blank_lines_after_heading_and_paragraphs():
+def test_normalize_preserves_native_blank_lines():
     text = "# 标题\n\n段落一\n\n段落二\n\n## 小标题\n\n- 项一\n- 项二"
-    assert normalize_pasted_markdown(text) == (
-        "# 标题\n段落一\n段落二\n## 小标题\n- 项一\n- 项二"
-    )
+    assert normalize_pasted_markdown(text) == text
 
 
-def test_normalizes_crlf_and_whitespace_only_lines():
-    assert normalize_pasted_markdown("# H\r\n\r\n  \r\npara\r\n") == "# H\npara"
+def test_normalize_preserves_multiple_consecutive_blank_lines():
+    assert normalize_pasted_markdown("a\n\n\nb") == "a\n\n\nb"
 
 
-def test_preserves_blank_lines_inside_code_fence():
+def test_normalize_crlf_to_lf_and_keeps_blank_lines():
+    assert normalize_pasted_markdown("# H\r\n\r\npara\r\n") == "# H\n\npara\n"
+
+
+def test_normalize_preserves_code_fence_internal_blank_lines():
     text = "```py\nprint(1)\n\nprint(2)\n```\n\n段落\n"
-    assert normalize_pasted_markdown(text) == (
-        "```py\nprint(1)\n\nprint(2)\n```\n段落"
-    )
-
-
-def test_preserves_blank_lines_inside_tilde_fence_and_math_fence():
-    tilde = "~~~\nline1\n\nline2\n~~~\n\npara"
-    assert normalize_pasted_markdown(tilde) == "~~~\nline1\n\nline2\n~~~\npara"
-    math = "$$\na(x)\n\n+b(x)\n$$\n\npara"
-    assert normalize_pasted_markdown(math) == "$$\na(x)\n\n+b(x)\n$$\npara"
-
-
-def test_preserves_blank_lines_inside_frontmatter():
-    text = "---\ntitle: x\n\ntags: []\n---\n\n# 标题\n\n段落"
-    assert normalize_pasted_markdown(text) == (
-        "---\ntitle: x\n\ntags: []\n---\n# 标题\n段落"
-    )
+    assert normalize_pasted_markdown(text) == text
 
 
 def test_only_blank_text_normalizes_to_empty():
@@ -60,19 +48,89 @@ def test_only_blank_text_normalizes_to_empty():
     assert normalize_pasted_markdown("") == ""
 
 
+# ---------------- HTML→Markdown：块边界不凭空造空行，源空行保留 ----------------
+
+
+def test_html_blocks_do_not_inject_blank_lines():
+    html = "<h1>标题</h1><p>段落一</p><p>段落二</p>"
+    assert html_to_markdown(html) == "# 标题\n段落一\n段落二\n"
+
+
+def test_html_vscode_line_divs_without_blank_keep_no_blank():
+    html = "<div># 标题</div><div>段落一</div><div>段落二</div>"
+    assert html_to_markdown(html) == "# 标题\n段落一\n段落二\n"
+
+
+def test_html_blank_div_preserves_one_blank_line():
+    html = (
+        "<div># 标题</div><div><br></div>"
+        "<div>段落一</div><div><br></div><div>段落二</div>"
+    )
+    assert html_to_markdown(html) == "# 标题\n\n段落一\n\n段落二\n"
+
+
+def test_html_consecutive_blank_divs_preserve_all_blank_lines():
+    html = "<div>a</div><div><br></div><div><br></div><div>b</div>"
+    assert html_to_markdown(html) == "a\n\n\nb\n"
+
+
+def test_html_p_blank_preserves_blank_line():
+    html = "<p>a</p><p><br></p><p>b</p>"
+    assert html_to_markdown(html) == "a\n\nb\n"
+
+
+def test_html_nested_vscode_div_wrapper_preserves_structure():
+    html = (
+        "<div><div><span># 标题</span></div><div><br></div>"
+        "<div><span>段落一</span></div></div>"
+    )
+    assert html_to_markdown(html) == "# 标题\n\n段落一\n"
+
+
+def test_html_pre_keeps_internal_blank_lines_and_no_extra_blocks():
+    html = "<p>a</p><pre><code class=\"language-py\">x\n\n  y</code></pre><p>z</p>"
+    assert html_to_markdown(html) == "a\n```py\nx\n\n  y\n```\nz\n"
+
+
+def test_html_list_and_quote_single_newline_boundaries():
+    html = "<p>a</p><ul><li>x</li><li>y</li></ul><blockquote>q</blockquote><p>b</p>"
+    assert html_to_markdown(html) == "a\n- x\n- y\n> q\nb\n"
+
+
+def test_html_table_single_newline_boundary():
+    html = (
+        "<p>a</p><table><tr><th>h1</th><th>h2</th></tr>"
+        "<tr><td>1</td><td>2</td></tr></table><p>b</p>"
+    )
+    assert html_to_markdown(html) == "a\n| h1 | h2 |\n| --- | --- |\n| 1 | 2 |\nb\n"
+
+
 # ---------------- 接入 handle_paste ----------------
 
 
-def test_paste_external_markdown_has_no_extra_blank_lines():
+def test_paste_external_markdown_preserves_native_blank_lines():
     doc = Document(lines=[_para_line("")])
     ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("# 标题\n\n段落一\n\n段落二")
 
-    assert [line.raw for line in doc.lines] == ["# 标题", "段落一", "段落二"]
+    assert [line.raw for line in doc.lines] == [
+        "# 标题", "", "段落一", "", "段落二",
+    ]
     assert doc.lines[0].block_type == BlockType.HEADING
-    assert all(line.block_type != BlockType.BLANK for line in doc.lines)
+    assert doc.lines[1].block_type == BlockType.BLANK
+    assert doc.lines[3].block_type == BlockType.BLANK
+
+
+def test_paste_external_markdown_keeps_multiple_consecutive_blank_lines():
+    doc = Document(lines=[_para_line("")])
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
+    handle_paste = build_cursor(ctx)["handle_paste"]
+
+    handle_paste("a\n\n\nb")
+
+    assert [line.raw for line in doc.lines] == ["a", "", "", "b"]
 
 
 def test_paste_html_from_rich_editor_has_no_extra_blank_lines():
@@ -87,8 +145,11 @@ def test_paste_html_from_rich_editor_has_no_extra_blank_lines():
     assert [line.raw for line in doc.lines] == ["# 标题", "段落一", "段落二"]
 
 
-def test_paste_vscode_line_div_html_has_no_extra_blank_lines():
-    html = "<div># 标题</div><div>段落一</div><div>段落二</div>"
+def test_paste_vscode_line_div_html_preserves_blank_lines_from_source():
+    html = (
+        "<div># 标题</div><div><br></div>"
+        "<div>段落一</div><div><br></div><div>段落二</div>"
+    )
     md = html_to_markdown(html).rstrip("\n")
     doc = Document(lines=[_para_line("")])
     ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
@@ -96,25 +157,59 @@ def test_paste_vscode_line_div_html_has_no_extra_blank_lines():
 
     handle_paste(md)
 
-    assert [line.raw for line in doc.lines] == ["# 标题", "段落一", "段落二"]
+    assert [line.raw for line in doc.lines] == [
+        "# 标题", "", "段落一", "", "段落二",
+    ]
 
 
-def test_paste_crlf_markdown_no_carriage_return_or_blank_lines():
+def test_paste_crlf_markdown_preserves_blank_lines():
     doc = Document(lines=[_para_line("")])
     ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("# H\r\n\r\npara")
 
-    assert [line.raw for line in doc.lines] == ["# H", "para"]
+    assert [line.raw for line in doc.lines] == ["# H", "", "para"]
     assert all("\r" not in line.raw for line in doc.lines)
 
 
-def test_paste_trailing_newline_line_clipboard_collapses_blank_separators():
+def test_paste_trailing_newline_line_clipboard_keeps_blank_lines():
     doc = Document(lines=[_para_line("A"), _para_line("B")])
     ctx, _calls = _make_ctx(doc, cursor_li=1, base=1)
     handle_paste = build_cursor(ctx)["handle_paste"]
 
     handle_paste("# H\n\npara\n")
 
-    assert [line.raw for line in doc.lines] == ["A", "# H", "para", "B"]
+    assert [line.raw for line in doc.lines] == ["A", "# H", "", "para", "B"]
+
+
+def test_paste_no_blank_source_has_no_blank_lines():
+    doc = Document(lines=[_para_line("")])
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
+    handle_paste = build_cursor(ctx)["handle_paste"]
+
+    handle_paste("# 标题\n段落一\n段落二")
+
+    assert [line.raw for line in doc.lines] == ["# 标题", "段落一", "段落二"]
+    assert all(line.block_type != BlockType.BLANK for line in doc.lines)
+
+def test_paste_plain_preserves_native_blank_lines():
+    """Ctrl+Shift+V 剥离语法标记，但不丢原生空行。"""
+    doc = Document(lines=[_para_line("")])
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
+    handle_paste_plain = build_cursor(ctx)["handle_paste_plain"]
+
+    handle_paste_plain("# 标题\n\n**粗体** 段落")
+
+    assert [line.raw for line in doc.lines] == ["标题", "", "粗体 段落"]
+
+
+def test_paste_plain_line_clipboard_keeps_blank_lines_and_marker():
+    """整行剪贴板（末尾换行）纯文本粘贴：保留正文空行，标记不丢失也不多补。"""
+    doc = Document(lines=[_para_line("A"), _para_line("B")])
+    ctx, _calls = _make_ctx(doc, cursor_li=1, base=0)
+    handle_paste_plain = build_cursor(ctx)["handle_paste_plain"]
+
+    handle_paste_plain("# 标题\n\n段落\n")
+
+    assert [line.raw for line in doc.lines] == ["A", "标题", "", "段落", "B"]

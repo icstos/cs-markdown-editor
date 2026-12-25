@@ -68,10 +68,14 @@ class HTMLToMarkdown(HTMLParser):
         self._pre_written = False         # <pre> ``` 围栏是否已写入
 
     def result(self) -> str:
-        """返回转换后的 Markdown 文本。"""
+        """返回转换后的 Markdown 文本。
+
+        不压缩连续空行：来源 HTML 里的每个空行（如 VS Code 的
+        ``<div><br></div>``、富文本的 ``<p><br></p>``）都要原样保留。
+        """
         text = "".join(self._out)
-        # 清理多余空行（3+ 连续换行压为 2 个）
-        text = re.sub(r"\n{3,}", "\n\n", text)
+        if not text.strip():
+            return ""
         return text.strip() + "\n"
 
     # ---- 标签处理 ----
@@ -163,6 +167,7 @@ class HTMLToMarkdown(HTMLParser):
         # 标题
         if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
             self._flush_block()
+            self._ensure_newline()
             level = int(tag[1])
             self._out.append("#" * level + " ")
             return
@@ -170,6 +175,7 @@ class HTMLToMarkdown(HTMLParser):
         # 段落 / div
         if tag in ("p", "div", "section", "article", "header", "footer"):
             self._flush_block()
+            self._ensure_newline()
             return
 
         # 换行 <br>：Markdown 行内换行（单 \n，块内分行）
@@ -182,8 +188,8 @@ class HTMLToMarkdown(HTMLParser):
         # 分割线
         if tag == "hr":
             self._flush_block()
-            self._strip_trailing_spaces()
-            self._out.append("\n---\n")
+            self._ensure_newline()
+            self._out.append("---\n")
             self._block_pending = True
             return
 
@@ -196,20 +202,22 @@ class HTMLToMarkdown(HTMLParser):
 
         if tag == "li":
             self._flush_block()
+            self._ensure_newline()
             if self._list_stack:
                 item = self._list_stack[-1]
                 indent = "  " * (len(self._list_stack) - 1)
                 if item["type"] == "ol":
                     item["counter"] += 1
-                    self._out.append(f"\n{indent}{item['counter']}. ")
+                    self._out.append(f"{indent}{item['counter']}. ")
                 else:
-                    self._out.append(f"\n{indent}- ")
+                    self._out.append(f"{indent}- ")
             return
 
         # 引用
         if tag == "blockquote":
             self._flush_block()
-            self._out.append("\n> ")
+            self._ensure_newline()
+            self._out.append("> ")
             return
 
         # 表格
@@ -244,7 +252,8 @@ class HTMLToMarkdown(HTMLParser):
                 # 确保 ``` 开始围栏已写入（空 <pre> 或仅有标签无数据时）
                 if not self._pre_written:
                     self._write_pre_start()
-                self._out.append("\n```\n")
+                self._ensure_newline()
+                self._out.append("```\n")
                 self._pre_written = False
                 self._pre_lang = ""
                 self._block_pending = True
@@ -288,7 +297,7 @@ class HTMLToMarkdown(HTMLParser):
 
         # 标题结束
         if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            self._out.append("\n")
+            self._ensure_newline()
             self._block_pending = True
             return
 
@@ -310,7 +319,7 @@ class HTMLToMarkdown(HTMLParser):
 
         # 引用结束
         if tag == "blockquote":
-            self._out.append("\n")
+            self._ensure_newline()
             self._block_pending = True
             return
 
@@ -363,33 +372,29 @@ class HTMLToMarkdown(HTMLParser):
                 self._out.append(text)
 
     def _flush_block(self):
-        """刷新待输出的块级换行：确保块间有双换行（空行分隔）。
+        """刷新待输出的块级换行：块之间只保证**一个**换行。
 
-        检查 _out 末尾的换行数，不足 2 个则补齐。
+        不凭空插入空行：来源里的空行（如 VS Code ``<div><br></div>``、
+        富文本 ``<p><br></p>``）已由 ``<br>`` 产生换行，会原样保留；
+        标题 / 段落相邻但源里没有空行时，粘贴后也不会多出空段落。
         """
         if not self._block_pending:
             return
         self._block_pending = False
         if not self._out:
             return
-        # 合并末尾若干元素检查换行状态（_out 是字符串列表，单看末元素会误判）
-        tail = "".join(self._out[-6:])
-        # 去除尾部空格/制表符（不影响换行判定）
-        tail_stripped = tail.rstrip(" \t")
-        if not tail_stripped:
+        self._ensure_newline()
+
+    def _ensure_newline(self):
+        """确保输出末尾是一个换行（清掉尾随空格；空输出不加）。"""
+        if not self._out:
             return
-        # 计算末尾连续换行数
-        nl_count = 0
-        for ch in reversed(tail_stripped):
-            if ch == "\n":
-                nl_count += 1
-            else:
-                break
-        # 块间需 2 个换行（空行分隔），不足则补齐
-        if nl_count < 2:
-            # 先清除末尾多余空格
-            self._strip_trailing_spaces()
-            self._out.append("\n" * (2 - nl_count))
+        self._strip_trailing_spaces()
+        if not self._out:
+            return
+        tail = "".join(self._out[-6:])
+        if not tail.endswith("\n"):
+            self._out.append("\n")
 
     def _strip_trailing_spaces(self):
         """去除 _out 末尾元素的尾部空格/制表符（不触碰换行符）。"""
@@ -406,7 +411,8 @@ class HTMLToMarkdown(HTMLParser):
     def _write_pre_start(self):
         """写入 <pre> 代码块的 ``` 开始围栏（含语言标识）。"""
         lang = self._pre_lang or ""
-        self._out.append(f"\n```{lang}\n")
+        self._ensure_newline()
+        self._out.append(f"```{lang}\n")
         self._pre_written = True
 
     def _render_table(self):
@@ -420,7 +426,8 @@ class HTMLToMarkdown(HTMLParser):
         if col_count == 0:
             return
         # 表头行
-        self._out.append("\n| " + " | ".join(header) + " |\n")
+        self._ensure_newline()
+        self._out.append("| " + " | ".join(header) + " |\n")
         # 分隔行
         self._out.append("| " + " | ".join(["---"] * col_count) + " |\n")
         # 数据行

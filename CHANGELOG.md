@@ -4,15 +4,17 @@
 
 ## [未发布]
 
-### 2026-12-25 修复：外部编辑器复制 Markdown 粘贴后标题 / 段落之后异常多空行
+### 2026-12-25 修复：外部编辑器复制 Markdown 粘贴后空行异常（多空行 / 空行丢失）
 
-- 外部编辑器（VS Code / 富文本 / 浏览器）复制的 Markdown 常带标准块分隔空行；本项目
-  行模型会把空行解析为真实空段落，而 HTML→Markdown 转换器还在标题 / 段落之间额外输出
-  空行，导致粘贴后标题、段落之后多出空行。
-- 新增纯函数 `services/paste_normalize.py::normalize_pasted_markdown`：粘贴前统一
-  CRLF/CR、删除围栏块外的块分隔空行，围栏块（代码 / 公式 / frontmatter）内空行原样保留。
-- `handle_paste`（含整行剪贴板与多行分支）与 `handle_paste_plain` 接入规范化；保留
-  整行剪贴板末尾换行标记（`\n`）与整行插入语义。新增 `tests/test_paste_normalize.py` 11 条。
+- **异常多空行的根因**：`services/html_to_markdown.py` 在每个块边界（标题 / 段落 / div 行）
+  无条件补双换行，即使来源文本没有空行 → 粘贴后标题、段落之后凭空多出空段落。
+  现改为块边界只保证单换行；来源里的空块（VS Code `<div><br></div>`、富文本
+  `<p><br></p>`）与 `<br><br>` 才产生空行，连续空块按原数量保留（不再压缩 3+ 换行）。
+- **保留原生空行**：`services/paste_normalize.py::normalize_pasted_markdown` 只统一
+  CRLF/CR（纯空白文本归一为空），不再删除围栏块之外的任何空行；外部复制的标题 /
+  段落 / 代码围栏间与围栏内空行、连续多空行全部原样保留。
+- `handle_paste`（整行剪贴板与多行分支）与 `handle_paste_plain` 保持整行剪贴板末尾
+  换行标记语义，同时不丢正文空行；`tests/test_paste_normalize.py` 重写为 23 条覆盖上述场景。
 
 ### 2026-12-25 修复：右键菜单「打开文件位置」「重命名」等点击无反应（静默丢事件）
 

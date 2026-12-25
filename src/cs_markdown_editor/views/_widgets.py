@@ -6,12 +6,19 @@
 """
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import ui
 
-from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO, Radius, Spacing, focus_ring
+from cs_markdown_editor.styles import (
+    FONT_MAIN,
+    FONT_MONO,
+    Colors,
+    Radius,
+    Spacing,
+    focus_ring,
+)
 from cs_markdown_editor.views._menu_items import menu_item, menu_separator
 from cs_markdown_editor.views.native_scope import native_focus_hooks
 
@@ -253,8 +260,55 @@ def _drop_allowed(src: str, dst_dir: str) -> bool:
     return True
 
 
-def _drag_feedback(name: str, icon_name: str, icon_color, c) -> ui.Control:
-    """拖拽时跟随指针的紧凑预览标签（图标 + 名称）。"""
+def _drop_payload(payload: Sequence[str], dst_dir: str | None) -> tuple[str, ...]:
+    """拖拽载荷中实际可落入目标目录的项（去重，保持载荷顺序）。
+
+    规则（与 move_path 校验一致，UI 层提前判断控制高亮与落点）：
+    - 目标落在任一待拖文件夹自身或子目录内 → 整组拒绝（避免其余项散落 / 循环移动）；
+    - 已在目标目录中的项跳过；非法目标（dst_dir=None / 非目录）拒绝；
+    - 其余项逐个按 ``_drop_allowed`` 过滤，返回可移动子集。
+    """
+    if not dst_dir or not payload:
+        return ()
+    dst_abs = os.path.abspath(dst_dir)
+    dst_nc = os.path.normcase(dst_abs)
+    for src in payload:
+        try:
+            src_abs = os.path.abspath(src)
+        except OSError:
+            continue
+        if os.path.isdir(src_abs):
+            src_nc = os.path.normcase(src_abs)
+            if dst_nc == src_nc or dst_nc.startswith(src_nc + os.sep):
+                return ()
+    seen: set[str] = set()
+    targets: list[str] = []
+    for src in payload:
+        try:
+            key = os.path.normcase(os.path.abspath(src))
+        except OSError:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        if _drop_allowed(src, dst_dir):
+            targets.append(src)
+    return tuple(targets)
+
+
+def _drag_feedback(
+    name: str,
+    icon_name: str,
+    icon_color: str,
+    c: Colors,
+    *,
+    count: int = 1,
+) -> ui.Control:
+    """拖拽时跟随指针的紧凑预览标签：单项显示图标 + 名称，多选显示数量摘要。"""
+    multi = count > 1
+    label = f"{count} 个项目" if multi else name
+    icon = ui.Icons.FILE_COPY if multi else icon_name
+    color = c.link if multi else icon_color
     return ui.Container(
         bgcolor=ui.Colors.with_opacity(0.95, c.surface),
         border=ui.Border.all(1, c.border),
@@ -262,12 +316,13 @@ def _drag_feedback(name: str, icon_name: str, icon_color, c) -> ui.Control:
         padding=ui.Padding.symmetric(horizontal=10, vertical=5),
         content=ui.Row(
             controls=[
-                ui.Icon(icon_name, size=13, color=icon_color),
+                ui.Icon(icon, size=13, color=color),
                 ui.Text(
-                    name,
+                    label,
                     size=12,
                     color=c.text,
                     font_family=FONT_MAIN,
+                    weight=ui.FontWeight.W_600 if multi else ui.FontWeight.NORMAL,
                     max_lines=1,
                     overflow=ui.TextOverflow.ELLIPSIS,
                 ),
@@ -282,15 +337,16 @@ def _wrap_draggable(
     row: ui.Control,
     ghost: ui.Control,
     feedback: ui.Control,
-    drag_registry: dict,
-    path: str,
+    drag_registry: dict[int, tuple[str, ...]],
+    payload: Sequence[str],
     key: str | None = None,
 ) -> ui.Draggable:
     """将文件树行包装为可拖拽项。
 
     - content_when_dragging：拖起后原位置显示半透明占位（VSCode 直觉）；
-    - drag_registry：id(Draggable) → 路径，DragTarget 事件经 e.src 反查源路径
-      （拖拽会话期间行不重建，id 映射稳定）；
+    - drag_registry：id(Draggable) → 拖拽载荷（路径元组：选中行拖出整个选区，
+      未选中行只拖自己），DragTarget 事件经 e.src 反查载荷（拖拽会话期间行
+      不重建，id 映射稳定）；
     - key 供 ListView 按路径复用行实例（虚拟化 reconciliation）。
     """
     d = ui.Draggable(
@@ -300,15 +356,15 @@ def _wrap_draggable(
         content_feedback=feedback,
         key=key,
     )
-    drag_registry[id(d)] = path
+    drag_registry[id(d)] = tuple(payload)
     return d
 
 
 def _wrap_drop_target(
     content: ui.Control,
     dst_dir: str | None,
-    drag_registry: dict,
-    on_drop: Callable[[str, str], None],
+    drag_registry: dict[int, tuple[str, ...]],
+    on_drop: Callable[[tuple[str, ...], str], None],
     set_highlight: Callable[[str | None], None],
     key: str | None = None,
 ) -> ui.DragTarget:
@@ -320,31 +376,40 @@ def _wrap_drop_target(
     工作区根目录（拖拽抖动误移的根源）；占位目标把穿透挡在行内，
     悬停不高亮、松手静默忽略。
 
+    多选载荷（drag_registry 值为路径元组；兼容旧的单路径字符串）经
+    ``_drop_payload`` 过滤后整组提交：只有存在可移动项才高亮，松手调用
+    ``on_drop(targets, dst_dir)``。
+
     高亮采用状态驱动：Flet 组件 render 中创建的控件构建后被冻结，
     禁止命令式 row.update()（抛 RuntimeError），故 on_will_accept/on_leave
     仅调用 set_highlight 更新 Sidebar 的 drop_hover_dir state，由渲染层
     根据该 state 计算行背景（VSCode 资源管理器直觉的合法目标高亮）。
     非法目标（自身/子孙/原地）不高亮，松手静默忽略。
     """
-    def _src_of(e) -> str | None:
+
+    def _payload_of(e: Any) -> tuple[str, ...]:
         src = getattr(e, "src", None)
-        return drag_registry.get(id(src)) if src is not None else None
+        if src is None:
+            return ()
+        raw = drag_registry.get(id(src))
+        if raw is None:
+            return ()
+        if isinstance(raw, str):
+            return (raw,)
+        return tuple(raw)
 
-    def on_will_accept(e):
-        src = _src_of(e)
-        if src is not None and _drop_allowed(src, dst_dir):
-            set_highlight(dst_dir)
-        else:
-            set_highlight(None)
+    def on_will_accept(e: Any) -> None:
+        targets = _drop_payload(_payload_of(e), dst_dir)
+        set_highlight(dst_dir if targets else None)
 
-    def on_leave(e):
+    def on_leave(e: Any) -> None:
         set_highlight(None)
 
-    def on_accept(e):
+    def on_accept(e: Any) -> None:
         set_highlight(None)
-        src = _src_of(e)
-        if src is not None and _drop_allowed(src, dst_dir):
-            on_drop(src, dst_dir)
+        targets = _drop_payload(_payload_of(e), dst_dir)
+        if targets and dst_dir is not None:
+            on_drop(targets, dst_dir)
 
     return ui.DragTarget(
         group=_DRAG_GROUP,
@@ -535,19 +600,22 @@ def _empty_hint(text: str, c) -> ui.Control:
 
 def _list_item(
     content: ui.Control,
-    c,
-    on_click: Callable | None = None,
+    c: Colors,
+    on_click: Callable[[Any], None] | None = None,
     indent: int = Spacing.XL,
     active: bool = False,
     focused: bool = False,
     editing: bool = False,
     key: str | None = None,
     height: int | None = None,
+    selected: bool = False,
 ) -> ui.Control:
     """通用列表项：左侧缩进、hover ink 反馈。
 
     active=True 时以主题色半透明背景高亮（用于标记当前打开的文件 / 大纲当前章节）
     ——全站「列表当前项」只有这一套皮肤，面板之间不必各调一版。
+    selected=True 是文件树多选的行状态：比 active 更实的主题色底（多行同时选中时
+    成片可见；不叠加描边，描边只留给 focused 作为唯一焦点指示）。
     focused=True 是键盘焦点的「聚焦完成态」：稍深的主题色底 + 1px 主题色描边
     （描边用 foreground_decoration 叠加，不参与布局，不会让行高在获得焦点时跳动）。
     editing=True 是行内编辑态（重命名）：切换为**实底输入框**皮肤——surface 底 +
@@ -564,22 +632,26 @@ def _list_item(
             border=ui.Border.all(1, c.link),
             border_radius=ui.BorderRadius.all(Radius.LG),
         )
-        shadow = focus_ring(c.link)
+        focus_shadow = focus_ring(c.link)
     elif focused:
         bgcolor = ui.Colors.with_opacity(0.14 if active else 0.10, c.link)
         outline = ui.BoxDecoration(
             border=ui.Border.all(1, ui.Colors.with_opacity(0.65, c.link)),
             border_radius=ui.BorderRadius.all(Radius.LG),
         )
-        shadow = None
+        focus_shadow = None
+    elif selected:
+        bgcolor = ui.Colors.with_opacity(0.16, c.link)
+        outline = None
+        focus_shadow = None
     elif active:
         bgcolor = ui.Colors.with_opacity(0.12, c.link)
         outline = None
-        shadow = None
+        focus_shadow = None
     else:
         bgcolor = None
         outline = None
-        shadow = None
+        focus_shadow = None
     return ui.Container(
         content=content,
         padding=ui.Padding.only(left=indent, top=Spacing.SM, bottom=Spacing.SM, right=Spacing.LG),
@@ -588,7 +660,7 @@ def _list_item(
         bgcolor=bgcolor,
         border_radius=Radius.LG,
         foreground_decoration=outline,
-        shadow=shadow,
+        shadow=focus_shadow,
         height=height,
         # 不定高时容器贴孩子尺寸，对齐没意义；定高时才把内容居中
         alignment=ui.Alignment.CENTER_LEFT,

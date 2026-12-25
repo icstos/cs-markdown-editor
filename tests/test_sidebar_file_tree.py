@@ -562,6 +562,6 @@ def test_wrap_drop_target_folder_accepts(tmp_path):
     dt.on_will_accept(e)
     assert hl == [str(dst)]  # 悬停高亮目标文件夹
     dt.on_accept(e)
-    assert drops == [(str(src_path), str(dst))]  # 松手移动
+    assert drops == [((str(src_path),), str(dst))]  # 松手移动（载荷 = 路径元组）
     assert hl == [str(dst), None]  # 移动后清高亮
 

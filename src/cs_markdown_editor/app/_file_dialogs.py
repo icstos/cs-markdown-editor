@@ -31,6 +31,7 @@ open_delete_dialog / on_tab_context_action / on_sidebar_context_action
 import inspect
 import logging
 import os
+from collections.abc import Sequence
 
 import ui
 
@@ -52,6 +53,31 @@ def _next_dialog_seq() -> int:
     global _dialog_seq
     _dialog_seq += 1
     return _dialog_seq
+
+
+def _move_feedback(outcomes: Sequence[file_ops.MoveOutcome]) -> str | None:
+    """把批量移动结果汇总成一条简洁 snack 文案（单项保持原提示口径）。"""
+    if not outcomes:
+        return None
+    if len(outcomes) == 1:
+        only = outcomes[0]
+        if only.destination is None:
+            return only.error or "移动失败"
+        name = os.path.basename(only.destination)
+        if only.renamed:
+            return f"目标已存在同名项，已移动并重命名为：{name}"
+        return f"已移动：{name}"
+    ok = [o for o in outcomes if o.destination is not None]
+    failed = [o for o in outcomes if o.destination is None]
+    renamed = [o for o in ok if o.renamed]
+    if ok and not failed:
+        suffix = f"（{len(renamed)} 项同名已自动重命名）" if renamed else ""
+        return f"已移动 {len(ok)} 个项目{suffix}"
+    if ok and failed:
+        reason = failed[0].error or "未知错误"
+        return f"已移动 {len(ok)} 个项目，{len(failed)} 个失败：{reason}"
+    reason = failed[0].error or "未知错误"
+    return f"{len(failed)} 个项目移动失败：{reason}"
 
 
 def build_file_dialogs(ctx: FileDialogsEnv):
@@ -412,7 +438,7 @@ def build_file_dialogs(ctx: FileDialogsEnv):
         elif action == "delete" and path:
             open_delete_dialog(path, is_dir=False)
 
-    def update_tabs_for_moved_path(old_path: str, new_path: str):
+    def update_tabs_for_moved_path(old_path: str, new_path: str) -> None:
         """文件/文件夹移动后，同步更新引用其路径的标签（前缀替换）。
 
         与 update_tab_for_renamed_file（精确匹配）不同，本函数做前缀替换：
@@ -460,28 +486,32 @@ def build_file_dialogs(ctx: FileDialogsEnv):
             ctx.set_tabs(ts)
             ctx.tabs_ref.current = ts
 
-    def move_fs_item(src: str, dst_dir: str):
-        """侧边栏拖拽移动文件/文件夹到 dst_dir。
+    def move_fs_item(
+        srcs: str | Sequence[str], dst_dir: str
+    ) -> tuple[tuple[str, str], ...]:
+        """侧边栏拖拽移动一个或多个文件/文件夹到 dst_dir。
 
-        合法性由 file_ops.move_path 校验（原地/循环移动抛 ValueError → snack 提示）；
-        同名冲突自动重命名 "name (1)"。移动后同步 tabs 引用路径并刷新文件树。
+        逐个交由 file_ops.move_paths 校验并移动（原地/循环移动失败仅影响该项；
+        同名冲突自动重命名 "name (1)"；父子同时选中只移动父文件夹）；成功的项
+        同步 tabs 引用路径并刷新文件树，全部结果汇总为一条 snack 提示。
+        返回 (旧路径, 新路径) 列表供侧边栏收敛选区。
         """
-        try:
-            new_path = file_ops.move_path(src, dst_dir)
-        except ValueError as e:
-            show_snack(f"无法移动：{e}")
-            return
-        except Exception as e:
-            show_snack(f"移动失败：{e}")
-            return
-        update_tabs_for_moved_path(src, new_path)
-        ctx.bump_fs_version()  # 刷新侧边栏文件树
-        old_name = os.path.basename(src)
-        new_name = os.path.basename(new_path)
-        if new_name != old_name:
-            show_snack(f"目标已存在同名项，已移动并重命名为：{new_name}")
-        else:
-            show_snack(f"已移动：{new_name}")
+        sources: tuple[str, ...] = (srcs,) if isinstance(srcs, str) else tuple(srcs)
+        if not sources:
+            return ()
+        outcomes = file_ops.move_paths(sources, dst_dir)
+        moved: list[tuple[str, str]] = []
+        for outcome in outcomes:
+            if outcome.destination is None:
+                continue
+            update_tabs_for_moved_path(outcome.source, outcome.destination)
+            moved.append((outcome.source, outcome.destination))
+        if moved:
+            ctx.bump_fs_version()  # 刷新侧边栏文件树
+        message = _move_feedback(outcomes)
+        if message:
+            show_snack(message)
+        return tuple(moved)
 
     def rename_and_sync(target: str, value: str) -> str:
         """磁盘重命名 + 同步引用该路径的标签（文件 / 文件夹通用）+ 刷新文件树。

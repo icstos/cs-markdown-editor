@@ -7,6 +7,7 @@
   工作区模式下打开子目录文件时文件树仍以工作区根排布，不随当前文件目录漂移；
   顶部显示文件夹标题带（文件夹名 + 关闭文件夹 / 新建文件 / 新建文件夹 /
   全部收起 / 定位到当前文件，见 _folder_header），并在树中高亮当前打开的文件。
+- 文件树多选：Shift+点击从锚点连选、Ctrl+点击增删选区，拖起选中行批量移动。
 - 大纲面板：从 document.lines 派生标题树，点击跳转到对应行。
 - 搜索面板：4 选项（区分大小写/整个单词/正则/搜索文件夹）行级匹配，关键词高亮预览，
   点击跳转到精确 offset；跨文件搜索按文件分组（VSCode 风格）。
@@ -65,8 +66,18 @@ from cs_markdown_editor.styles import (
     only_border,
 )
 from cs_markdown_editor.utils import text_formats
+from cs_markdown_editor.views import _line_helpers
 from cs_markdown_editor.views._file_menu import FileContextMenuLayer, FileMenuState
 from cs_markdown_editor.views._row_cache import RowCache
+from cs_markdown_editor.views._tree_selection import (
+    SelectMode,
+    SelectionState,
+    drag_payload_for,
+    reconcile_selection,
+    remap_moved_path,
+    remove_paths,
+    selection_for_click,
+)
 from cs_markdown_editor.views._widgets import (
     _compact_btn,
     _drag_feedback,
@@ -301,6 +312,7 @@ def _file_row(
     *,
     focused: bool = False,
     rename_field: ui.Control | None = None,
+    selected: bool = False,
 ) -> ui.Container:
     """文件行：chevron 占位 + 图标 + 名称（或原位重命名输入框）。
 
@@ -314,7 +326,7 @@ def _file_row(
         size=12,
         color=c.text,
         font_family=FONT_MAIN,
-        weight=ui.FontWeight.W_600 if (is_active or focused) else ui.FontWeight.NORMAL,
+        weight=ui.FontWeight.W_600 if (is_active or focused or selected) else ui.FontWeight.NORMAL,
         max_lines=1,
         overflow=ui.TextOverflow.ELLIPSIS,
         expand=True,
@@ -339,6 +351,7 @@ def _file_row(
         active=is_active,
         focused=focused,
         editing=editing,
+        selected=selected,
         height=_TREE_ROW_H,
     )
 
@@ -353,6 +366,7 @@ def _dir_row(
     *,
     focused: bool = False,
     rename_field: ui.Control | None = None,
+    selected: bool = False,
 ) -> ui.Container:
     """文件夹行：chevron（▸折叠 / ▾展开）+ 动态 folder icon + 整行点击 toggle。"""
     editing = rename_field is not None
@@ -381,6 +395,7 @@ def _dir_row(
         indent=indent,
         focused=focused,
         editing=editing,
+        selected=selected,
         height=_TREE_ROW_H,
     )
 
@@ -540,20 +555,24 @@ def _render_files_panel(
     expanded_dirs: frozenset[str] = frozenset(),
     on_toggle_dir: Callable[[str], None] | None = None,
     on_open_external: Callable[[str], None] | None = None,
-    on_file_drop: Callable[[str, str], None] | None = None,
+    on_file_drop: Callable[[tuple[str, ...], str], None] | None = None,
     # 拖拽悬停高亮（状态驱动）：当前悬停目标文件夹路径 + setter
     highlight_dir: str | None = None,
     set_highlight_dir: Callable[[str | None], None] | None = None,
+    # 多选（Shift 连选 / Ctrl 点选）：当前选区路径（可见行顺序）+ 选择模式回调
+    selected_paths: Sequence[str] = (),
+    on_select_item: Callable[[str, SelectMode], None] | None = None,
     # 外部输入焦点域 ref：文件过滤输入框 / 行内重命名输入框挂 on_focus/on_blur 跟踪
     native_ref: ui.Ref | None = None,
     # 行控件复用缓存（views._row_cache.RowCache，Sidebar 用 use_ref 持有）：
     # 行的渲染 props 与上一版全等 → 复用同一个控件对象（flet 差分短路）。
     row_cache: RowCache | None = None,
     # 行列共享的会话字典（Sidebar 持有、跨渲染身份不变）：
-    # menu_state：行菜单 / 空白菜单的右键分流标志；drag_registry：id(Draggable) → 路径。
+    # menu_state：行菜单 / 空白菜单的右键分流标志；
+    # drag_registry：id(Draggable) → 拖拽载荷（路径元组）。
     # 必须跨渲染稳定：缓存下来的行控件闭包捕获的是这两个字典对象本身。
     menu_state: dict | None = None,
-    drag_registry: dict | None = None,
+    drag_registry: dict[int, tuple[str, ...]] | None = None,
     # 文件 / 文件夹行的「焦点」与「原位重命名」态（F2 触发；见 Sidebar）
     focused_path: str | None = None,
     renaming_path: str | None = None,
@@ -604,6 +623,9 @@ def _render_files_panel(
     - active 高亮仅对文本文件生效（非文本不在编辑器打开，无需高亮）
     - 拖拽移动（on_file_drop 非空时启用）：文件/文件夹可拖到文件夹行或根空白区，
       合法目标行高亮，松手移动；拖起后原位半透明 + 指针跟随预览标签
+    - 多选拖拽：点击把选区替换为当前行；Shift+点击从锚点连选到目标行（不打开/
+      不展开），Ctrl+点击加入或移出选区；拖起选中的任一行即拖出整个选区
+      （预览标签显示「N 个项目」），未选中的行仍只拖自己
 
     行控件复用（性能）：每行（文件 / 文件夹 / 最近文件）的控件经 ``row_cache``
     按「类型 + 绝对路径」缓存，props 逐项相等就复用上一版的同一个控件对象。
@@ -637,6 +659,9 @@ def _render_files_panel(
 
     focused_nc = _path_nc(focused_path)
     renaming_nc = _path_nc(renaming_path)
+    selected_nc = frozenset(
+        nc for p in selected_paths if (nc := _path_nc(p)) is not None
+    )
 
     def _is_focused(path: str | None) -> bool:
         return focused_nc is not None and _path_nc(path) == focused_nc
@@ -644,13 +669,46 @@ def _render_files_panel(
     def _is_renaming(path: str | None) -> bool:
         return renaming_nc is not None and _path_nc(path) == renaming_nc
 
-    def _row_click(path: str | None, handler: Callable | None):
-        """点击行：先置焦点（F2 的作用对象），再执行原动作。"""
-        if on_focus_item is None:
+    def _is_selected(path: str | None) -> bool:
+        nc = _path_nc(path)
+        return nc is not None and nc in selected_nc
+
+    def _click_mode() -> SelectMode:
+        """点击当下修饰键 → 选择模式：Shift 连选优先于 Ctrl 点选。"""
+        if _line_helpers.shift_held():
+            return SelectMode.RANGE
+        if _line_helpers.ctrl_held(None):
+            return SelectMode.TOGGLE
+        return SelectMode.REPLACE
+
+    def _row_click(
+        path: str | None, handler: Callable[[Any], None] | None
+    ) -> Callable[[Any], None] | None:
+        """点击行：按修饰键更新选区，普通点击保持原有打开 / 展开行为。
+
+        Shift / Ctrl 点击只做多选，不打开文件、不展开文件夹（资源管理器 / VSCode
+        直觉）；普通点击把选区替换为当前行，再执行原动作。焦点始终落到被点行。
+        """
+        if on_focus_item is None and on_select_item is None:
             return handler
 
-        def _on_click(e, _p=path, _h=handler):
-            on_focus_item(_p)
+        def _on_click(
+            e: Any,
+            _p: str | None = path,
+            _h: Callable[[Any], None] | None = handler,
+        ) -> None:
+            # 多选只作用于工作区文件树；最近文件列表保持原有点击行为
+            select_on = bool(root_dir) and on_select_item is not None and bool(_p)
+            mode = _click_mode() if select_on else SelectMode.REPLACE
+            if mode is not SelectMode.REPLACE and select_on and on_select_item and _p:
+                if on_focus_item is not None:
+                    on_focus_item(_p)
+                on_select_item(_p, mode)
+                return
+            if select_on and on_select_item is not None and _p:
+                on_select_item(_p, SelectMode.REPLACE)
+            if on_focus_item is not None:
+                on_focus_item(_p)
             if _h is not None:
                 _h(e)
 
@@ -948,6 +1006,7 @@ def _render_files_panel(
                 # 正在原位重命名的行不响应行点击（避免抢走输入框的点击）。
                 is_focused = _is_focused(abspath)
                 is_renaming = _is_renaming(abspath)
+                is_selected = _is_selected(abspath)
                 rename_field = _name_field(abspath)
                 _file_click: Callable | None = None
                 if is_renaming:
@@ -959,6 +1018,11 @@ def _render_files_panel(
                         _file_click = _click_with_path(on_open_external, abspath)
                     _file_click = _row_click(abspath, _file_click)
                 drag_enabled = can_drag and bool(abspath) and not is_renaming
+                drag_payload = (
+                    drag_payload_for(abspath, selected_paths)
+                    if drag_enabled and abspath
+                    else ()
+                )
 
                 row_args = {
                     "name": display_name,
@@ -971,6 +1035,7 @@ def _render_files_panel(
                     "on_click": _file_click,
                     "focused": is_focused,
                     "rename_field": rename_field,
+                    "selected": is_selected,
                 }
                 # 行控件的「外观输入表」：决定这一行长什么样、点了走哪条路。
                 # 与上一版逐项相等 → _cached 复用上一版控件对象（flet 差分短路）；
@@ -990,6 +1055,8 @@ def _render_files_panel(
                     "theme": c,
                     "compare": compare_source,
                     "drag": drag_enabled,
+                    "payload": drag_payload,
+                    "selected": is_selected,
                     "focused": is_focused,
                     "renaming": is_renaming,
                     "rename_seed": rename_seed if is_renaming else "",
@@ -1003,6 +1070,7 @@ def _render_files_panel(
                     icon_name=icon_name,
                     icon_color=icon_color,
                     drag_enabled=drag_enabled,
+                    drag_payload=drag_payload,
                 ) -> ui.Control:
                     _menu_req = _menu_request(abspath, False)
                     inner = _wrap_context_menu(
@@ -1028,9 +1096,15 @@ def _render_files_panel(
                                 _wrap_draggable(
                                     inner,
                                     ui.Container(opacity=0.35, content=_file_row(**row_args)),
-                                    _drag_feedback(display_name, icon_name, icon_color, c),
+                                    _drag_feedback(
+                                        display_name,
+                                        icon_name,
+                                        icon_color,
+                                        c,
+                                        count=len(drag_payload),
+                                    ),
                                     drag_registry,
-                                    abspath,
+                                    drag_payload,
                                 ),
                                 None,
                                 drag_registry,
@@ -1053,6 +1127,7 @@ def _render_files_panel(
                 folder_icon = ui.Icons.FOLDER_OPEN_OUTLINED if is_expanded else ui.Icons.FOLDER_OUTLINED
                 is_focused = _is_focused(abspath)
                 is_renaming = _is_renaming(abspath)
+                is_selected = _is_selected(abspath)
                 _dir_click: Callable | None = None
                 if is_renaming:
                     _dir_click = None
@@ -1064,6 +1139,11 @@ def _render_files_panel(
                 # 事件回调经 set_highlight_dir 触发重渲染刷新（控件冻结禁 update）
                 _highlighted = bool(can_drag and abspath == highlight_dir)
                 drag_enabled = can_drag and bool(abspath) and not is_renaming
+                drag_payload = (
+                    drag_payload_for(abspath, selected_paths)
+                    if drag_enabled and abspath
+                    else ()
+                )
 
                 dir_args = {
                     "name": name,
@@ -1074,6 +1154,7 @@ def _render_files_panel(
                     "on_click": _dir_click,
                     "focused": is_focused,
                     "rename_field": _name_field(abspath),
+                    "selected": is_selected,
                 }
                 _dir_props = {
                     "kind": "dir",
@@ -1084,6 +1165,8 @@ def _render_files_panel(
                     "highlight": _highlighted,
                     "theme": c,
                     "drag": drag_enabled,
+                    "payload": drag_payload,
+                    "selected": is_selected,
                     "focused": is_focused,
                     "renaming": is_renaming,
                     "rename_seed": rename_seed if is_renaming else "",
@@ -1096,6 +1179,7 @@ def _render_files_panel(
                     folder_icon=folder_icon,
                     highlighted=_highlighted,
                     drag_enabled=drag_enabled,
+                    drag_payload=drag_payload,
                 ) -> ui.Control:
                     dir_row = _dir_row(**dir_args)
                     if highlighted:
@@ -1118,9 +1202,15 @@ def _render_files_panel(
                         draggable = _wrap_draggable(
                             inner,
                             ui.Container(opacity=0.35, content=_dir_row(**dir_args)),
-                            _drag_feedback(name, folder_icon, c.muted, c),
+                            _drag_feedback(
+                                name,
+                                folder_icon,
+                                c.muted,
+                                c,
+                                count=len(drag_payload),
+                            ),
                             drag_registry,
-                            abspath,
+                            drag_payload,
                         )
                         return _wrap_row_gesture(
                             _wrap_drop_target(
@@ -1149,8 +1239,13 @@ def _render_files_panel(
         if row_cache is not None:
             row_cache.keep()
         if can_drag:
-            _live_paths = {ab for _k, _n, ab, _d in flat}
-            for _did in [k for k, v in drag_registry.items() if v not in _live_paths]:
+            _live_paths = {ab for _k, _n, ab, _d in flat if ab}
+            _live_payloads = {
+                drag_payload_for(ab, selected_paths) for ab in _live_paths
+            }
+            for _did in [
+                k for k, v in drag_registry.items() if v not in _live_payloads
+            ]:
                 del drag_registry[_did]
         tree_list = ui.ListView(
             controls=rows,
@@ -1690,8 +1785,11 @@ def Sidebar(
     replace_actions_ref: ui.Ref | None = None,
     # VSCode 风格文件树：非 md 文件用系统默认程序打开（资源管理器双击直觉）
     on_open_external: Callable[[str], None] | None = None,
-    # VSCode 风格文件树拖拽：文件/文件夹移动到目标文件夹 (src, dst_dir)
-    on_file_drop: Callable[[str, str], None] | None = None,
+    # VSCode 风格文件树拖拽：一个或多个文件/文件夹移动到目标文件夹
+    # (srcs, dst_dir) -> 成功移动的 (旧路径, 新路径) 列表（供选区收敛）
+    on_file_drop: (
+        Callable[[tuple[str, ...], str], tuple[tuple[str, str], ...] | None] | None
+    ) = None,
     # Ctrl+F 聚焦搜索框：App 递增序号，此处 use_effect 聚焦搜索输入框
     search_focus_seq: int = 0,
     # 外部输入焦点域 ref：搜索/替换/过滤输入框聚焦时置 token，KeyDispatcher
@@ -1788,6 +1886,11 @@ def Sidebar(
     # {"dir": 目标目录, "kind": "file"|"folder", "seed": 默认名, "token": 序号}
     # 输入过程不逐键写 state（同重命名）；回车 / 失焦才落盘创建。
     creating, set_creating = ui.use_state(None)
+    # 文件树多选（Shift 连选 / Ctrl 点选）：纯数据状态，路径按可见行顺序保存；
+    # 拖拽载荷由选区派生（选中行拖出整个选区，未选中行只拖自己）
+    selection, set_selection = ui.use_state(SelectionState())
+    selection_ref = ui.use_ref(SelectionState())
+    selection_ref.current = selection
     focused_path_ref = ui.use_ref(None)
     renaming_active_ref = ui.use_ref(None)
     rename_draft_ref = ui.use_ref("")
@@ -2514,6 +2617,68 @@ def Sidebar(
             os.path.abspath(b)
         )
 
+    # ---- 文件树多选：可见行顺序的选区（纯函数推导 + 状态收敛）----
+    # 选区只允许包含当前可见行：折叠 / 过滤 / 删除后自动剪除，拖拽载荷永远可复算。
+    _visible_tree_paths: tuple[str, ...] = tuple(
+        ab for _k, _n, ab, _d in flat if ab
+    )
+    effective_selection: SelectionState = ui.use_memo(
+        lambda: reconcile_selection(selection, _visible_tree_paths),
+        [selection, flat],
+    )
+
+    def _handle_select_item(path: str, mode: SelectMode) -> None:
+        """行点击（带选择模式）：按纯函数推导新选区并写回状态。"""
+        if not path or active_panel != "files" or not root_dir:
+            return
+        current = selection_ref.current
+        nxt = selection_for_click(
+            current,
+            mode=mode,
+            target=path,
+            visible=_visible_tree_paths,
+        )
+        if nxt == current:
+            return
+        selection_ref.current = nxt
+        set_selection(nxt)
+
+    def _reconcile_selection() -> None:
+        """面板不可见 / 无根时清空选区；其余情况把状态收敛到当前可见行。"""
+        if not sidebar_open or active_panel != "files" or not root_dir:
+            nxt = SelectionState()
+        else:
+            nxt = effective_selection
+        if nxt == selection_ref.current:
+            return
+        selection_ref.current = nxt
+        set_selection(nxt)
+
+    ui.use_effect(
+        _reconcile_selection,
+        [effective_selection, active_panel, sidebar_open, root_dir],
+    )
+
+    def _handle_file_drop(payload: tuple[str, ...], dst_dir: str) -> None:
+        """拖放落点：调 App 批量移动，并把成功移动的项移出选区、同步焦点路径。"""
+        if on_file_drop is None:
+            return
+        result = on_file_drop(payload, dst_dir)
+        moved = tuple(result) if result else ()
+        if not moved:
+            return
+        current = selection_ref.current
+        remaining = remove_paths(current, [src for src, _dst in moved])
+        nxt = reconcile_selection(remaining, _visible_tree_paths)
+        if nxt != current:
+            selection_ref.current = nxt
+            set_selection(nxt)
+        focused = focused_path_ref.current
+        if focused:
+            remapped = remap_moved_path(focused, moved)
+            if remapped and not _path_is_same(remapped, focused):
+                _set_focus(remapped)
+
     def _request_rename_path(path: str | None = None) -> bool:
         """让指定行（缺省 = 当前焦点行）进入原位重命名；不可重命名时返回 False。"""
         target = path or focused_path_ref.current
@@ -2758,8 +2923,9 @@ def Sidebar(
         "on_close_folder": on_close_folder,
         "on_toggle_dir": _toggle_dir,
         "on_open_external": on_open_external,
-        "on_file_drop": on_file_drop,
+        "on_file_drop": _handle_file_drop,
         "set_highlight_dir": set_drop_hover_dir,
+        "on_select_item": _handle_select_item,
         "on_focus_item": _focus_item,
         "on_rename_change": _on_rename_change,
         "on_rename_commit": _commit_inline_rename,
@@ -2777,7 +2943,8 @@ def Sidebar(
     _PANEL_CB_KEYS = (
         "set_file_filter", "on_open_file", "on_file_context_action",
         "on_close_folder", "on_toggle_dir", "on_open_external",
-        "on_file_drop", "set_highlight_dir", "on_focus_item",
+        "on_file_drop", "set_highlight_dir", "on_select_item",
+        "on_focus_item",
         "on_rename_change", "on_rename_commit",
         "on_create_change", "on_create_commit", "on_filter_focus",
         "on_row_menu_request", "on_blank_menu_request",
@@ -2831,6 +2998,8 @@ def Sidebar(
             ),
             highlight_dir=drop_hover_dir,
             set_highlight_dir=_panel_cbs["set_highlight_dir"],
+            selected_paths=effective_selection.paths,
+            on_select_item=_panel_cbs["on_select_item"],
             native_ref=native_input_ref,
             row_cache=_file_rows_cache.current,
             menu_state=_panel_session["menu_state"],

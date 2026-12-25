@@ -215,7 +215,7 @@ class AppContext:
     request_sidebar_rename: Callable = field(default=lambda *a: False)
     cancel_sidebar_rename: Callable = field(default=lambda: None)
     clear_sidebar_focus: Callable = field(default=lambda: None)
-    # 侧边栏拖拽移动文件/文件夹：(src_path, dst_dir) -> None
+    # 侧边栏拖拽移动文件/文件夹：(srcs, dst_dir) -> tuple[(旧路径, 新路径), ...]
     move_fs_item: Callable = field(default=lambda *a: None)
     # 强制以当前编辑器内容保存（保存失败弹窗「强制保存」）：tab_index -> bool
     force_save_doc: Callable = field(default=lambda *a: False)

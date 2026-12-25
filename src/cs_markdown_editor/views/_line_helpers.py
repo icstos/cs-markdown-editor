@@ -21,6 +21,7 @@ from cs_markdown_editor.styles import FONT_MAIN, _current_colors
 # GetAsyncKeyState，同 views.key_bindings._arrow_key_still_down 的做法）。
 _IS_WIN = sys.platform == "win32"
 _VK_CONTROL = 0x11  # Windows 虚拟键码：Ctrl（左右通用）
+_VK_SHIFT = 0x10  # Windows 虚拟键码：Shift（左右通用）
 
 
 def _ctrl_key_down() -> bool | None:
@@ -35,7 +36,28 @@ def _ctrl_key_down() -> bool | None:
         return None
 
 
-def ctrl_held(ctrl_pressed_ref) -> bool:
+def _shift_key_down() -> bool | None:
+    """物理 Shift 键此刻是否按着。非 Windows / 查询失败返回 None（未知）。"""
+    if not _IS_WIN:
+        return None
+    try:
+        import ctypes
+
+        return bool(ctypes.windll.user32.GetAsyncKeyState(_VK_SHIFT) & 0x8000)
+    except Exception:
+        return None
+
+
+def shift_held() -> bool:
+    """交互时刻 Shift 是否按着（物理键查询；非 Windows 查不到时按未按下处理）。
+
+    文件树 Shift 连选与 Ctrl+左键开链接同一套口径：直接问操作系统物理键状态，
+    不依赖键盘事件 ref（避免焦点空档丢 KeyUp 残留 / 拆分两侧不同步）。
+    """
+    return bool(_shift_key_down())
+
+
+def ctrl_held(ctrl_pressed_ref: ui.Ref | None) -> bool:
     """交互时刻 Ctrl 是否按着：物理键优先，查不到时回退 ref（非 Windows）。"""
     state = _ctrl_key_down()
     if state is not None:

@@ -3,6 +3,7 @@
 为右键菜单提供纯文件系统操作，不含 Flet 依赖：
 - create_file / create_folder：在指定目录创建新文件或文件夹
 - rename_path：重命名文件或文件夹（保持同目录）
+- move_path / move_paths：移动单个 / 批量移动文件或文件夹（拖拽落点）
 - duplicate_file：创建文件副本（自动 _copy 后缀去重）
 - delete_path：删除文件
 - reveal_in_explorer：在系统文件管理器中打开包含目录
@@ -15,6 +16,8 @@ import os
 import platform
 import shutil
 import subprocess
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 # Windows 文件名非法字符（<>:"/\|?*）及控制字符
 _INVALID_CHARS = set('<>:"/\\|?*\x00')
@@ -181,6 +184,69 @@ def move_path(src_path: str, dst_dir: str) -> str:
         dest = os.path.join(dst_abs, f"{base} ({counter}){ext}")
     shutil.move(src_abs, dest)
     return dest
+
+
+@dataclass(frozen=True, slots=True)
+class MoveOutcome:
+    """批量移动中单个源项的结果：destination 非空表示成功，error 为提示文案。"""
+
+    source: str
+    destination: str | None = None
+    error: str | None = None
+    renamed: bool = False
+
+    @property
+    def moved(self) -> bool:
+        """是否移动成功。"""
+        return self.destination is not None
+
+
+def _movable_sources(src_paths: Sequence[str]) -> tuple[str, ...]:
+    """批量移动的源列表：去重（normcase）并去掉已被选中父文件夹包含的子项。"""
+    unique: list[str] = []
+    seen: set[str] = set()
+    for raw in src_paths:
+        key = os.path.normcase(os.path.abspath(raw))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(raw)
+    dir_keys = {
+        os.path.normcase(os.path.abspath(p))
+        for p in unique
+        if os.path.isdir(p)
+    }
+    kept: list[str] = []
+    for src in unique:
+        src_key = os.path.normcase(os.path.abspath(src))
+        nested = any(
+            src_key != dir_key and src_key.startswith(dir_key + os.sep)
+            for dir_key in dir_keys
+        )
+        if not nested:
+            kept.append(src)
+    return tuple(kept)
+
+
+def move_paths(src_paths: Sequence[str], dst_dir: str) -> tuple[MoveOutcome, ...]:
+    """批量移动文件/文件夹到 dst_dir，逐个校验且互不影响，返回逐项结果。
+
+    - 规则与 ``move_path`` 一致：原地 / 循环移动 / 目标非法等失败只影响该项；
+    - 父文件夹与其中子项同时选中时只移动父文件夹（子项随之移动，不单独处理）；
+    - 目标存在同名项时自动重命名为 ``name (1)`` 并标记 ``renamed=True``。
+    """
+    outcomes: list[MoveOutcome] = []
+    for src in _movable_sources(src_paths):
+        try:
+            dest = move_path(src, dst_dir)
+        except ValueError as exc:
+            outcomes.append(MoveOutcome(src, error=f"无法移动：{exc}"))
+        except Exception as exc:
+            outcomes.append(MoveOutcome(src, error=f"移动失败：{exc}"))
+        else:
+            renamed = os.path.basename(dest) != os.path.basename(src)
+            outcomes.append(MoveOutcome(src, destination=dest, renamed=renamed))
+    return tuple(outcomes)
 
 
 def delete_path(path: str) -> None:

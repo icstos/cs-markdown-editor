@@ -114,6 +114,47 @@ def display_text(seg: Segment) -> str:
     return seg.text
 
 
+def _split_codespan_for_display(
+    raw: str, display: str
+) -> list[tuple[str, bool]]:
+    """拆分行内代码段：返回 [(text, is_marker), ...]，各 piece 长度之和恒等于 raw。
+
+    - 支持任意长度的反引号围栏（`` ``co`de`` ``）与 CommonMark 首尾填充空白
+      （`` ` x ` ``）：围栏与填充空白都是标记（折叠态零宽，编辑态灰色可见），
+      只有 `display`（规范化后的展示内容）是内容片段。
+    - **长度守恒**是本函数的核心契约：raw 的每个字符必须恰好落入一个 piece，
+      否则 `_line_raw_offsets_x` / `raw_to_flat` 的逐字符映射会错位。
+    - 无法识别围栏结构时退回整段内容（仍然守恒）。
+    """
+    if not raw.startswith("`"):
+        return [(raw, False)]
+    opening = len(raw) - len(raw.lstrip("`"))
+    closing = len(raw) - len(raw.rstrip("`"))
+    if opening <= 0 or closing != opening or len(raw) < 2 * opening:
+        return [(raw, False)]
+    fence = raw[:opening]
+    inner = raw[opening : len(raw) - opening]
+    if not inner:
+        return [(raw, True)]
+    pos = inner.find(display) if display else 0
+    if pos < 0:
+        return [(fence, True), (inner, False), (fence, True)]
+    lead = inner[:pos]
+    trail = inner[pos + len(display) :]
+    if lead.strip() or trail.strip():
+        return [(fence, True), (inner, False), (fence, True)]
+    pieces: list[tuple[str, bool]] = []
+    prefix = fence + lead
+    if prefix:
+        pieces.append((prefix, True))
+    if display:
+        pieces.append((display, False))
+    suffix = trail + fence
+    if suffix:
+        pieces.append((suffix, True))
+    return pieces or [(raw, False)]
+
+
 def split_seg_for_display(
     seg: Segment, cursor_local: int | None = None
 ) -> list[tuple[str, bool]]:
@@ -142,9 +183,7 @@ def split_seg_for_display(
         return [(raw, False)]
 
     if t == SegType.CODESPAN:
-        if len(raw) >= 2 and raw[0] == "`" and raw[-1] == "`":
-            return [("`", True), (raw[1:-1], False), ("`", True)]
-        return [(raw, False)]
+        return _split_codespan_for_display(raw, seg.text)
 
     if t == SegType.LINK:
         if raw.startswith("[") and raw.endswith(")") and "](" in raw:

@@ -90,6 +90,7 @@ def segment_to_span(
                 color=c.heading_colors.get(lvl, c.muted),
                 italic=style.italic,
                 font_family=style.font_family,
+                font_family_fallback=style.font_family_fallback,
                 decoration=style.decoration,
                 bgcolor=highlight_bg if highlight_bg is not None else style.bgcolor,
             )
@@ -101,6 +102,7 @@ def segment_to_span(
             color=style.color,
             italic=style.italic,
             font_family=style.font_family,
+            font_family_fallback=style.font_family_fallback,
             decoration=style.decoration,
             bgcolor=highlight_bg,
         )
@@ -117,6 +119,7 @@ def segment_to_span(
             color=heading_text_color(heading_level, c),
             italic=style.italic,
             font_family=style.font_family,
+            font_family_fallback=style.font_family_fallback,
             decoration=style.decoration,
             bgcolor=highlight_bg if highlight_bg is not None else style.bgcolor,
         )
@@ -174,6 +177,7 @@ def segment_to_spans_partial(
                 color=c.muted,
                 italic=ps.italic,
                 font_family=ps.font_family,
+                font_family_fallback=ps.font_family_fallback,
             )
             raw = seg.raw or ""
             n = len(raw)
@@ -191,6 +195,7 @@ def segment_to_spans_partial(
                         color=style.color,
                         italic=style.italic,
                         font_family=style.font_family,
+                        font_family_fallback=style.font_family_fallback,
                         bgcolor=hl_bg,
                     ),
                 ))
@@ -221,6 +226,7 @@ def segment_to_spans_partial(
             color=heading_text_color(heading_level, c),
             italic=base_style.italic,
             font_family=base_style.font_family,
+            font_family_fallback=base_style.font_family_fallback,
             decoration=base_style.decoration,
             bgcolor=base_style.bgcolor,
         )
@@ -232,6 +238,7 @@ def segment_to_spans_partial(
         color=base_style.color,
         italic=base_style.italic,
         font_family=base_style.font_family,
+        font_family_fallback=base_style.font_family_fallback,
         decoration=base_style.decoration,
         bgcolor=hl_bg,
     )
@@ -243,6 +250,7 @@ def segment_to_spans_partial(
         color=c.muted,
         italic=base_style.italic,
         font_family=base_style.font_family,
+        font_family_fallback=base_style.font_family_fallback,
     )
     marker_hl_style = ui.TextStyle(
         size=base_style.size,
@@ -250,6 +258,7 @@ def segment_to_spans_partial(
         color=c.muted,
         italic=base_style.italic,
         font_family=base_style.font_family,
+        font_family_fallback=base_style.font_family_fallback,
         bgcolor=hl_bg,
     )
 
@@ -390,6 +399,7 @@ def raw_to_visible_spans(
                         color=c.heading_colors.get(lvl, c.muted),
                         italic=base_style.italic,
                         font_family=base_style.font_family,
+                        font_family_fallback=base_style.font_family_fallback,
                         decoration=base_style.decoration,
                         bgcolor=base_style.bgcolor,
                     )
@@ -405,6 +415,7 @@ def raw_to_visible_spans(
                     color=c.muted,
                     italic=base_style.italic,
                     font_family=base_style.font_family,
+                    font_family_fallback=base_style.font_family_fallback,
                     decoration=base_style.decoration,
                     bgcolor=base_style.bgcolor,
                 )
@@ -422,6 +433,7 @@ def raw_to_visible_spans(
                     color=heading_text_color(heading_level, c),
                     italic=base_style.italic,
                     font_family=base_style.font_family,
+                    font_family_fallback=base_style.font_family_fallback,
                     decoration=base_style.decoration,
                     bgcolor=base_style.bgcolor,
                 )
@@ -441,6 +453,7 @@ def raw_to_visible_spans(
                         color=c.muted,
                         italic=base_style.italic,
                         font_family=base_style.font_family,
+                        font_family_fallback=base_style.font_family_fallback,
                     )
                     spans.append(ui.TextSpan(text=text, style=style))
                 else:
@@ -466,6 +479,7 @@ def raw_to_visible_spans(
                         color=c.muted,
                         italic=base_style.italic,
                         font_family=base_style.font_family,
+                        font_family_fallback=base_style.font_family_fallback,
                     )
                     spans.append(ui.TextSpan(text=text, style=style))
             else:

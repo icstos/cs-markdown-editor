@@ -42,6 +42,7 @@ from cs_markdown_editor.models.document import BlockType, Line, SegType
 from cs_markdown_editor.styles import (
     FONT_MAIN,
     FONT_MONO,
+    FONT_MONO_FALLBACK,
     Radius,
     Spacing,
     _current_colors,
@@ -629,6 +630,7 @@ def RenderedLine(
                     color=c.code_fg,
                     bgcolor=c.code_bg,
                     font_family=FONT_MONO,
+                    font_family_fallback=FONT_MONO_FALLBACK,
                 ),
                 strong_text_style=ui.TextStyle(
                     size=p_size, weight=ui.FontWeight.BOLD, color=p_color,

@@ -43,6 +43,7 @@ from cs_markdown_editor.styles import (
     Spacing,
     block_text_size,
     block_weight,
+    inline_mono_font_size,
     sup_sub_font_size,
 )
 from cs_markdown_editor.utils.segment_helpers import (
@@ -334,13 +335,13 @@ def _seg_font_metrics(
 ) -> tuple[str, int]:
     """段对应的 (font_family, size)，与 segment_view.segment_style 一致。
 
-    - 等宽段（codespan / inline_math）：FONT_MONO + base-1；
+    - 等宽段（codespan / inline_math）：FONT_MONO + inline_mono_font_size(base)；
     - 粗体段（strong / 块级前缀）、以及粗体标题行：FONT_BOLD + base；
     - 上下标段（单独或作为组合格式的一层）：字号走 `sup_sub_font_size`；
     - 其余：跟整行基准族 + base。
     """
     if seg.seg_type in MONO_SEGTYPES:
-        return (FONT_MONO, max(base - 1, 12))
+        return (FONT_MONO, inline_mono_font_size(base))
     marks = seg.marks or ()
     size = base
     if seg.seg_type in (SegType.SUPERSCRIPT, SegType.SUBSCRIPT) or any(

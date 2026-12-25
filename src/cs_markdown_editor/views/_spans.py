@@ -105,6 +105,9 @@ def apply_checked_style(spans: list[ui.TextSpan]) -> list[ui.TextSpan]:
             color=new_color,
             italic=s.italic if s is not None else None,
             font_family=s.font_family if s is not None else None,
+            font_family_fallback=(
+                s.font_family_fallback if s is not None else None
+            ),
             decoration=new_decoration,
             decoration_color=strike_color,
             bgcolor=s.bgcolor if s is not None else None,  # 保留选区高亮底色

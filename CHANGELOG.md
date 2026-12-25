@@ -4,6 +4,36 @@
 
 ## [未发布]
 
+### 2026-12-25 修复：编辑行内代码时点击右侧文本光标落点异常
+
+诉求原文：「修复行内代码语法使用：当编辑行内代码时，点击行内代码右侧文本时光标落点异常
+（分析是未正常计量编辑态的行内代码文本宽度）」。
+
+- **根因 1（raw 被规范化导致长度失配）**：`parser/inline.py` 把行内代码段 `raw`
+  重写成单反引号 + 裁剪后内容（`` ``co`de`` `` → `` `co`de` ``、`` ` x ` `` → `` `x` ``），
+  `"".join(seg.raw) != line.raw`。`pixel_layout._line_raw_offsets_x` 的长度兜底于是把整行
+  改按**正文字体/字号**重测，编辑态行内代码展开围栏后宽度与渲染/命中失准，点击右侧文本
+  落点偏移。现 `InlineToken` 新增 `markup` 保留原始围栏与填充空白，`Segment.raw` 原样
+  保存（行源码不变、可往返）；`split_seg_for_display` 对行内代码按任意长度反引号围栏 +
+  CommonMark 首尾填充空白拆分：围栏与填充空白作为标记（折叠零宽、编辑态灰色可见），
+  内容用规范化文本 `seg.text`，各 piece 长度之和恒等于 `raw`（光标偏移/raw→flat 映射长度守恒）。
+- **根因 2（渲染与测量字体/字号口径分家）**：行内代码渲染样式未带 `font_family_fallback`
+  （测量按随包普惠体回退、渲染落到系统默认回退），且字号下限不一致（渲染 `base-1`
+  vs 测量 `max(base-1,12)`）。现新增 `styles.inline_mono_font_size` 为渲染/测量唯一口径，
+  行内代码/行内公式样式成对下发 `ui.monospace_font_fallback()`；所有重建 TextStyle 的
+  路径（选区/标题/标记/勾选删除线等）都透传 `font_family_fallback`。
+
+| 位置 | 改动 |
+| --- | --- |
+| `parser/_inline.py` | `InlineToken.markup`（codespan 原始源码片段）；`_parse_codespan` 同时产出展示内容与原始 markup |
+| `parser/inline.py` | CODESPAN 的 `Segment.raw` 保留 `tok.markup`，`text` 仍为规范化展示内容 |
+| `utils/segment_helpers.py` | 新增 `_split_codespan_for_display`：支持多反引号围栏 / 首尾填充空白，piece 长度守恒 |
+| `styles.py` / `views/pixel_layout.py` | `inline_mono_font_size` 单一字号口径；行内代码/行内公式样式带等宽回退链 |
+| `views/segment_view.py` / `views/_spans.py` / `views/rendered_line.py` | TextStyle 重建路径全部保留 `font_family_fallback` |
+| `tests/test_inline_code_cursor.py`（新） | 42 条：raw 保真与往返 / 拆分长度守恒 / 多光标位置宽度对齐 / 编辑态点击右侧文本正确命中 / 字号回退链与口径 / raw→flat 映射 |
+
+验证：`tests/test_inline_code_cursor.py` 42 passed；解析 / 选区 / 渲染回归 332 passed。
+
 ### 2026-12-25 配置扩展语法：上标 `X^2^` / 下标 `H~2~O` 可独立开关
 
 诉求原文：「配置扩展语法支持：上标、下标语法：上标 X² 写作 X^2^；下标 H₂O 写作 H~2~O。」

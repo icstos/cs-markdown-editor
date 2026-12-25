@@ -67,7 +67,8 @@ class InlineToken:
     - 文本：`text`（raw 为原文片段，emphasis 标记是否参与 `*`/`_` 配对）
     - 换行：`softbreak` / `linebreak`
     - 包裹：`strong`/`emphasis`/`strikethrough`/`mark`/`superscript`/`subscript`
-    - 叶子：`codespan`（raw=代码内容）、`inline_html`（raw=原始标签）
+    - 叶子：`codespan`（raw=展示代码内容；markup=原始源码片段，含反引号围栏与
+      首尾填充空白）、`inline_html`（raw=原始标签）
     - 链接：`link` / `image`（children=文字节点，url/title 为地址与标题）
     - 脚注引用：`footnote_ref`（raw=脚注键，index=从 1 开始的编号）
     """
@@ -81,6 +82,9 @@ class InlineToken:
     emphasis: bool = True
     depth: int = 0
     autolink: bool = False
+    #: 原始源码片段（codespan）：行内代码的围栏与填充空白必须原样保留到 Segment.raw，
+    #: 才能保证 `"".join(seg.raw) == line.raw`（光标偏移 / 哈希映射的单一坐标系）。
+    markup: str = ""
 
 
 @dataclass(slots=True)
@@ -747,6 +751,7 @@ class _InlineParser:
     def _parse_codespan(self, match: Match[str]) -> int | None:
         """行内代码：查找与起始反引号串等长的闭合串。"""
         marker = match.group(0)
+        start = match.start()
         pos = match.end()
         size = len(marker)
         cursor = pos
@@ -757,10 +762,14 @@ class _InlineParser:
                 self._append_text(marker)
                 return match.end()
             if run.end() - run.start() == size:
-                code = self.src[pos : run.start()].replace("\n", " ")
+                source = self.src[pos : run.start()]
+                code = source.replace("\n", " ")
                 if code.strip(" ") and code.startswith(" ") and code.endswith(" "):
                     code = code[1:-1]
-                self.tokens.append(InlineToken("codespan", raw=code))
+                # markup 保留原始围栏与空白（如 `` `x` `` / ` a `）；raw 是 CommonMark
+                # 规范化后的展示内容（HTML 导出用）。
+                markup = self.src[start : run.end()]
+                self.tokens.append(InlineToken("codespan", raw=code, markup=markup))
                 return run.end()
             cursor = run.end()
 

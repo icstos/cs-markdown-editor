@@ -444,6 +444,15 @@ def sup_sub_font_size(base_size: int) -> int:
     return max(base_size - 4, 10)
 
 
+def inline_mono_font_size(base_size: int) -> int:
+    """行内等宽段（行内代码 / 行内公式）字号：比正文小 1 号且不低于 12。
+
+    渲染（`segment_style`）与光标测量（`pixel_layout._seg_font_metrics`）共用本函数，
+    避免两处各自 clamp 出不同字号导致光标偏移与点击命中失准。
+    """
+    return max(base_size - 1, 12)
+
+
 def segment_style(seg: Segment, base_size: int = 16) -> ui.TextStyle:
     """把段类型映射为 TextStyle（渲染态）。
 
@@ -456,18 +465,20 @@ def segment_style(seg: Segment, base_size: int = 16) -> ui.TextStyle:
     # 原子类型（不参与组合）
     if t == SegType.INLINE_MATH:
         return ui.TextStyle(
-            size=base_size - 1,
+            size=inline_mono_font_size(base_size),
             color=c.math_fg,
             bgcolor=c.math_bg,
             font_family=FONT_MONO,
+            font_family_fallback=ui.monospace_font_fallback(),
             italic=True,
         )
     if t == SegType.CODESPAN:
         return ui.TextStyle(
-            size=base_size - 1,
+            size=inline_mono_font_size(base_size),
             color=c.code_fg,
             bgcolor=c.code_bg,
             font_family=FONT_MONO,
+            font_family_fallback=ui.monospace_font_fallback(),
         )
     if t == SegType.LINK:
         return ui.TextStyle(

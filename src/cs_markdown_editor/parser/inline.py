@@ -132,9 +132,11 @@ def _token_to_segments(tok: InlineToken) -> list[Segment]:
             seg_type = marks[0] if marks else SegType.TEXT
             return [new_segment(seg_type, raw, text, marks=tuple(marks))]
 
-        # 行内代码：raw 不含反引号
+        # 行内代码：raw 保留原始围栏与填充空白（保证 raw 拼接能还原行源码），
+        # text 是 CommonMark 规范化后的展示内容（去掉围栏与首尾填充空格）。
         case "codespan":
-            return [new_segment(SegType.CODESPAN, f"`{tok.raw}`", tok.raw)]
+            raw = tok.markup or f"`{tok.raw}`"
+            return [new_segment(SegType.CODESPAN, raw, tok.raw)]
 
         # 链接 / 图片
         case "link":

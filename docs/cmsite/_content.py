@@ -241,8 +241,8 @@ INLINE_FORMATS: tuple[InlineFormat, ...] = (
     InlineFormat("链接", "[文本](url)", "Ctrl+K"),
     InlineFormat("图片", "![alt](url)", "独占一行即成图"),
     InlineFormat("行内公式", "$x^2$", "Ctrl+M"),
-    InlineFormat("上标", "^2^", "可与其它语法组合"),
-    InlineFormat("下标", "~i~", "可与其它语法组合"),
+    InlineFormat("上标", "^2^", "可与其它语法组合 · 可开关"),
+    InlineFormat("下标", "~i~", "可与其它语法组合 · 可开关"),
 )
 
 # ---------------------------------------------------------------------------

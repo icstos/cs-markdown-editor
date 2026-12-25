@@ -78,6 +78,9 @@ def App():
     settings, set_settings = ui.use_state(load_settings)
     # 日志级别：环境变量优先（启动最早期已生效），否则用设置里的值
     apply_settings_level(settings.get("log_level"))
+    # 扩展语法配置同步：必须早于初始文档解析与会话恢复（解析器按当前生效配置
+    # 区分上下标）；设置变化后的重渲染也会先同步此处，再由下面的 use_effect 重解析。
+    parser.set_active_extensions(parser.extensions_from_settings(settings))
     # 启动会话恢复：设置「关闭时记住会话」开启且上次关闭留有有效快照时，一次性算出
     # 初始标签 / 拆分布局 / 各组激活 / 滚动锚点（同步装载快照里的文件，只执行一次）。
     # 空 StartupSession（tabs=()）= 无可恢复会话 → 走既有默认启动：首启示例或空白文档。
@@ -1254,6 +1257,31 @@ def App():
     # 控制器自身会降级成"可用但未初始化"的提示态，不会抛错）。
     # 依赖里只放"脏标记元组"而不是整个 tabs：内容编辑期间 dirty 只翻转一次，
     # 因此不会每次击键都触发 git 子进程；控制器内部另有 0.12s 去抖兜底。
+    # ============ 扩展语法：设置变化 → 重解析已打开的文档 ============
+    # 切上标/下标开关时，行源码 raw 不变，只需按新配置重新生成每行 segments：
+    # 关闭后语法退回字面文本、重新开启恢复语义段；不标记脏、保留行身份与光标。
+    _extensions_sig = (
+        bool((settings or {}).get(parser.EXTENSION_SETTING_KEYS["superscript"], True)),
+        bool((settings or {}).get(parser.EXTENSION_SETTING_KEYS["subscript"], True)),
+    )
+    extensions_synced_ref = ui.use_ref(_extensions_sig)
+
+    def _sync_extensions_to_documents() -> None:
+        if extensions_synced_ref.current == _extensions_sig:
+            return
+        extensions_synced_ref.current = _extensions_sig
+        extensions = parser.extensions_from_settings(settings or {})
+        seen: set[int] = set()  # 拆分/同文件多副本共享同一 Document：按身份去重
+        for tab in tabs_ref.current or []:
+            for key in ("document", "left_doc", "right_doc"):
+                document = tab.get(key)
+                if document is None or id(document) in seen:
+                    continue
+                seen.add(id(document))
+                parser.reparse_document(document, extensions=extensions)
+
+    ui.use_effect(_sync_extensions_to_documents, [_extensions_sig])
+
     _git_ws_key = (settings or {}).get("workspace_folder") or ""
     _git_dirty_sig = tuple(bool(t.get("dirty")) for t in tabs)
 

@@ -63,6 +63,10 @@ from collections.abc import Callable
 from typing import Any
 
 from cs_markdown_editor.models.document import BlockType
+from cs_markdown_editor.parser.options import (
+    extensions_from_settings,
+    extensions_signature,
+)
 from cs_markdown_editor.services.frontmatter import presets_from_settings
 from cs_markdown_editor.views._block_frame import line_key
 from cs_markdown_editor.views._editor_helpers import _outward_eol_selected
@@ -213,6 +217,8 @@ def build_line_controls(
     frontmatter_presets = presets_from_settings(ctx.settings)
     # 前置元数据属性卡默认收起（settings.frontmatter_collapsed，缺省开启）
     frontmatter_collapsed = bool(ctx.settings.get("frontmatter_collapsed", True))
+    # 扩展语法失效签名（上标/下标开关）：作为 LineView/TableView 的 memo 触发 prop
+    extensions_sig = extensions_signature(extensions_from_settings(ctx.settings))
 
     win_lo, win_hi = resolve_window(document, window)
 
@@ -266,6 +272,7 @@ def build_line_controls(
                     ),
                     # 主题失效 prop：切换主题时让 ft.memo 失效，重新取色
                     theme_mode=theme_mode,
+                    extensions_sig=extensions_sig,
                     # 单元格内超链接 Ctrl+左键打开 / 普通左键进编辑：与行内链接
                     # 同一套 Ctrl 判定（views._line_helpers.ctrl_held）
                     ctrl_pressed_ref=ctrl_pressed_ref,
@@ -303,6 +310,8 @@ def build_line_controls(
                 "line_seg_count": len(line.segments),
                 # 主题失效 prop：切换主题时让 ft.memo 失效，重新取色
                 "theme_mode": theme_mode,
+                # 扩展语法失效 prop：切换上标/下标开关时重渲染（内部不读取）
+                "extensions_sig": extensions_sig,
                 "on_cursor_change": ctx.handle_char_input if is_act else None,
                 "on_cursor_submit": ctx.on_submit if is_act else None,
                 "on_cursor_focus": ctx.on_cursor_focus if is_act else None,

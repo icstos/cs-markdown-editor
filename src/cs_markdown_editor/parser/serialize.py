@@ -22,6 +22,7 @@
 from cs_markdown_editor.models.document import BlockType, Document, SegType
 from cs_markdown_editor.parser.block import parse_markdown
 from cs_markdown_editor.parser.html import markdown_to_html
+from cs_markdown_editor.parser.options import MarkdownExtensions
 
 
 def serialize(doc: Document) -> str:
@@ -39,9 +40,9 @@ def serialize(doc: Document) -> str:
 
 
 
-def to_html(text: str) -> str:
-    """Markdown 文本转 HTML（用于导出）。"""
-    return markdown_to_html(text)
+def to_html(text: str, *, extensions: MarkdownExtensions | None = None) -> str:
+    """Markdown 文本转 HTML（用于导出；扩展语法开关透传给解析器）。"""
+    return markdown_to_html(text, extensions=extensions)
 
 
 def strip_markdown(text: str) -> str:

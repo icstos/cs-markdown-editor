@@ -27,7 +27,8 @@
 | 光标/IME 输入体验修改 | `views/editor/_cursor.py`、`views/cursor_layer.py`、`views/editor/_focus.py` | `.trae/documents/fix-stack-overlay-bugs.md`、`.trae/documents/input-layer-simplification-plan.md`、`.trae/documents/stack-cursor-refactor-plan.md` |
 | 光标导航（方向键/Home/End/翻页/记忆列） | `views/editor/_navigation.py`、`views/key_bindings.py` | `.trae/documents/cursor-selection-system-refinement.md` |
 | 像素对齐/命中测试/软换行 | `views/pixel_layout.py`、`utils/text_layout.py`、`views/editor/_scroll.py` | `.trae/documents/soft-wrap-2d-cursor.md` |
-| Markdown 解析/序列化/HTML 导出 | `parser/`（`_engine.py`/`_inline.py`/`inline.py`/`html.py`/`block.py`/`reparse.py`/`selection.py`/`serialize.py`/`plain.py`） | `parser/__init__.py` 模块文档字符串、`README.md` |
+| Markdown 解析/序列化/HTML 导出 | `parser/`（`_engine.py`/`_inline.py`/`inline.py`/`html.py`/`block.py`/`options.py`/`reparse.py`/`selection.py`/`serialize.py`/`plain.py`） | `parser/__init__.py` 模块文档字符串、`README.md` |
+| Markdown 扩展语法开关（上标 `X^2^` / 下标 `H~2~O`） | `parser/options.py`（`MarkdownExtensions` / `EXTENSION_SETTING_KEYS` / 生效配置）、`parser/_inline.py`（按配置缓存主正则）、`parser/{inline,block,reparse,html,serialize}.py`（透传配置）、`config/settings.py`、`views/settings_dialog.py`（编辑页「扩展语法」卡片）、`app/__init__.py`（渲染期同步 + 设置变化重解析）、`views/line_view.py`/`views/table_view.py`/`views/editor/_render.py`（`extensions_sig` memo 失效）、`styles.py`（`sup_sub_font_size`）、`views/pixel_layout.py`（上下标字号测量） | `tests/test_extended_syntax.py`、`CHANGELOG.md`「扩展语法」 |
 | 数据模型变更（Segment/Line/Document） | `models/document.py`（`Document` 的 `plain` / `eol` / `encoding` 三个字段只服务于纯文本文档的写回还原） | `README.md`「三级状态模型」 |
 | 撤销/重做 | `core/history.py`、`views/editor/_history.py` | `README.md`「撤销/重做（混合快照）」 |
 | 快捷键路由/自定义键位 | `views/key_bindings.py`、`views/editor/_key.py`、`services/shortcuts.py`、`views/settings_dialog.py` | `.trae/documents/快捷键自定义功能实现计划.md`、`README.md`「键盘事件分发」 |
@@ -143,6 +144,7 @@
 
 - 编辑器新动作：在 `views/editor/_actions.py` 实现 → 写入 `EditorActions`（`core/actions.py`）对应字段（必填，不许 Optional）→ `views/key_bindings.py` 或 `app/_keyboard.py` 路由。
 - 新增设置项：`config/settings.py` 的 `DEFAULT_SETTINGS` 加默认值（深合并自动补齐老 `settings.json`）→ `views/settings_dialog.py` 加 UI → `app/_settings_controller.py` 接更新。
+- 新增 Markdown 扩展语法开关：`parser/options.py` 声明字段与 `EXTENSION_SETTING_KEYS` → `parser/_inline.py` 按配置门控规则（关闭即退回字面文本）→ `config/settings.py` 加默认键 → `settings_dialog.py` 加开关 → App 渲染期同步 `set_active_extensions` + `use_effect` 调 `parser.reparse_document` 重解析已打开文档；渲染层需带 `extensions_sig`（`LineView` / `TableView`）才能让整行单个包裹段这类“段数不变”的场景失效 memo。
 - 新增行内段类型：`models/document.py` `SegType` 加枚举 → `parser/_engine.py` 包裹器表 → `styles.py` `segment_style` 加样式 → `utils/segment_helpers.py` 更新 `PREFIX_SEGTYPES`/`MONO_SEGTYPES`/`WRAP_SYNTAX`/`display_text` → 补 `tests/test_parser_roundtrip.py` 用例。
 - 新增块类型：`models/document.py` `BlockType` → `parser/block.py` 块级正则 → `views/editor/_render.py`/`views/line_view.py` 渲染分支。
 - 新增测试：`tests/test_<模块>.py`，命令 `python -m tests.test_<name>` 或统一 pytest。

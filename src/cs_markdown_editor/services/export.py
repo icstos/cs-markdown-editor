@@ -29,6 +29,7 @@ import tempfile
 import ui
 
 from cs_markdown_editor.parser.html import markdown_to_html
+from cs_markdown_editor.parser.options import MarkdownExtensions, active_extensions
 
 # pandoc 路径缓存（None=未检测/不可用，str=可执行路径）
 _pandoc_cache: list[str | None] = [None]
@@ -95,6 +96,24 @@ def _write_temp_md(md_text: str) -> str:
             os.close(tmp_fd)
         raise
     return tmp_path
+
+
+def _pandoc_extension_args(extensions: MarkdownExtensions | None = None) -> list[str]:
+    """生成 pandoc 输入格式参数：关闭的扩展语法在导出侧同样退回字面文本。
+
+    pandoc 的 markdown 默认启用 superscript / subscript；用户关闭某一项时
+    显式传入 ``-f markdown-superscript`` 等开关，保持编辑区与各格式导出一致。
+    全部开启时返回空列表（不改动 pandoc 默认行为）。
+    """
+    ext = active_extensions() if extensions is None else extensions
+    disabled: list[str] = []
+    if not ext.superscript:
+        disabled.append("superscript")
+    if not ext.subscript:
+        disabled.append("subscript")
+    if not disabled:
+        return []
+    return ["-f", "markdown" + "".join(f"-{name}" for name in disabled)]
 
 
 def _run_pandoc(args: list[str], tmp_md: str) -> None:
@@ -262,6 +281,7 @@ def export_to_html(md_text: str, path: str, title: str = "文档") -> None:
     try:
         if pandoc:
             args = [
+                *_pandoc_extension_args(),
                 "-s",
                 "--metadata", f"title={title}",
                 "-o", path,
@@ -292,7 +312,7 @@ def export_to_docx(md_text: str, path: str) -> None:
         )
     tmp_md = _write_temp_md(md_text)
     try:
-        _run_pandoc(["-o", path], tmp_md)
+        _run_pandoc([*_pandoc_extension_args(), "-o", path], tmp_md)
     finally:
         with contextlib.suppress(OSError):
             os.remove(tmp_md)
@@ -321,6 +341,7 @@ def export_to_pdf(md_text: str, path: str, title: str = "文档") -> None:
     tmp_md = _write_temp_md(md_text)
     try:
         args = [
+            *_pandoc_extension_args(),
             "-s",
             "--metadata", f"title={title}",
             "--pdf-engine", pdf_engine,

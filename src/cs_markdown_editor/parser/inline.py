@@ -20,6 +20,7 @@
 from cs_markdown_editor.models.document import Segment, SegType, new_segment
 from cs_markdown_editor.parser._engine import _INLINE_WRAPPERS, _RE_INLINE_MATH
 from cs_markdown_editor.parser._inline import InlineToken, parse_inline_tokens
+from cs_markdown_editor.parser.options import MarkdownExtensions
 
 
 def _split_inline_math(text: str) -> list[Segment]:
@@ -154,18 +155,20 @@ def _token_to_segments(tok: InlineToken) -> list[Segment]:
             return [new_segment(SegType.TEXT, text, text)] if text else []
 
 
-def parse_inline(content: str) -> list[Segment]:
+def parse_inline(
+    content: str, *, extensions: MarkdownExtensions | None = None
+) -> list[Segment]:
     """解析行内 Markdown 为 Segment 列表。
 
     与既有语义保持一致：首尾 ASCII 空白不进入行内段（纯空白内容保留原文，
-    保证行始终可被点击编辑）。
+    保证行始终可被点击编辑）。`extensions` 为 None 时读取当前生效配置。
     """
     if not content:
         return [new_segment(SegType.TEXT, "", "")]
     stripped = content.strip(" \r\n\t\f")
     if not stripped:
         return [new_segment(SegType.TEXT, content, content)]
-    tokens = parse_inline_tokens(stripped)
+    tokens = parse_inline_tokens(stripped, extensions=extensions)
     segs: list[Segment] = []
     for tok in tokens:
         segs.extend(_token_to_segments(tok))

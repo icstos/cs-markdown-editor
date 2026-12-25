@@ -4,6 +4,42 @@
 
 ## [未发布]
 
+### 2026-12-25 配置扩展语法：上标 `X^2^` / 下标 `H~2~O` 可独立开关
+
+诉求原文：「配置扩展语法支持：上标、下标语法：上标 X² 写作 X^2^；下标 H₂O 写作 H~2~O。」
+
+- **设置入口**：设置 → 编辑 →「扩展语法」卡片，上标 / 下标两个独立开关（`markdown_superscript`、
+  `markdown_subscript`，默认开启）；说明文案用「源语法 → 渲染结果」：`X^2^` 渲染为 X²、
+  `H~2~O` 渲染为 H₂O。
+- **语义**：开启时按语义段渲染（`<sup>` / `<sub>` 导出）；关闭时解析器不识别对应语法，
+  编辑区与 HTML 导出均按原始文本显示，行 `raw` 与文档源码不变，切换后不标记脏。
+  上标 / 下标开关互相独立，也不影响删除线 `~~...~~` 等其它扩展语法。
+- **即时生效**：切换开关后 App `use_effect` 对已打开文档（含对比两侧）调用
+  `parser.reparse_document` — 保留行身份 / 行号 / 光标，仅刷新 `segments` 并单次通知；
+  `LineView` / `TableView` 新增 `extensions_sig` memo 失效 prop（整行只有单个包裹段时
+  段数不变也能刷新）。
+- **口径一致**：`styles.sup_sub_font_size` 统一渲染与测量字号（比正文小 4 号、下限 10）；
+  `pixel_layout._seg_font_metrics` 计入上下标及其组合格式（修复光标 X 偏移误差）；
+  亮色 `supsub_fg` 提高到 `#5C6573`（WCAG AA 对比度）。
+
+| 位置 | 改动 |
+| --- | --- |
+| `parser/options.py`（新） | `MarkdownExtensions`（不可变值对象）/ `DEFAULT_EXTENSIONS` / `EXTENSION_SETTING_KEYS`（键名唯一真相）/ `extensions_from_settings` / `active_extensions` / `set_active_extensions` / `extensions_signature` |
+| `parser/_inline.py` | `parse_inline_tokens(..., *, extensions=None)`；主正则按开关组合编译并 `lru_cache`；关闭的规则不进入 alternation，语法自然退回字面文本；递归子解析沿用同一配置 |
+| `parser/{inline,block,reparse,html,serialize}.py` | 解析 / 行重建 / 重解析 / HTML 导出全链路透传可选 `extensions`（显式传入即纯函数，可复算）；新增 `reparse_document` 整篇重解析（保留行身份、不标记脏） |
+| `services/export.py` | pandoc 导出（HTML / Word / PDF）按生效配置追加 `-f markdown-superscript` / `-subscript`，关闭后字面文本与编辑器一致；纯 Python HTML 回退路径自动读生效配置 |
+| `config/settings.py` | `DEFAULT_SETTINGS` 新增 `markdown_superscript` / `markdown_subscript`（默认 `True`，旧设置缺键自动补齐） |
+| `views/settings_dialog.py` | 编辑页新增「扩展语法」卡片（`_extensions_card`）：上标 / 下标两个开关 + 文案示例 |
+| `app/__init__.py` | 渲染期同步 `set_active_extensions(extensions_from_settings(settings))`（早于初始解析 / 会话恢复）；`use_effect` 监听开关变化并重解析已打开文档 |
+| `views/editor/_render.py` / `views/line_view.py` / `views/table_view.py` | 传递 `extensions_sig` 作为 memo 失效 prop |
+| `styles.py` / `views/pixel_layout.py` | `sup_sub_font_size` 单一字号口径；测量计入上下标字号；亮色上下标文字色提升对比度 |
+| `tests/test_extended_syntax.py`（新） | 19 条：默认解析 / 组合格式 / 设置映射与旧文件补键 / 开关语义与删除线隔离 / raw 与 HTML 导出 / pandoc 导出参数 / 生效配置 / 整篇重解析保留行身份 / 字号测量口径 / 设置面板开关渲染与回调 / 真实 App 端到端切换重解析 |
+| `README.md` / `AGENT.md` / `docs/cmsite/_content.py` | 功能说明、模块映射与文档示例同步 |
+
+验证：`tests/test_extended_syntax.py` 19 passed；解析 / 设置 / 渲染 / 契约回归（`test_native_markdown`、
+`test_settings_dialog`、`test_app_contracts`、`test_render_memo`、`test_line_*`、`test_table_inline_render`、
+`test_export`、`test_boot_smoke` 等）全绿；仅 `test_table_view_native` 1 条既有 `uv.lock` 缺失失败（与本次无关）。
+
 ### 2026-12-25 修复：外部编辑器复制 Markdown 粘贴后引用 / 列表被异常拆行
 
 - **根因**：Typora / Obsidian / 浏览器复制渲染后的 Markdown 时，引用与列表项内部会带

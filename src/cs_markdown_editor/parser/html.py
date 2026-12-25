@@ -32,6 +32,7 @@ from cs_markdown_editor.parser._inline import (
     unescape_md,
     unikey,
 )
+from cs_markdown_editor.parser.options import MarkdownExtensions
 from cs_markdown_editor.utils.table_helpers import is_table_separator
 
 # ---- 块级正则 ----
@@ -184,9 +185,11 @@ def _render_token(token: InlineToken) -> str:
     return inner
 
 
-def _render_inline(text: str, env: InlineEnv) -> str:
-    """渲染一段行内 Markdown 文本。"""
-    tokens = parse_inline_tokens(text, env)
+def _render_inline(
+    text: str, env: InlineEnv, extensions: MarkdownExtensions | None = None
+) -> str:
+    """渲染一段行内 Markdown 文本（扩展语法开关透传给解析器）。"""
+    tokens = parse_inline_tokens(text, env, extensions=extensions)
     return "".join(_render_token(token) for token in tokens)
 
 
@@ -360,14 +363,17 @@ def _extract_definitions(lines: list[str]) -> tuple[list[str], InlineEnv]:
 class _HtmlRenderer:
     """按块扫描 Markdown 行并产出 HTML 片段。"""
 
-    __slots__ = ("env",)
+    __slots__ = ("env", "extensions")
 
-    def __init__(self, env: InlineEnv) -> None:
+    def __init__(
+        self, env: InlineEnv, extensions: MarkdownExtensions | None = None
+    ) -> None:
         self.env = env
+        self.extensions = extensions
 
     def inline(self, text: str) -> str:
         """渲染行内 Markdown。"""
-        return _render_inline(text, self.env)
+        return _render_inline(text, self.env, self.extensions)
 
     def render_blocks(self, lines: list[str], tight: bool = False) -> str:
         """渲染一组块级行（tight=True 时段落不包裹 `<p>`，用于紧凑列表项）。"""
@@ -703,8 +709,13 @@ def _render_fence_block(lines: list[str], index: int) -> tuple[str, int] | None:
     return html_block, cursor
 
 
-def markdown_to_html(text: str) -> str:
-    """把 Markdown 文本渲染为 HTML 片段（用于导出回退路径）。"""
+def markdown_to_html(
+    text: str, *, extensions: MarkdownExtensions | None = None
+) -> str:
+    """把 Markdown 文本渲染为 HTML 片段（用于导出回退路径）。
+
+    `extensions` 为 None 时读取当前生效的扩展语法配置（与编辑器解析一致）。
+    """
     if not text:
         return ""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -712,4 +723,4 @@ def markdown_to_html(text: str) -> str:
     if lines and lines[-1] == "":
         lines.pop()
     lines, env = _extract_definitions(lines)
-    return _HtmlRenderer(env).render(lines)
+    return _HtmlRenderer(env, extensions).render(lines)

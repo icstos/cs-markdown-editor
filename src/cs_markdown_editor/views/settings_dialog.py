@@ -27,9 +27,17 @@ from collections.abc import Callable
 import ui
 
 from cs_markdown_editor.config import app_meta
+from cs_markdown_editor.parser.options import EXTENSION_SETTING_KEYS
 from cs_markdown_editor.services.frontmatter import PRESET_FIELDS, normalize_presets
 from cs_markdown_editor.services.shortcuts import ShortcutManager, normalize
-from cs_markdown_editor.styles import Elevation, Radius, Spacing, card_shadow, get_colors
+from cs_markdown_editor.styles import (
+    Colors,
+    Elevation,
+    Radius,
+    Spacing,
+    card_shadow,
+    get_colors,
+)
 from cs_markdown_editor.views.frontmatter_settings import PresetEditor
 
 # ---- 语义色（与 views/status_bar.py 的状态色一致）----
@@ -452,6 +460,39 @@ def _panel(
 # 编辑 tab
 # ---------------------------------------------------------------------------
 
+def _extensions_card(
+    c: Colors, settings: dict, on_update: Callable[[str, object], None]
+) -> ui.Control:
+    """扩展语法卡片：上标 / 下标两个独立开关。
+
+    设置键名统一取自 `parser.options.EXTENSION_SETTING_KEYS`（与解析器唯一同源）。
+    说明文案用「源语法 → 渲染结果」的形式，一眼看懂开关效果。
+    """
+    sup_key = EXTENSION_SETTING_KEYS["superscript"]
+    sub_key = EXTENSION_SETTING_KEYS["subscript"]
+    return _card(
+        c,
+        title="扩展语法",
+        desc="关闭后对应语法按原始文本显示与导出；文档源码不变。",
+        controls=[
+            _switch_row(
+                c,
+                "上标",
+                bool(settings.get(sup_key, True)),
+                lambda e, key=sup_key: on_update(key, bool(e.control.value)),
+                desc="X^2^ 渲染为 X²",
+            ),
+            _switch_row(
+                c,
+                "下标",
+                bool(settings.get(sub_key, True)),
+                lambda e, key=sub_key: on_update(key, bool(e.control.value)),
+                desc="H~2~O 渲染为 H₂O",
+            ),
+        ],
+    )
+
+
 def _edit_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui.Control:
     c = get_colors(theme_mode)
     presets = normalize_presets(settings.get("frontmatter_presets"))
@@ -496,6 +537,7 @@ def _edit_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui.Contr
                     ),
                 ],
             ),
+            _extensions_card(c, settings, on_update),
             _card(
                 c,
                 title="文档头文件",

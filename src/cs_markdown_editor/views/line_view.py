@@ -439,6 +439,10 @@ def LineView(
     # 内部不读取此值（_current_colors 直接读 page.theme_mode，已由 App
     # 在渲染期同步写入），仅作 memo 触发用。
     theme_mode: ui.ThemeMode = ui.ThemeMode.LIGHT,
+    # 扩展语法失效 prop（parser.extensions_signature）：切换上标/下标开关时
+    # 即使行 raw 与段数不变（如整行只有一个 `^2^`），也让 ft.memo 失效并
+    # 按新语义重渲染。LineView 内部不读取此值，仅作 memo 触发用。
+    extensions_sig: int = 0,
     # 光标输入（激活行用）
     on_cursor_change: Callable[[str], None] | None = None,
     on_cursor_submit: Callable[[str], None] | None = None,

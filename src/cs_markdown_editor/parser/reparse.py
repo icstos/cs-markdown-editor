@@ -7,10 +7,11 @@
 - models（BlockType / Line / SegType / Segment）
 
 对外接口：
-- reparse_line(line, new_raw=None)：行重解析（编辑提交后调用）
-- reparse_line_atomic(line, new_raw)：原子化重解析（仅 1 次 observable 通知，高频路径）
+- reparse_line(line, new_raw=None, *, extensions=None)：行重解析（编辑提交后调用）
+- reparse_line_atomic(line, new_raw, *, notify=True, extensions=None)：原子化重解析（仅 1 次通知）
+- reparse_document(document, *, extensions=None) -> int：按配置整篇重解析（切换扩展语法用）
 - segment_raw(segments)：段列表拼回行源码
-- staging_reparse(line, new_raw)：返回新 Line（不修改原行，Typora 式实时渲染）
+- staging_reparse(line, new_raw, *, extensions=None)：返回新 Line（不改原行，实时渲染）
 
 设计要点：
 - reparse_line_atomic 用 object.__setattr__ 绕过 Observable 逐字段 _notify，
@@ -21,7 +22,7 @@
 
 import copy
 
-from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
+from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_markdown_editor.parser._engine import (
     _RE_CODE_FENCE,
     _RE_FRONTMATTER_FENCE,
@@ -29,6 +30,7 @@ from cs_markdown_editor.parser._engine import (
     _RE_MATH_BLOCK,
 )
 from cs_markdown_editor.parser.block import _build_line
+from cs_markdown_editor.parser.options import MarkdownExtensions
 
 
 def _split_code_block(raw: str) -> tuple[str, str]:
@@ -68,7 +70,12 @@ def _split_frontmatter(raw: str) -> str:
     return raw
 
 
-def reparse_line(line: Line, new_raw: str | None = None) -> None:
+def reparse_line(
+    line: Line,
+    new_raw: str | None = None,
+    *,
+    extensions: MarkdownExtensions | None = None,
+) -> None:
     """用新的整行源码重新解析该行（就地更新 block_type/level/segments）。
 
     保留代码块 / HR / MATH / TABLE 的特殊结构（整行为单位编辑，不拆段）。
@@ -104,7 +111,7 @@ def reparse_line(line: Line, new_raw: str | None = None) -> None:
         return
 
     # 普通块：完整重建
-    rebuilt = _build_line(raw)
+    rebuilt = _build_line(raw, extensions)
     line.block_type = rebuilt.block_type
     line.level = rebuilt.level
     line.lang = ""
@@ -113,7 +120,13 @@ def reparse_line(line: Line, new_raw: str | None = None) -> None:
     line.segments = rebuilt.segments
 
 
-def reparse_line_atomic(line: Line, new_raw: str, *, notify: bool = True) -> None:
+def reparse_line_atomic(
+    line: Line,
+    new_raw: str,
+    *,
+    notify: bool = True,
+    extensions: MarkdownExtensions | None = None,
+) -> None:
     """原子化重解析：所有字段批量更新，仅触发一次 observable 通知。
 
     用 object.__setattr__ 绕过 Observable.__setattr__ 的逐字段 _notify，
@@ -174,7 +187,7 @@ def reparse_line_atomic(line: Line, new_raw: str, *, notify: bool = True) -> Non
         return
 
     # 普通块：完整重建（6 字段静默更新 + 1 次 notify）
-    rebuilt = _build_line(raw)
+    rebuilt = _build_line(raw, extensions)
     object.__setattr__(line, "block_type", rebuilt.block_type)
     object.__setattr__(line, "level", rebuilt.level)
     object.__setattr__(line, "lang", "")
@@ -190,7 +203,12 @@ def segment_raw(segments: list[Segment]) -> str:
     return "".join(s.raw for s in segments)
 
 
-def staging_reparse(line: Line, new_raw: str) -> Line:
+def staging_reparse(
+    line: Line,
+    new_raw: str,
+    *,
+    extensions: MarkdownExtensions | None = None,
+) -> Line:
     """返回一个新的 Line（不修改原 line），用于 ActiveLineView 实时渲染。
 
     Typora 式 WYSIWYG：每次 on_change_draft 触发本地 staging reparse，
@@ -202,5 +220,26 @@ def staging_reparse(line: Line, new_raw: str) -> Line:
     """
     staging = copy.copy(line)        # 浅拷贝：line.segments 引用仍指向原 list
     staging.segments = []            # reparse_line 会赋新 list，原 line.segments 不受影响
-    reparse_line(staging, new_raw)
+    reparse_line(staging, new_raw, extensions=extensions)
     return staging
+
+
+def reparse_document(
+    document: Document, *, extensions: MarkdownExtensions | None = None
+) -> int:
+    """按扩展语法配置整篇重新解析（切换上标 / 下标开关时调用）。
+
+    保留行对象（``line.uid`` / 行号 / 行源码不变）、不改脏标记，仅刷新每行
+    ``segments``（关闭后对应语法退回字面文本段，重新开启则恢复语义段）。
+    全部行静默更新后只发一次 ``document.notify()``，避免逐行触发重渲染。
+
+    Returns:
+        处理的行数。
+    """
+    count = 0
+    for line in document.lines:
+        reparse_line_atomic(line, line.raw, notify=False, extensions=extensions)
+        count += 1
+    if count:
+        document.notify()
+    return count

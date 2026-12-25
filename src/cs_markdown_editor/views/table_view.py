@@ -288,6 +288,9 @@ def TableView(
     # 边框色不刷新。通过 theme_mode 变化触发 memo 失效，重新执行函数体取色。
     # TableView 内部不读取此值（取色走 `_current_colors()`），仅作 memo 触发用。
     theme_mode: ui.ThemeMode = ui.ThemeMode.LIGHT,
+    # 扩展语法失效 prop（parser.extensions_signature）：单元格行内 Markdown
+    # 解析受上标/下标开关影响，切换时让 ft.memo 失效重渲染。内部不读取。
+    extensions_sig: int = 0,
     # Ctrl 键状态（编辑器传入）：单元格内超链接 Ctrl+左键打开浏览器，普通左键
     # 进编辑——与编辑器行内超链接同一套判定（views._line_helpers.ctrl_held）。
     ctrl_pressed_ref: ui.Ref | None = None,

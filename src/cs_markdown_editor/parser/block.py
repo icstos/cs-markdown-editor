@@ -41,6 +41,7 @@ from cs_markdown_editor.parser._engine import (
     _RE_UO_LIST,
 )
 from cs_markdown_editor.parser.inline import parse_inline
+from cs_markdown_editor.parser.options import MarkdownExtensions
 from cs_markdown_editor.utils.table_helpers import is_table_separator
 
 
@@ -165,7 +166,9 @@ def _make_prefix_segment(block_type: BlockType, info: dict) -> tuple[Segment, di
     return new_segment(SegType.TEXT, "", ""), {}
 
 
-def _build_line(raw: str) -> Line:
+def _build_line(
+    raw: str, extensions: MarkdownExtensions | None = None
+) -> Line:
     """把一行源码解析为 Line（非代码块行）。
 
     统一走 `models.new_line` / `new_segment` 快速构造器：整篇解析要构造
@@ -200,12 +203,12 @@ def _build_line(raw: str) -> Line:
         return new_line(
             block_type=bt,
             raw=raw,
-            segments=[prefix_seg, *parse_inline(info["content"])],
+            segments=[prefix_seg, *parse_inline(info["content"], extensions=extensions)],
             **attrs,
         )
 
     # paragraph
-    return new_line(bt, raw, parse_inline(raw))
+    return new_line(bt, raw, parse_inline(raw, extensions=extensions))
 
 
 def _is_table_row(raw: str) -> bool:
@@ -213,7 +216,9 @@ def _is_table_row(raw: str) -> bool:
     return "|" in raw and raw.strip().startswith("|") and raw.strip().endswith("|")
 
 
-def parse_markdown(text: str) -> Document:
+def parse_markdown(
+    text: str, *, extensions: MarkdownExtensions | None = None
+) -> Document:
     """把 Markdown 文本解析为 Document。代码块作为一个编辑单元合并。
 
     行缓冲在普通 list 中累积，最后一次性交给 `new_document` 包装为
@@ -311,9 +316,9 @@ def parse_markdown(text: str) -> Document:
                 )
             i = j
             continue
-        out.append(_build_line(raw))
+        out.append(_build_line(raw, extensions))
         i += 1
 
     if not out:
-        out.append(_build_line(""))
+        out.append(_build_line("", extensions))
     return new_document(out)

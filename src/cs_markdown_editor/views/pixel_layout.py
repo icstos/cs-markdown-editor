@@ -22,7 +22,8 @@ VisualLine。渲染层与光标测量共用同一换行函数，换行点天然�
 
 依赖项：
 - models：BlockType / Line / SegType / Segment
-- styles：FONT_MAIN / FONT_MONO / FONT_BOLD / block_text_size / block_weight
+- styles：FONT_MAIN / FONT_MONO / FONT_BOLD / block_text_size / block_weight /
+  sup_sub_font_size
 - utils.segment_helpers：MONO_SEGTYPES / PREFIX_SEGTYPES / display_text /
   split_seg_for_display（段类型常量与显示拆分）
 - utils.text_layout：measure_text_offsets（cluster 级光标偏移）/ measure_text_width（文本像素宽度）
@@ -42,6 +43,7 @@ from cs_markdown_editor.styles import (
     Spacing,
     block_text_size,
     block_weight,
+    sup_sub_font_size,
 )
 from cs_markdown_editor.utils.segment_helpers import (
     FENCE_BLOCK_TYPES,
@@ -334,17 +336,24 @@ def _seg_font_metrics(
 
     - 等宽段（codespan / inline_math）：FONT_MONO + base-1；
     - 粗体段（strong / 块级前缀）、以及粗体标题行：FONT_BOLD + base；
+    - 上下标段（单独或作为组合格式的一层）：字号走 `sup_sub_font_size`；
     - 其余：跟整行基准族 + base。
     """
     if seg.seg_type in MONO_SEGTYPES:
         return (FONT_MONO, max(base - 1, 12))
+    marks = seg.marks or ()
+    size = base
+    if seg.seg_type in (SegType.SUPERSCRIPT, SegType.SUBSCRIPT) or any(
+        mark in (SegType.SUPERSCRIPT, SegType.SUBSCRIPT) for mark in marks
+    ):
+        size = sup_sub_font_size(base)
     if (
         seg.seg_type in PREFIX_SEGTYPES
         or seg.seg_type == SegType.STRONG
-        or SegType.STRONG in (seg.marks or ())
+        or SegType.STRONG in marks
     ):
-        return (FONT_BOLD, base)
-    return (line_family, base)
+        return (FONT_BOLD, size)
+    return (line_family, size)
 
 
 def _line_raw_offsets_x(

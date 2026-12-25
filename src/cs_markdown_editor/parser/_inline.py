@@ -6,7 +6,7 @@
 对外接口：
 - InlineToken：行内语法树节点（统一供 Segment 转换与 HTML 渲染复用）
 - InlineEnv：引用式链接 / 脚注解析环境
-- parse_inline_tokens(src, env=None) -> list[InlineToken]
+- parse_inline_tokens(src, env=None, *, extensions=None) -> list[InlineToken]
 - escape_url / unescape_md / unikey：URL 与标签规范化工具
 
 设计要点：
@@ -17,8 +17,9 @@
 - **CommonMark 风格强调匹配**：`*` / `_` 先作为文本扫描，扫描完再按
   「分隔符栈 + 左右邻接判断 + 3 取模规则」统一配对，天然支持
   `***加粗斜体***`、`**a*b**`、中文相邻等组合语义。
-- **纯函数**：除 `InlineEnv` 记录脚注引用顺序外无全局可变状态；同一输入
-  总产出同一棵语法树，可缓存、可复算、可单测。
+- **纯函数**：除 `InlineEnv` 记录脚注引用顺序外无全局可变状态；显式传入
+  `extensions` 时同一输入 + 同一配置恒产出同一棵语法树，可缓存、可复算、可单测。
+  省略时读取 `parser.options.active_extensions()`（应用层从 settings 同步）。
 """
 
 from __future__ import annotations
@@ -28,8 +29,14 @@ import re
 import string
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import TYPE_CHECKING, Final
 from urllib.parse import quote
+
+from cs_markdown_editor.parser.options import (
+    MarkdownExtensions,
+    active_extensions,
+)
 
 if TYPE_CHECKING:
     from re import Match
@@ -161,9 +168,35 @@ _RULES: Final[tuple[tuple[str, str], ...]] = (
     ("linebreak", r"(?:\\| {2,})\n\s*"),
     ("softbreak", r" *\n\s*"),
 )
-_MASTER_RE: Final = re.compile(
-    "|".join(f"(?P<{name}>{pattern})" for name, pattern in _RULES), re.MULTILINE
-)
+#: 扩展语法字段 → 受其开关控制的规则名（关闭时该规则不编译进主正则）。
+_EXTENSION_RULES: Final[dict[str, tuple[str, ...]]] = {
+    "superscript": ("superscript",),
+    "subscript": ("subscript",),
+}
+
+
+@lru_cache(maxsize=4)
+def _compiled_master_re(superscript: bool, subscript: bool) -> re.Pattern[str]:
+    """按扩展语法配置编译主扫描正则（4 种组合各编译一次并缓存）。
+
+    关闭的规则直接从 alternation 中剔除：对应字符落回普通文本路径，
+    行为与“语法不存在”完全一致，且不增加每次解析的分支判断。
+    """
+    disabled: set[str] = set()
+    if not superscript:
+        disabled.update(_EXTENSION_RULES["superscript"])
+    if not subscript:
+        disabled.update(_EXTENSION_RULES["subscript"])
+    return re.compile(
+        "|".join(
+            f"(?P<{name}>{pattern})" for name, pattern in _RULES if name not in disabled
+        ),
+        re.MULTILINE,
+    )
+
+
+#: 默认配置（全部开启）下的主正则——保持模块级常量供外部/测试直接引用。
+_MASTER_RE: Final = _compiled_master_re(True, True)
 
 
 # ---- 强调匹配的辅助结构 ----
@@ -632,12 +665,32 @@ def _parse_link_label(src: str, start_pos: int) -> tuple[str, int] | None:
 class _InlineParser:
     """单次行内扫描的状态机（每个实例只处理一段 `src`，可递归嵌套）。"""
 
-    __slots__ = ("brackets", "depth", "env", "in_link", "last_link", "src", "tokens")
+    __slots__ = (
+        "brackets",
+        "depth",
+        "env",
+        "extensions",
+        "in_link",
+        "last_link",
+        "master_re",
+        "src",
+        "tokens",
+    )
 
-    def __init__(self, src: str, env: InlineEnv | None, depth: int) -> None:
+    def __init__(
+        self,
+        src: str,
+        env: InlineEnv | None,
+        depth: int,
+        extensions: MarkdownExtensions | None = None,
+    ) -> None:
         self.src = src
         self.env = env
         self.depth = depth
+        self.extensions = active_extensions() if extensions is None else extensions
+        self.master_re = _compiled_master_re(
+            self.extensions.superscript, self.extensions.subscript
+        )
         self.tokens: list[InlineToken] = []
         self.brackets: list[_Bracket] = []
         self.last_link: _Bracket | None = None
@@ -651,8 +704,8 @@ class _InlineParser:
             self.tokens.append(InlineToken("text", raw=raw, emphasis=emphasis))
 
     def _sub_parse(self, content: str) -> list[InlineToken]:
-        """递归解析包裹语法内部内容。"""
-        return _InlineParser(content, self.env, self.depth + 1).parse()
+        """递归解析包裹语法内部内容（沿用同一扩展语法配置）。"""
+        return _InlineParser(content, self.env, self.depth + 1, self.extensions).parse()
 
     # ---- 扫描入口 ----
 
@@ -662,7 +715,7 @@ class _InlineParser:
         pos = 0
         length = len(src)
         while pos < length:
-            match = _MASTER_RE.search(src, pos)
+            match = self.master_re.search(src, pos)
             if match is None:
                 self._append_text(src[pos:])
                 break
@@ -772,11 +825,15 @@ class _InlineParser:
         return match.end()
 
     def _parse_superscript(self, match: Match[str]) -> int | None:
-        """上标语法 `^2^`。"""
+        """上标语法 `^2^`（扩展语法关闭时按字面文本保留）。"""
+        if not self.extensions.superscript:
+            return None
         return self._parse_script(match, "superscript")
 
     def _parse_subscript(self, match: Match[str]) -> int | None:
-        """下标语法 `~2~`。"""
+        """下标语法 `~2~`（扩展语法关闭时按字面文本保留）。"""
+        if not self.extensions.subscript:
+            return None
         return self._parse_script(match, "subscript")
 
     def _parse_linebreak(self, match: Match[str]) -> int:
@@ -1002,11 +1059,17 @@ _RULE_HANDLERS: Final[dict[str, Callable[[_InlineParser, Match[str]], int | None
 }
 
 
-def parse_inline_tokens(src: str, env: InlineEnv | None = None) -> list[InlineToken]:
+def parse_inline_tokens(
+    src: str,
+    env: InlineEnv | None = None,
+    *,
+    extensions: MarkdownExtensions | None = None,
+) -> list[InlineToken]:
     """把行内 Markdown 源码解析为 `InlineToken` 列表。
 
     `env` 为 None 时（编辑器内解析）不启用引用式链接与脚注解析。
+    `extensions` 为 None 时读取当前生效的扩展语法配置（显式传入则纯函数）。
     """
     if not src:
         return []
-    return _InlineParser(src, env, 0).parse()
+    return _InlineParser(src, env, 0, extensions).parse()

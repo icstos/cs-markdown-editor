@@ -91,7 +91,7 @@ class Colors:
     # ——muted 用于提示性小字，直接当按钮标签时亮色主题对比度只有 ~2.9，看不清
     muted_strong: str = "#5C6573"
     highlight_bg: str = "#FBF2A8"  # ==高亮== 背景（Typora 式柔和荧光笔黄）
-    supsub_fg: str = "#8A919E"  # 上下标文字色
+    supsub_fg: str = "#5C6573"  # 上下标文字色（亮色下达到 WCAG AA，小字号也看得清）
     # 搜索匹配段高亮（区别于 ==高亮== 语法，独立 token 便于单独调色）
     search_match_bg: str = "#FFE082"  # 搜索匹配段背景（亮黄）
     search_match_fg: str = "#1F2329"  # 搜索匹配段文字
@@ -439,6 +439,11 @@ def git_status_color(kind: object, c: Colors | None = None) -> str:
     return colors.git.get(str(kind), colors.muted)
 
 
+def sup_sub_font_size(base_size: int) -> int:
+    """上下标字号：比正文小 4 号且不低于 10 号（渲染与测量共用的唯一口径）。"""
+    return max(base_size - 4, 10)
+
+
 def segment_style(seg: Segment, base_size: int = 16) -> ui.TextStyle:
     """把段类型映射为 TextStyle（渲染态）。
 
@@ -487,10 +492,8 @@ def segment_style(seg: Segment, base_size: int = 16) -> ui.TextStyle:
             )
         if single == SegType.HIGHLIGHT:
             return ui.TextStyle(size=base_size, color=c.text, bgcolor=c.highlight_bg)
-        if single == SegType.SUPERSCRIPT:
-            return ui.TextStyle(size=max(base_size - 4, 10), color=c.supsub_fg)
-        if single == SegType.SUBSCRIPT:
-            return ui.TextStyle(size=max(base_size - 4, 10), color=c.supsub_fg)
+        if single in (SegType.SUPERSCRIPT, SegType.SUBSCRIPT):
+            return ui.TextStyle(size=sup_sub_font_size(base_size), color=c.supsub_fg)
         # TEXT / 其它
         return ui.TextStyle(size=base_size, color=c.text)
 
@@ -512,7 +515,7 @@ def segment_style(seg: Segment, base_size: int = 16) -> ui.TextStyle:
         elif m == SegType.HIGHLIGHT:
             bgcolor = c.highlight_bg
         elif m in (SegType.SUPERSCRIPT, SegType.SUBSCRIPT):
-            size = max(base_size - 4, 10)
+            size = sup_sub_font_size(base_size)
     kwargs: dict = {"size": size, "weight": weight, "color": color}
     if italic:
         kwargs["italic"] = True

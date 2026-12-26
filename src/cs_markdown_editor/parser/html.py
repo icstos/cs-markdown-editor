@@ -165,6 +165,13 @@ def _render_token(token: InlineToken) -> str:
         return f"<code>{_escape_text(token.raw)}</code>"
     if kind == "inline_html":
         return _escape_text(token.raw)
+    if kind == "align":
+        inner = "".join(_render_token(child) for child in token.children)
+        align = token.align or "left"
+        return (
+            f'<span style="display:inline-block;width:100%;'
+            f'text-align:{align}">{inner}</span>'
+        )
     if kind == "link":
         attrs = _render_attrs({"href": _sanitize_url(token.url), "title": token.title or None})
         inner = "".join(_render_token(child) for child in token.children)
@@ -375,6 +382,16 @@ class _HtmlRenderer:
         """渲染行内 Markdown。"""
         return _render_inline(text, self.env, self.extensions)
 
+    def _single_align_token(self, text: str) -> InlineToken | None:
+        """整段文本恰好被一对对齐标记包裹时返回该 align 节点（段落级对齐用）。"""
+        stripped = text.strip(_TRIM_CHARS)
+        if not stripped:
+            return None
+        tokens = parse_inline_tokens(stripped, self.env, extensions=self.extensions)
+        if len(tokens) == 1 and tokens[0].kind == "align":
+            return tokens[0]
+        return None
+
     def render_blocks(self, lines: list[str], tight: bool = False) -> str:
         """渲染一组块级行（tight=True 时段落不包裹 `<p>`，用于紧凑列表项）。"""
         out: list[str] = []
@@ -402,7 +419,16 @@ class _HtmlRenderer:
                 level = len(heading.group(1))
                 text = (heading.group(2) or "").strip()
                 text = _ATX_TRAILING_RE.sub("", text).strip()
-                out.append(f"<h{level}>{self.inline(text)}</h{level}>\n")
+                align_tok = self._single_align_token(text)
+                if align_tok is not None:
+                    inner = "".join(
+                        _render_token(child) for child in align_tok.children
+                    )
+                    out.append(
+                        f'<h{level} style="text-align:{align_tok.align}">{inner}</h{level}>\n'
+                    )
+                else:
+                    out.append(f"<h{level}>{self.inline(text)}</h{level}>\n")
                 index += 1
                 continue
 
@@ -445,8 +471,17 @@ class _HtmlRenderer:
                     continue
 
             text = "\n".join(paragraph_lines).strip(_TRIM_CHARS)
-            inline_html = self.inline(text)
-            out.append(inline_html if tight else f"<p>{inline_html}</p>\n")
+            align_tok = self._single_align_token(text)
+            if align_tok is not None:
+                inner = "".join(_render_token(child) for child in align_tok.children)
+                style = f' style="text-align:{align_tok.align}"'
+                if tight:
+                    out.append(f"<div{style}>{inner}</div>\n")
+                else:
+                    out.append(f"<p{style}>{inner}</p>\n")
+            else:
+                inline_html = self.inline(text)
+                out.append(inline_html if tight else f"<p>{inline_html}</p>\n")
         return "".join(out)
 
     def render(self, lines: list[str]) -> str:

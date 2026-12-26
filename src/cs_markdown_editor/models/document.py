@@ -44,6 +44,7 @@ class SegType(StrEnum):
     HIGHLIGHT = "highlight"  # ==高亮==
     SUPERSCRIPT = "superscript"  # ^上标^
     SUBSCRIPT = "subscript"  # ~下标~
+    ALIGN_MARKER = "align_marker"  # 文本对齐标记 :< :> <: >:（行级对齐的语法标记）
     INLINE_MATH = "inline_math"  # $...$ 行内公式
 
     # 块级前缀段（也作为 Segment，统一参与"点击即编辑"）

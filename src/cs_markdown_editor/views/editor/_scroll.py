@@ -583,7 +583,7 @@ def build_scroll(ctx: ScrollEnv):
         else:
             vline_idx = max(0, min(int(local_y // text_h), len(visual_lines) - 1))
         vline = visual_lines[vline_idx]
-        local_x = x + anchor_left_pad - left_pad
+        local_x = x + anchor_left_pad - left_pad - vline.offset_x
         local_off = hit_test_line_x_raw(vline.offsets_x, local_x)
         return (target_li, vline.start_raw + local_off)
 

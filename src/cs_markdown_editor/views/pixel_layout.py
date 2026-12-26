@@ -51,6 +51,7 @@ from cs_markdown_editor.utils.segment_helpers import (
     MONO_SEGTYPES,
     PREFIX_SEGTYPES,
     display_text,
+    line_alignment,
     outer_whitespace_padding,
     split_seg_for_display,
 )
@@ -78,6 +79,12 @@ class VisualLine:
     end_raw: int  # 结束 raw 偏移（含）
     offsets_x: list[float]  # 行内 X，len = end_raw-start_raw+1，[0]=0.0
     width: float  # 行内最大 X（= offsets_x[-1]）
+    # 行级文本对齐（自定义对齐扩展语法）：本视觉行相对文本区左缘的水平偏移
+    # （居中 / 右对齐时 > 0）。偏移未写入 offsets_x，命中 / 光标 / 选区工具条
+    # 都要把 offset_x 与 offsets_x 相加；测量 / 换行仍用相对坐标。
+    offset_x: float = 0.0
+    # 两端对齐时给本视觉行所有字形追加的字距（px）；0 表示不加（默认 0.25 字距）。
+    letter_spacing_extra: float = 0.0
 
 
 @dataclass(slots=True)
@@ -211,7 +218,7 @@ class LineLayoutCache:
             return (0.0, 0.0, layout.text_height)
         local_off = raw_off - vline.start_raw
         local_off = max(0, min(local_off, len(vline.offsets_x) - 1))
-        x = vline.offsets_x[local_off]
+        x = vline.offsets_x[local_off] + vline.offset_x
         y = vline.vline_idx * layout.text_height
         return (x, y, layout.text_height)
 
@@ -271,7 +278,7 @@ class LineLayoutCache:
         else:
             vline_idx = max(0, min(int(local_y // text_h), layout.num_vlines - 1))
         vline = layout.visual_lines[vline_idx]
-        local_off = hit_test_line_x_raw(vline.offsets_x, local_x)
+        local_off = hit_test_line_x_raw(vline.offsets_x, local_x - vline.offset_x)
         raw_off = vline.start_raw + local_off
         return (layout.li, raw_off)
 
@@ -525,6 +532,57 @@ def _make_visual_line(vline_idx: int, start: int, end: int, offsets_x: list[floa
     return VisualLine(vline_idx, start, end, sub, sub[-1] if sub else 0.0)
 
 
+def _apply_line_alignment(
+    visual_lines: list[VisualLine], line: Line, wrap_width: float
+) -> None:
+    """把行级文本对齐（左 / 右 / 居中 / 两端）落到视觉行布局上（就地修改）。
+
+    - 左对齐：与原行为完全一致（offset_x=0）。
+    - 右对齐：每条视觉行右移 ``wrap_width - width``。
+    - 居中：每条视觉行右移一半余量。
+    - 两端对齐：非末视觉行把余量按字形均摊成额外字距（``letter_spacing_extra``，
+      渲染层给 span style 加字距，offsets_x 同步按字形累加，保证光标 / 命中一致）；
+      末行保持左对齐（CSS `text-align: justify` 语义）。
+    无限宽（不换行）或宽度未知时不做偏移。
+    """
+    align = line_alignment(line)
+    if not align or not visual_lines:
+        return
+    if wrap_width == float("inf") or wrap_width <= 0:
+        return
+    total = len(visual_lines)
+    for vline in visual_lines:
+        if align == "center":
+            vline.offset_x = max(0.0, (wrap_width - vline.width) / 2.0)
+        elif align == "right":
+            vline.offset_x = max(0.0, wrap_width - vline.width)
+        elif align == "justify":
+            if vline.vline_idx >= total - 1:
+                continue
+            extra = wrap_width - vline.width
+            if extra <= 0:
+                continue
+            glyph_count = sum(
+                1
+                for i in range(1, len(vline.offsets_x))
+                if vline.offsets_x[i] > vline.offsets_x[i - 1]
+            )
+            if glyph_count <= 0:
+                continue
+            extra_per_glyph = extra / glyph_count
+            adjusted: list[float] = [vline.offsets_x[0]]
+            seen = 0
+            for i in range(1, len(vline.offsets_x)):
+                if vline.offsets_x[i] > vline.offsets_x[i - 1]:
+                    seen += 1
+                adjusted.append(
+                    vline.offsets_x[i] + extra_per_glyph * seen
+                )
+            vline.offsets_x = adjusted
+            vline.width = adjusted[-1]
+            vline.letter_spacing_extra = extra_per_glyph
+
+
 def _line_visual_layout(
     line: Line,
     base: int,
@@ -560,8 +618,11 @@ def _line_visual_layout(
             break
     n = len(offsets_x) - 1
     if wrap_width <= 0 or wrap_width == float("inf") or n <= 0:
-        return [VisualLine(0, 0, n, list(offsets_x), offsets_x[-1] if offsets_x else 0.0)]
-    return _wrap_offsets_into_visual_lines(offsets_x, raw_text, wrap_width, min_break_off)
+        vlines = [VisualLine(0, 0, n, list(offsets_x), offsets_x[-1] if offsets_x else 0.0)]
+        return vlines
+    vlines = _wrap_offsets_into_visual_lines(offsets_x, raw_text, wrap_width, min_break_off)
+    _apply_line_alignment(vlines, line, wrap_width)
+    return vlines
 
 
 def _wrap_offsets_into_visual_lines(

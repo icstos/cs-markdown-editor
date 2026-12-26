@@ -264,6 +264,11 @@ def MarkdownEditor(
     # show_toolbar prop:None 时回落到 settings,False 时强制隐藏(用于右侧拆分编辑器)
     show_toolbar = show_toolbar if show_toolbar is not None else settings.get("show_toolbar", True)
     word_wrap = settings.get("word_wrap", True)
+    # 扩展语法开关签名（含文本对齐）：切换扩展语法后对齐布局变化，
+    # 需清空按旧布局算出的拖拽命中 / 行高缓存（行视图本身由 extensions_sig prop 失效）
+    _extensions_layout_sig = parser.extensions_signature(
+        parser.extensions_from_settings(settings)
+    )
 
     # ============ diff 标记的分流（块级 vs 代码行级）============
     # 纯文本文档整篇只有一个文档行（`parser.plain`）：块级 diff 染色只能把整个文件
@@ -790,7 +795,10 @@ def MarkdownEditor(
     ui.use_effect(focus_cbs["focus_cursor_field"], [cursor_li, nav_seq, focus_seq, word_wrap, viewport_w])
 
     # ============ use_effect:文档行数变化时清空行高缓存 ============
-    ui.use_effect(scroll_cbs["reset_line_heights"], [len(document.lines), word_wrap, viewport_w])
+    ui.use_effect(
+        scroll_cbs["reset_line_heights"],
+        [len(document.lines), word_wrap, viewport_w, _extensions_layout_sig],
+    )
 
     # ============ use_effect:侧边栏拖拽结束后同步 viewport_w ============
     # 拖拽中 _on_content_resize 跳过了 set_viewport_w(page.sidebar_dragging=True,

@@ -196,6 +196,9 @@ def _cursor_overlay(
         prefix_len = len(prefix_raw) if prefix_raw else 0
         if 0 < prefix_len < len(vline.offsets_x):
             cursor_px_x -= vline.offsets_x[prefix_len]
+    # 行级文本对齐：视觉行偏移（居中 / 右对齐）加回光标 X（相对文本区左缘）
+    if vline is not None:
+        cursor_px_x += vline.offset_x
 
     # 软换行一次性选区折叠：换行边界变化时 IME 可能因失焦/重挂载提交并选中刚输入
     # 的文本（继续输入会覆盖选区）。wrap_sel_seq > 0 时给客户端传 collapsed 选区
@@ -226,6 +229,7 @@ def _cursor_overlay(
         content_width=wrap_width,  # vline 内剩余宽度（IME 友好）
         font_family=cursor_font_family,
         font_size=cursor_font_size,
+        letter_spacing_extra=(vline.letter_spacing_extra if vline is not None else 0.0),
     )
 
 
@@ -931,6 +935,8 @@ def LineView(
                     if 0 < prefix_len < len(pv.offsets_x):
                         psx -= pv.offsets_x[prefix_len]
                         pex -= pv.offsets_x[prefix_len]
+                psx += pv.offset_x
+                pex += pv.offset_x
                 sec_overlays.append(
                     ui.Container(
                         width=max(pex - psx, 2),
@@ -955,6 +961,7 @@ def LineView(
                 prefix_len = len(prefix_raw) if prefix_raw else 0
                 if 0 < prefix_len < len(vline.offsets_x):
                     px_x -= vline.offsets_x[prefix_len]
+            px_x += vline.offset_x
             # 选区高亮（base != extent）
             if sbase != sext:
                 sel_start_raw = min(sbase, sext)
@@ -971,6 +978,8 @@ def LineView(
                     if 0 < prefix_len < len(vline.offsets_x):
                         sel_x_start -= vline.offsets_x[prefix_len]
                         sel_x_end -= vline.offsets_x[prefix_len]
+                sel_x_start += vline.offset_x
+                sel_x_end += vline.offset_x
                 sel_width = max(sel_x_end - sel_x_start, 2)
                 sec_overlays.append(
                     ui.Container(

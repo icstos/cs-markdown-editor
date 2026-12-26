@@ -7,7 +7,8 @@
 - 位置：贴在选区首行上方（水平以选中区间中心对齐，并钳在视口内）；上方放不下
   时改放选区首行下方。位置只由纯函数 `place_selection_toolbar` 决定，可单测复算。
 - 按钮：剪贴板三件套（剪切 / 复制 / 粘贴）+ 常用行内语法（加粗 / 斜体 / 删除线 /
-  高亮 / 行内代码 / 行内公式 / 链接）。每一项是一条纯数据 `SelectionToolItem`
+  高亮 / 行内代码 / 行内公式 / 链接 / 左对齐 / 右对齐 / 两端对齐 / 居中对齐）。
+  每一项是一条纯数据 `SelectionToolItem`
   （`SELECTION_TOOLBAR_ITEMS` 是唯一真源：UI 构造、总宽计算、测试共用）。
   - 行内语法按钮带**激活态**：选区已带该格式时点亮（再点一次即取消，toggle）；
     跨行选区同样可用，对选区内每行逐行包裹 / 取消（详见 _inline_format）。
@@ -85,6 +86,27 @@ SELECTION_TOOLBAR_ITEMS: tuple[SelectionToolItem, ...] = (
     SelectionToolItem("code", ui.Icons.CODE, "行内代码", "format_code", "format"),
     SelectionToolItem("inline_math", ui.Icons.FUNCTIONS, "行内公式", "format_inline_math", "format"),
     SelectionToolItem("link", ui.Icons.LINK, "链接", "format_link", "format"),
+    # 自定义文本对齐扩展语法（行级对齐）：四种标记组合一一对应四种对齐方式
+    SelectionToolItem(
+        "align_left", ui.Icons.FORMAT_ALIGN_LEFT, "左对齐", "format_align_left", "format"
+    ),
+    SelectionToolItem(
+        "align_right", ui.Icons.FORMAT_ALIGN_RIGHT, "右对齐", "format_align_right", "format"
+    ),
+    SelectionToolItem(
+        "align_justify",
+        ui.Icons.FORMAT_ALIGN_JUSTIFY,
+        "两端对齐",
+        "format_align_justify",
+        "format",
+    ),
+    SelectionToolItem(
+        "align_center",
+        ui.Icons.FORMAT_ALIGN_CENTER,
+        "居中对齐",
+        "format_align_center",
+        "format",
+    ),
 )
 
 # 行内语法键（fmt 名，与 apply_inline_format 入参一致）：激活态计算只认这些

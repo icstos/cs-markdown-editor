@@ -116,6 +116,55 @@ def _pandoc_extension_args(extensions: MarkdownExtensions | None = None) -> list
     return ["-f", "markdown" + "".join(f"-{name}" for name in disabled)]
 
 
+def _pandoc_aligned_markdown(
+    md_text: str, extensions: MarkdownExtensions | None = None
+) -> str:
+    """把行级文本对齐（自定义扩展语法）转成 pandoc 可懂的围栏 div。
+
+    pandoc 不认识 ``:>文字<:`` 这套标记：不做转换的话，导出 HTML / Word / PDF
+    会把标记原样显示。这里把整行对齐的行改写成 ``::: {style="text-align:..."}``
+    围栏块（pandoc 默认启用 fenced_divs，HTML 输出即带 text-align 样式的 div）。
+
+    - 关闭 ``text_align`` 开关时原样返回（与编辑区“字面文本”语义一致）；
+    - 围栏块（代码块 / 公式 / 表格 / 元数据）不动；
+    - 仅处理段落行与标题行（列表 / 引用项内包围栏块会破坏结构，保留原文）。
+    """
+    ext = active_extensions() if extensions is None else extensions
+    if not ext.text_align or not md_text:
+        return md_text
+    from cs_markdown_editor.parser import parse_markdown
+    from cs_markdown_editor.utils.segment_helpers import (
+        PREFIX_SEGTYPES,
+        is_fence,
+        line_alignment_span,
+    )
+
+    doc = parse_markdown(md_text, extensions=ext)
+    out: list[str] = []
+    for line in doc.lines:
+        if is_fence(line):
+            out.append(line.raw)
+            continue
+        span = line_alignment_span(line)
+        if span is None:
+            out.append(line.raw)
+            continue
+        align, _os, content_start, content_end, _ce = span
+        prefix = "".join(
+            seg.raw or ""
+            for seg in line.segments
+            if seg.seg_type in PREFIX_SEGTYPES
+        )
+        if prefix and not prefix.lstrip().startswith("#"):
+            out.append(line.raw)
+            continue
+        inner = line.raw[content_start:content_end]
+        out.append(f'::: {{style="text-align:{align}"}}')
+        out.append(prefix + inner)
+        out.append(":::")
+    return "\n".join(out)
+
+
 def _run_pandoc(args: list[str], tmp_md: str) -> None:
     """执行 pandoc 命令，失败抛出带 stderr 的 RuntimeError。
 
@@ -277,7 +326,7 @@ def export_to_html(md_text: str, path: str, title: str = "文档") -> None:
     pandoc 不可用 → 回退纯 Python 渲染 + build_standalone_html 封装
     """
     pandoc = detect_pandoc()
-    tmp_md = _write_temp_md(md_text)
+    tmp_md = _write_temp_md(_pandoc_aligned_markdown(md_text))
     try:
         if pandoc:
             args = [
@@ -310,7 +359,7 @@ def export_to_docx(md_text: str, path: str) -> None:
             "请安装 pandoc：https://pandoc.org/installing.html\n"
             "Windows 可用 winget install --id JohnMacFarlane.Pandoc"
         )
-    tmp_md = _write_temp_md(md_text)
+    tmp_md = _write_temp_md(_pandoc_aligned_markdown(md_text))
     try:
         _run_pandoc([*_pandoc_extension_args(), "-o", path], tmp_md)
     finally:
@@ -338,7 +387,7 @@ def export_to_pdf(md_text: str, path: str, title: str = "文档") -> None:
             "推荐安装 wkhtmltopdf：https://wkhtmltopdf.org/downloads.html\n"
             "或安装 LaTeX 发行版（如 MiKTeX / TeX Live）"
         )
-    tmp_md = _write_temp_md(md_text)
+    tmp_md = _write_temp_md(_pandoc_aligned_markdown(md_text))
     try:
         args = [
             *_pandoc_extension_args(),

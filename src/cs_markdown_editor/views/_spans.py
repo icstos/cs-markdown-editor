@@ -19,7 +19,10 @@ from cs_markdown_editor.utils.segment_helpers import (
     outer_whitespace_padding,
     split_seg_for_display,
 )
-from cs_markdown_editor.utils.text_layout import measure_text_width
+from cs_markdown_editor.utils.text_layout import (
+    _FLET_DEFAULT_LETTER_SPACING,
+    measure_text_width,
+)
 from cs_markdown_editor.views.pixel_layout import VisualLine
 from cs_markdown_editor.views.segment_view import (
     SCRIPT_SPAN_KINDS,
@@ -530,6 +533,31 @@ def _split_script_spans(
     return base_spans, scripts
 
 
+def _with_letter_spacing(
+    spans: list[ui.TextSpan], letter_spacing: float
+) -> list[ui.TextSpan]:
+    """给一组 span 的样式统一写入字距（两端对齐行用；保留 data/回调/tooltip）。"""
+    result: list[ui.TextSpan] = []
+    for span in spans:
+        span_style = span.style
+        if span_style is not None:
+            new_style = replace(span_style, letter_spacing=letter_spacing)
+        else:
+            new_style = ui.TextStyle(letter_spacing=letter_spacing)
+        kwargs: dict = {"text": span.text, "style": new_style}
+        span_data = getattr(span, "data", None)
+        if span_data is not None:
+            kwargs["data"] = span_data
+        on_click = getattr(span, "on_click", None)
+        if on_click is not None:
+            kwargs["on_click"] = on_click
+        tooltip = getattr(span, "tooltip", None)
+        if tooltip is not None:
+            kwargs["tooltip"] = tooltip
+        result.append(ui.TextSpan(**kwargs))
+    return result
+
+
 def maybe_stack_multi(
     flat_spans: list[ui.TextSpan],
     raw_to_flat: list[int],
@@ -563,8 +591,17 @@ def maybe_stack_multi(
         getattr(span, "data", None) in SCRIPT_SPAN_KINDS for span in flat_spans
     )
 
-    # 不换行（单视觉行）且无上下标：退化为简单 Text，避免 Stack 开销
-    if num_vlines <= 1 and cursor_overlay is None and not has_script:
+    _first_offset = visual_lines[0].offset_x if visual_lines else 0.0
+    _has_align_layout = any(
+        v.offset_x or v.letter_spacing_extra for v in visual_lines
+    )
+    # 不换行（单视觉行）且无上下标 / 对齐偏移：退化为简单 Text，避免 Stack 开销
+    if (
+        num_vlines <= 1
+        and cursor_overlay is None
+        and not has_script
+        and not _has_align_layout
+    ):
         text = flat_spans[0] if len(flat_spans) == 1 else None
         if text is not None and text.text == " ":
             # 空行快捷路径
@@ -589,8 +626,15 @@ def maybe_stack_multi(
     overlay_controls: list[ui.Control] = []
     for vline in visual_lines:
         vline_spans = slice_spans_for_visual_line(flat_spans, raw_to_flat, vline, style)
-        # 每个视觉行 Text 宽度 = wrap_width：文本在此宽度内换行
-        text_w = wrap_width if not is_inf else float("inf")
+        if vline.letter_spacing_extra:
+            vline_spans = _with_letter_spacing(
+                vline_spans, _FLET_DEFAULT_LETTER_SPACING + vline.letter_spacing_extra
+            )
+        offset_x = vline.offset_x
+        # 每个视觉行 Text 宽度 = 可用宽度（扣除对齐偏移）：文本在此宽度内不换行
+        text_w = (
+            max(1.0, wrap_width - offset_x) if not is_inf else float("inf")
+        )
         vline_top = vline.vline_idx * text_h
         base_spans, scripts = _split_script_spans(vline_spans, style, base)
         if scripts:
@@ -610,7 +654,7 @@ def maybe_stack_multi(
             # 只阻止裁切，不让 Flutter 自己折行或加省略号。
             overflow=ui.TextOverflow.VISIBLE,
             top=vline_top,
-            left=0,
+            left=offset_x,
         ))
         # 上下标可见字形：独立 Text 按垂直偏移叠在透明占位之上（TextSpan
         # 无法逐 span 做基线偏移，Flet 也没有 WidgetSpan/Transform 叠层）。
@@ -626,7 +670,7 @@ def maybe_stack_multi(
                 no_wrap=True,
                 overflow=ui.TextOverflow.VISIBLE,
                 top=vline_top + _script_shift(kind, base),
-                left=x,
+                left=x + offset_x,
             ))
 
     # 叠层统一排在全部底线 Text 之后，保证上下标绘制在上层（下标与下一行

@@ -37,6 +37,7 @@ from cs_markdown_editor.parser.options import (
     MarkdownExtensions,
     active_extensions,
 )
+from cs_markdown_editor.text_align import alignment_for_markers
 
 if TYPE_CHECKING:
     from re import Match
@@ -85,6 +86,10 @@ class InlineToken:
     #: 原始源码片段（codespan）：行内代码的围栏与填充空白必须原样保留到 Segment.raw，
     #: 才能保证 `"".join(seg.raw) == line.raw`（光标偏移 / 哈希映射的单一坐标系）。
     markup: str = ""
+    #: 文本对齐节点：对齐方式（left / right / center / justify）与原始开闭标记。
+    align: str = ""
+    open_marker: str = ""
+    close_marker: str = ""
 
 
 @dataclass(slots=True)
@@ -157,6 +162,9 @@ _FOOTNOTE_PATTERN = r"\[\^(?:[^\\\[\]\s]|\\.){1,500}\]"
 #: 有序规则表：(规则名, 正则片段)。顺序即优先级，全部使用非捕获组。
 _RULES: Final[tuple[tuple[str, str], ...]] = (
     ("escape", r"(?:\\[" + re.escape(_PUNCTUATION) + r"])+"),
+    # 文本对齐标记：开头 :< / :>，结尾 <: / >:（成对出现且内容非空才成语法）
+    ("align_open", r":[<>]"),
+    ("align_close", r"[<>]:"),
     ("codespan", r"`+"),
     ("emphasis", r"[*_]+"),
     ("strikethrough", r"~~(?=[^\s~])"),
@@ -176,12 +184,15 @@ _RULES: Final[tuple[tuple[str, str], ...]] = (
 _EXTENSION_RULES: Final[dict[str, tuple[str, ...]]] = {
     "superscript": ("superscript",),
     "subscript": ("subscript",),
+    "text_align": ("align_open", "align_close"),
 }
 
 
-@lru_cache(maxsize=4)
-def _compiled_master_re(superscript: bool, subscript: bool) -> re.Pattern[str]:
-    """按扩展语法配置编译主扫描正则（4 种组合各编译一次并缓存）。
+@lru_cache(maxsize=8)
+def _compiled_master_re(
+    superscript: bool, subscript: bool, text_align: bool = True
+) -> re.Pattern[str]:
+    """按扩展语法配置编译主扫描正则（8 种组合各编译一次并缓存）。
 
     关闭的规则直接从 alternation 中剔除：对应字符落回普通文本路径，
     行为与“语法不存在”完全一致，且不增加每次解析的分支判断。
@@ -191,6 +202,8 @@ def _compiled_master_re(superscript: bool, subscript: bool) -> re.Pattern[str]:
         disabled.update(_EXTENSION_RULES["superscript"])
     if not subscript:
         disabled.update(_EXTENSION_RULES["subscript"])
+    if not text_align:
+        disabled.update(_EXTENSION_RULES["text_align"])
     return re.compile(
         "|".join(
             f"(?P<{name}>{pattern})" for name, pattern in _RULES if name not in disabled
@@ -200,7 +213,7 @@ def _compiled_master_re(superscript: bool, subscript: bool) -> re.Pattern[str]:
 
 
 #: 默认配置（全部开启）下的主正则——保持模块级常量供外部/测试直接引用。
-_MASTER_RE: Final = _compiled_master_re(True, True)
+_MASTER_RE: Final = _compiled_master_re(True, True, True)
 
 
 # ---- 强调匹配的辅助结构 ----
@@ -666,10 +679,20 @@ def _parse_link_label(src: str, start_pos: int) -> tuple[str, int] | None:
 # ---- 解析器主体 ----
 
 
+@dataclass(slots=True)
+class _AlignFrame:
+    """一个尚未闭合的文本对齐开头标记。"""
+
+    token_index: int
+    open_marker: str
+    content_start: int
+
+
 class _InlineParser:
     """单次行内扫描的状态机（每个实例只处理一段 `src`，可递归嵌套）。"""
 
     __slots__ = (
+        "align_stack",
         "brackets",
         "depth",
         "env",
@@ -693,9 +716,12 @@ class _InlineParser:
         self.depth = depth
         self.extensions = active_extensions() if extensions is None else extensions
         self.master_re = _compiled_master_re(
-            self.extensions.superscript, self.extensions.subscript
+            self.extensions.superscript,
+            self.extensions.subscript,
+            self.extensions.text_align,
         )
         self.tokens: list[InlineToken] = []
+        self.align_stack: list[_AlignFrame] = []
         self.brackets: list[_Bracket] = []
         self.last_link: _Bracket | None = None
         self.in_link = False
@@ -741,6 +767,54 @@ class _InlineParser:
     def _parse_escape(self, match: Match[str]) -> int:
         """反斜杠转义：展开标点，并禁止其参与后续强调配对。"""
         self._append_text(unescape_md(match.group(0)), emphasis=False)
+        return match.end()
+
+    # ---- 文本对齐标记 ----
+
+    def _parse_align_open(self, match: Match[str]) -> int | None:
+        """对齐开头标记 :< / :>：先占位入队，遇到匹配结尾标记时成对折叠。"""
+        if not self.extensions.text_align:
+            return None
+        marker = match.group(0)
+        self.align_stack.append(
+            _AlignFrame(
+                token_index=len(self.tokens),
+                open_marker=marker,
+                content_start=match.end(),
+            )
+        )
+        self._append_text(marker)
+        return match.end()
+
+    def _parse_align_close(self, match: Match[str]) -> int:
+        """对齐结尾标记 <: / >:：与最近的对齐开头配对；空内容不成语法。"""
+        marker = match.group(0)
+        if not self.align_stack:
+            self._append_text(marker)
+            return match.end()
+        frame = self.align_stack.pop()
+        content_raw = self.src[frame.content_start : match.start()]
+        if not content_raw.strip():
+            # 空内容（或仅空白）：不触发解析，开闭标记都按字面文本保留
+            self._append_text(marker)
+            return match.end()
+        align = alignment_for_markers(frame.open_marker, marker)
+        if align is None:
+            self._append_text(marker)
+            return match.end()
+        children = _finalize_emphasis(
+            self.tokens[frame.token_index + 1 :], self.depth + 1
+        )
+        del self.tokens[frame.token_index :]
+        self.tokens.append(
+            InlineToken(
+                "align",
+                children=children,
+                align=align,
+                open_marker=frame.open_marker,
+                close_marker=marker,
+            )
+        )
         return match.end()
 
     def _parse_emphasis(self, match: Match[str]) -> int:
@@ -1051,6 +1125,8 @@ class _InlineParser:
 
 _RULE_HANDLERS: Final[dict[str, Callable[[_InlineParser, Match[str]], int | None]]] = {
     "escape": _InlineParser._parse_escape,
+    "align_open": _InlineParser._parse_align_open,
+    "align_close": _InlineParser._parse_align_close,
     "codespan": _InlineParser._parse_codespan,
     "emphasis": _InlineParser._parse_emphasis,
     "strikethrough": _InlineParser._parse_strikethrough,

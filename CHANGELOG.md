@@ -14,6 +14,38 @@ AIGC:
 
 ## [未发布]
 
+### 2026-12-26 配置扩展语法：自定义文本对齐（`:<文字<:` 等四种标记组合 + 选区悬浮工具条）
+
+诉求原文：「配置支持扩展语法：自定义文本对齐……四种标记组合与对齐效果一一对应……功能添加到选区浮动工具栏」
+
+- **语法与映射**：左对齐 `:<文字<:`、右对齐 `:>文字>:`、两端对齐 `:<文字>:`、居中对齐 `:>文字<:` —— 映射表唯一真相在 `text_align.py`（解析 / 渲染 / 工具条 / HTML 导出共用）。
+- **解析**：标记对作为行内语法节点解析，内部照常递归解析全部行内 Markdown（粗体 / 斜体 / 链接 / 行内代码 / 删除线等）；反斜杠转义（`\:<` / `\<:`）不触发解析，原样输出标记字符；空内容 / 仅空白的标记对不成语法，字面保留；未闭合 / 孤立标记字面保留；行 `raw` 拼接守恒。
+- **行级对齐**：一行内容被一对对齐标记完整包裹时整行按对应方式对齐（块级前缀 `# ` / `- ` / `> ` 保留在标记外）；标记在渲染态折叠（与其它语法标记同口径），光标进入标记段时灰色可见。
+- **渲染口径**：左对齐与原来一致；右对齐 / 居中把每条视觉行右移（`VisualLine.offset_x`）；两端对齐非末视觉行按字形均摊额外字距（`VisualLine.letter_spacing_extra`，末行保持左对齐）；光标层 / 选区块 / 点击命中 / 拖选命中 / 上下导航 / 选区浮条定位都计入视觉行偏移与字距。
+- **选区悬浮工具条**：新增 左对齐 / 右对齐 / 两端对齐 / 居中对齐 四个按钮（带激活态，选区所在行已是该对齐则点亮）；单行 / 多行选区逐行整行包裹或取消（toggle）：全已是目标对齐 → 整体取消；否则已对齐的行不变，其它行替换 / 添加目标对齐标记（不嵌套）；空行 / 围栏块 / 元数据 / 分隔线跳过；选区端点按偏移映射平移；多行一次撤销。
+- **快捷键**：`Ctrl+Alt+L/R/J/E`（左 / 右 / 两端 / 居中，编辑态，可在设置中改键）。
+- **可配置开关**：`markdown_text_align`（默认开启，设置 → 编辑 →「扩展语法」卡片）；关闭后解析器不识别对齐标记，编辑区与 HTML 导出按原始文本显示，行 `raw` 不变；`extensions_signature` 第 3 位（4）编码文本对齐开关。
+- **HTML 导出**：整段对齐输出 `<p style="text-align:...">`（标题为 `<hN style=...>`），段落内联对齐输出 `span`；pandoc 可用时把行级对齐预处理为 `::: {style="text-align:..."}` 围栏 div，避免把标记原样导出到 HTML / Word / PDF。
+
+| 位置 | 改动 |
+| --- | --- |
+| `text_align.py`（新） | 对齐方式常量 / 标记组合映射 / 中文名 / 工具条 fmt 名 / `alignment_for_markers`（唯一真相） |
+| `parser/_inline.py` | 主正则新增 `align_open` / `align_close` 规则（转义优先）；`_AlignFrame` 配对、空内容不成语法、内部递归折叠强调；`text_align` 开关按配置门控规则 |
+| `parser/inline.py` | 行内语法树 `align` 节点 → `ALIGN_MARKER` 开闭标记段 + 内部子节点递归展开为常规段（嵌套语法正常渲染） |
+| `models/document.py` | `SegType.ALIGN_MARKER` |
+| `utils/segment_helpers.py` | 对齐标记段显示口径；`alignment_from_segments` / `line_alignment` / `line_alignment_span` / `line_content_bounds` |
+| `parser/options.py` / `config/settings.py` / `views/settings_dialog.py` | 新增 `text_align` 开关（`markdown_text_align`）、`extensions_signature` 第 3 位、设置面板开关 |
+| `app/__init__.py` / `views/editor/__init__.py` | 扩展语法签名含文本对齐；切换开关时清空拖拽命中 / 行高缓存 |
+| `views/pixel_layout.py` | `VisualLine.offset_x` / `letter_spacing_extra`；`_apply_line_alignment`（左 / 右 / 居中 / 两端）；命中 / 光标 / 拖拽偏移计入 |
+| `views/_spans.py` / `views/cursor_layer.py` / `views/line_view.py` / `views/rendered_line.py` / `views/editor/{_navigation,_scroll,_editor_helpers}.py` | 视觉行偏移与字距落到渲染层、光标层、选区高亮、命中与导航 |
+| `views/selection_toolbar.py` / `views/editor/_selection_toolbar.py` / `views/editor/_inline_format.py` | 四个对齐按钮 + 激活态 + 单行 / 多行 toggle 与替换 + 选区偏移映射 + 光标模式骨架 |
+| `services/shortcuts.py` | `format_align_left/right/justify/center` 动作登记与默认键位（`Ctrl+Alt+L/R/J/E`） |
+| `parser/html.py` / `services/export.py` | HTML 导出对齐样式；pandoc 导出前把行级对齐预处理为围栏 div |
+| `tests/test_text_align_syntax.py`（新） | 40 条：解析 / 开关 / 布局 / 真实 LineView 渲染 / 工具条与格式操作（含行内字面标记转义包裹）/ HTML 导出 / strip / pandoc 预处理 |
+| `tests/test_extended_syntax.py` | 设置键集合与签名测试覆盖新增 `text_align` 位 |
+
+验证：`tests/test_text_align_syntax.py` 40 passed；回归（`test_extended_syntax`、`test_selection_toolbar`、`test_inline_format_multiline`、`test_native_markdown`、`test_soft_wrap`、`test_line_view_render` 等）全绿；全量 `pytest` 仅 4 条与本次无关的既有环境失败（`test_flat_design` 既有阴影用法、`test_plain_text_docs` 代码块头部 tooltip、`test_shortcut` lnk mtime 缓存、`test_table_view_native` 缺 `uv.lock`）。
+
 ### 2026-12-26 行内语法支持多行选区逐行设置（粗体 / 斜体 / 高亮等）
 
 诉求原文：「配置行内语法（粗体、斜体、高亮等）支持多行选中时多行设置（比如选中多行文本，标记为粗体，选中的文本均变为粗体）」

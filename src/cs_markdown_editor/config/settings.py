@@ -115,6 +115,7 @@ DEFAULT_SETTINGS: Settings = {
     # （兼容历史行为与老 settings.json 缺键）。
     "markdown_superscript": True,
     "markdown_subscript": True,
+    "markdown_text_align": True,
     # 日志级别：DEBUG / INFO / WARNING / ERROR。改动后下次启动生效，
     # 也可用环境变量 CS_MD_LOG_LEVEL 覆盖（启动最早期即生效）。
     "log_level": "INFO",

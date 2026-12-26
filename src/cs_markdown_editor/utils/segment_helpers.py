@@ -11,6 +11,9 @@
 - is_fence(line: Line) -> bool：围栏块判断
 - line_raw(line: Line) -> str：整行 Markdown 源码
 - outer_whitespace_padding(line_raw, segments)：段拼接相对行源码仅缺首/尾空白时的剥离量
+- line_alignment(line) -> str：行级文本对齐方式（left / right / justify / center，无则 ""）
+- line_alignment_span(line)：行级对齐标记在行源码中的位置（toggle / 替换用）
+- line_content_bounds(line) -> tuple[int, int]：行内容（去块级前缀与首尾空白）的 raw 区间
 
 消除重复：原先 _PREFIX_SEGTYPES / _WRAP_CHAR / _WRAP_MAP / _WRAP_SYNTAX /
 _display_text / _seg_display_text / _split_seg_for_display 在 parser.py、
@@ -24,6 +27,7 @@ views/_editor_helpers 等无循环依赖复用（editor.py 反向导入）。
 from collections.abc import Sequence
 
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
+from cs_markdown_editor.text_align import alignment_for_markers
 
 # 围栏岛屿块类型：自管理独立岛屿，不参与光标导航/合并/软换行
 # （CODE/MATH 走原生控件，TOC/TABLE 为占位单 vline；HR 走普通文本路径，可承载
@@ -210,6 +214,11 @@ def split_seg_for_display(
     if t in PREFIX_SEGTYPES:
         return [(raw, True)]
 
+    if t == SegType.ALIGN_MARKER:
+        # 对齐标记与其它行内语法标记同口径：浏览态折叠零宽，光标进入标记段时
+        # 灰色可见（可编辑 / 可删除）。行级对齐效果由 line_alignment 决定。
+        return [(raw, True)]
+
     if t == SegType.INLINE_MATH:
         if len(raw) >= 2 and raw[0] == "$" and raw[-1] == "$":
             return [("$", True), (raw[1:-1], False), ("$", True)]
@@ -249,3 +258,118 @@ def split_seg_for_display(
         return [(raw, False)]
 
     return [(raw, False)]
+
+
+# ---------------------------------------------------------------------------
+# 自定义文本对齐（行级）：标记识别与位置计算
+# ---------------------------------------------------------------------------
+
+def _content_segments(segments: Sequence[Segment]) -> list[Segment]:
+    """去掉行首块级前缀段（标题 / 列表 / 引用）后的内容段列表。"""
+    idx = 0
+    while idx < len(segments) and segments[idx].seg_type in PREFIX_SEGTYPES:
+        idx += 1
+    return list(segments[idx:])
+
+
+def _align_marker_role(seg: Segment) -> str:
+    """对齐标记段角色：'open'（:< / :>）、'close'（<: / >:）、''（非标记 / 非法）。"""
+    if seg.seg_type != SegType.ALIGN_MARKER:
+        return ""
+    raw = seg.raw or ""
+    if len(raw) != 2:
+        return ""
+    if raw[0] == ":" and raw[1] in "<>":
+        return "open"
+    if raw[1] == ":" and raw[0] in "<>":
+        return "close"
+    return ""
+
+
+def alignment_from_segments(segments: Sequence[Segment]) -> str:
+    """从行段列表识别「整行被一对对齐标记包裹」的对齐方式；否则返回 ""。
+
+    只有当最外层的一对标记完整包裹该行全部内容（忽略块级前缀）时才认定为
+    行级对齐；标记只包住行内一部分文本时不改变整行对齐（标记仍按语法折叠）。
+    """
+    content = _content_segments(segments)
+    if len(content) < 3:
+        return ""
+    stack: list[int] = []
+    top_pairs: list[tuple[int, int]] = []
+    for idx, seg in enumerate(content):
+        role = _align_marker_role(seg)
+        if role == "open":
+            stack.append(idx)
+        elif role == "close":
+            if not stack:
+                return ""
+            opener = stack.pop()
+            top_pairs.append((opener, idx))
+        elif seg.seg_type == SegType.ALIGN_MARKER:
+            return ""
+    if stack:
+        return ""
+    outer = (0, len(content) - 1)
+    if not any(pair == outer for pair in top_pairs):
+        return ""
+    open_seg, close_seg = content[0], content[-1]
+    return alignment_for_markers(open_seg.raw, close_seg.raw) or ""
+
+
+def line_alignment(line: Line) -> str:
+    """行级文本对齐方式（left / right / justify / center）；未对齐返回 ""。"""
+    return alignment_from_segments(line.segments)
+
+
+def line_alignment_span(
+    line: Line,
+) -> tuple[str, int, int, int, int] | None:
+    """行级对齐标记在行源码中的位置。
+
+    Returns:
+        ``(align, open_start, content_start, content_end, close_end)``；
+        整行未被对齐标记完整包裹（或标记位置无法在源码中定位）时返回 None。
+        偏移均为``line.raw``（= ``line_raw(line)``）中的字符偏移。
+    """
+    align = line_alignment(line)
+    if not align:
+        return None
+    segments = list(line.segments)
+    prefix_len = 0
+    idx = 0
+    while idx < len(segments) and segments[idx].seg_type in PREFIX_SEGTYPES:
+        prefix_len += len(segments[idx].raw or "")
+        idx += 1
+    content = segments[idx:]
+    if len(content) < 3:
+        return None
+    open_marker = content[0].raw or ""
+    close_marker = content[-1].raw or ""
+    raw = line_raw(line)
+    open_start = raw.find(open_marker, prefix_len)
+    if open_start < 0:
+        return None
+    content_start = open_start + len(open_marker)
+    close_start = raw.rfind(close_marker, content_start)
+    if close_start < content_start:
+        return None
+    return (align, open_start, content_start, close_start, close_start + len(close_marker))
+
+
+def line_content_bounds(line: Line) -> tuple[int, int]:
+    """行内容的 raw 区间：跳过块级前缀段与首尾 ASCII 空白。"""
+    segments = list(line.segments)
+    prefix_len = 0
+    idx = 0
+    while idx < len(segments) and segments[idx].seg_type in PREFIX_SEGTYPES:
+        prefix_len += len(segments[idx].raw or "")
+        idx += 1
+    raw = line_raw(line)
+    start = min(prefix_len, len(raw))
+    end = len(raw)
+    while start < end and raw[start] in " 	":
+        start += 1
+    while end > start and raw[end - 1] in " 	":
+        end -= 1
+    return (start, end)

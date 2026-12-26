@@ -78,6 +78,7 @@ def cursor_text_field(
     content_width: float | None = None,
     font_family: str = FONT_MAIN,
     font_size: int | None = None,
+    letter_spacing_extra: float = 0.0,
 ) -> ui.TextField:
     """构造透明光标 TextField（Stack 顶层绝对定位）。
 
@@ -201,7 +202,7 @@ def cursor_text_field(
             # 不显式设置与显式 0.25 的渲染宽度逐位相同（Flutter 端默认仍落到
             # 0.25），故此处属冗余但无害的保险：一旦框架改了默认字距，测量端与
             # 渲染端仍同值，光标不会随字数线性漂移（N 字 → N×Δ 偏移）。
-            letter_spacing=_FLET_DEFAULT_LETTER_SPACING,
+            letter_spacing=_FLET_DEFAULT_LETTER_SPACING + letter_spacing_extra,
         ),
         # 行高与渲染层共用同一 strut 实例参数
         "strut_style": make_strut(base_size, line_height, strut_family),

@@ -3,7 +3,8 @@
 闭包组：add_secondary_cursor / add_column_cursors / clear_secondary_cursors /
 broadcast_char_input / broadcast_backspace / broadcast_delete /
 broadcast_move_left / broadcast_move_right / broadcast_extend_left /
-broadcast_extend_right / broadcast_submit / has_secondary_cursors
+broadcast_extend_right / broadcast_submit / has_secondary_cursors /
+remap_secondary_cursors
 
 设计原理：
 - 主光标持有唯一 IME TextField，副光标为纯视觉标记 + 直接编辑文档
@@ -43,7 +44,8 @@ def build_multi_cursor(ctx: MultiCursorEnv):
     add_secondary_cursor / add_column_cursors / clear_secondary_cursors /
     broadcast_char_input / broadcast_backspace / broadcast_delete /
     broadcast_move_left / broadcast_move_right / broadcast_extend_left /
-    broadcast_extend_right / broadcast_submit / has_secondary_cursors
+    broadcast_extend_right / broadcast_submit / has_secondary_cursors /
+    remap_secondary_cursors
     """
 
     def _sync(new_list):
@@ -54,6 +56,26 @@ def build_multi_cursor(ctx: MultiCursorEnv):
 
     def has_secondary_cursors() -> bool:
         return bool(ctx.secondary_cursors_ref.current)
+
+    def remap_secondary_cursors(mapper) -> None:
+        """批量行编辑（块级格式等）后重映射副光标偏移。
+
+        mapper(li, off) -> new_off；未受影响的偏移原样返回。仅当结果变化时
+        同步 ref/state（触发一次重渲染），保持多光标模式与各光标选区。
+        """
+        cursors = ctx.secondary_cursors_ref.current
+        if not cursors:
+            return
+        new_list = []
+        changed = False
+        for (li, base, extent) in cursors:
+            new_base = mapper(li, base)
+            new_extent = mapper(li, extent)
+            if new_base != base or new_extent != extent:
+                changed = True
+            new_list.append((li, new_base, new_extent))
+        if changed:
+            _sync(new_list)
 
     def clear_secondary_cursors():
         if ctx.secondary_cursors_ref.current:
@@ -710,6 +732,7 @@ def build_multi_cursor(ctx: MultiCursorEnv):
         "broadcast_extend_right": broadcast_extend_right,
         "broadcast_submit": broadcast_submit,
         "has_secondary_cursors": has_secondary_cursors,
+        "remap_secondary_cursors": remap_secondary_cursors,
         "extend_selection_left": extend_selection_left,
         "extend_selection_right": extend_selection_right,
         "extend_selection_home": extend_selection_home,

@@ -1,3 +1,13 @@
+---
+AIGC:
+  Label: "1"
+  ContentProducer: 001191340100MA8QP9WJ5400000
+  ProduceID: 997d0f8a-9fa4-42d3-be20-a4ffcf6f4814:10abe9aa-12c2-43f6-9c2b-05c9b0eef8c2
+  ReservedCode1: ""
+  ContentPropagator: 001191340100MA8QP9WJ5400000
+  PropagateID: 997d0f8a-9fa4-42d3-be20-a4ffcf6f4814:10abe9aa-12c2-43f6-9c2b-05c9b0eef8c2
+  ReservedCode2: ""
+---
 # Markdown 编辑器
 
 基于 [cs-ui](https://github.com/icstos/cs-ui)（Flet 1.2 声明式组件库）与纯 Python 标准库 Markdown 解析渲染，对标 [Typora](https://typora.io/) 的**光标级所见即所得（WYSIWYG）**编辑体验。
@@ -15,6 +25,7 @@
 - **跨段光标导航**：方向键在段间 / 行间无缝移动，`Home` / `End` 跳转行首 / 行尾，`Ctrl+Home` / `Ctrl+End` 跳文档首末，`PageUp` / `PageDown` 翻页；上下方向键跨短行时记忆列偏移（VSCode 风格），点击命中按中点吸附到最近段边界
 - **行首 / 行尾合并**：`Backspace` 在行首与前一行合并，`Delete` 在行尾与下一行合并——所有行内块类型（标题 / 列表 / 引用 / 段落）行为一致，光标落在合并点
 - **向外选区**：`Shift+Click` 或 `Shift+方向键` 从编辑光标起始跨段 / 跨行选区，高亮覆盖范围；支持 `Ctrl+X` 剪切、`Backspace` / `Delete` 删除、`Escape` 取消、`Ctrl+C` 复制选区 raw 文本
+- **多行 / 多光标语法批量激活**：鼠标拖选多行或使用多光标（`Alt+Click` / `Alt+Shift+Click`）时，行级文本语法快捷键 `Ctrl+0~6`（段落 / 标题）、`Ctrl+L`（无序列表）、`Ctrl+Shift+L`（任务列表）、`Ctrl+Q`（引用）、`Alt+C`（切换任务状态）对**每个目标行**逐行生效——例如多行选中按 `Ctrl+Shift+L` 一次将选中所有行转为任务列表；一次快捷键合并为单次撤销与单次重渲染，选区与各光标偏移随前缀同步平移，围栏块 / 元数据 / 分隔线保持原样
 - **行内格式快捷键**：`Ctrl+B` 加粗、`Ctrl+I` 斜体、`Ctrl+Shift+H` 高亮、`Alt+Shift+5` 删除线、``Ctrl+` `` 行内代码、`Ctrl+K` 链接；选中文本自动包裹对应语法并**保持选区**，再次按下同一快捷键取消语法标记（Toggle 行为），无选中插入空语法标记（光标落标记中间）；浏览态无需先进入编辑态即可生效，渲染态同段选区同样支持包裹
 - **URL 智能折叠**：链接 `[text](url)` 与图片 `![alt](url)` 的 URL 子段根据光标位置动态折叠——光标在文本/alt 段时 URL 折叠为零宽度（最小语法噪声），光标进入 URL 段时完整可见；链接编辑视为常规文本编辑，光标移出链接区间即自动折叠回渲染态
 - **超链接 Ctrl+左键打开**：`Ctrl+鼠标左键` 点击链接文字（行内段落 / 标题 / 列表 / 引用 / 任务项与表格单元格一致）用系统默认浏览器打开该 URL，不移动光标、不进入编辑；**普通左键仍是编辑光标**（行内定位光标、表格单元格进入编辑）；悬停链接显示完整 URL；选区 / 拖拽文本不误开浏览器
@@ -264,6 +275,8 @@ $$
 | `Alt+Click` / `Alt+Shift+Click` | 添加副光标 / 列光标（多光标）                                                                                       |
 | `Shift+Click` / `Shift+方向键`  | 从光标处向外扩展选区（跨段 / 跨行）                                                                                 |
 
+> **多行 / 多光标批量生效**：行级文本语法快捷键（`Ctrl+0~6` 段落 / 标题、`Ctrl+L` 无序列表、`Ctrl+Shift+L` 任务列表、`Ctrl+Q` 引用、`Alt+C` 切换任务状态）在鼠标拖选多行或存在多光标时，对选区覆盖行 / 每个光标所在行逐行生效；围栏块（代码块 / 表格 / 公式 / 目录）、元数据与分隔线保持原样，结构块快捷键（`Ctrl+R` / `Ctrl+T` / `Ctrl+Shift+M` / `Ctrl+Shift+U`）仍只作用于当前行。
+>
 > 上面的「编辑态」表中，行内格式（加粗 / 斜体 / 高亮 / 删除线 / 行内代码 / 链接 /
 > 行内公式）由 `ShortcutManager.inline_format_combos()` 从设置动态解析，改键后立即生效。
 >

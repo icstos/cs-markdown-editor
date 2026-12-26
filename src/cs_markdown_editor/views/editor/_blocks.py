@@ -7,6 +7,8 @@ format_task / format_table / change_lang
 - push_history / make_snapshot / maybe_push_history（history 组）
 - cursor_base / set_cursor（cursor 组）
 - mark_dirty（共享）
+- outward_sel_ref / set_outward_sel（向外选区）
+- secondary_cursors_ref / remap_secondary_cursors（多光标）
 
 组内依赖（直接调用，不经 ctx）：
 - toggle_task_at_cursor → toggle_task
@@ -16,21 +18,132 @@ format_task / format_table / change_lang
 依赖项：
 - parser（reparse_line_atomic）
 - models（BlockType / Line / Segment / SegType）
-- utils.segment_helpers（line_raw）
+- utils.segment_helpers（is_fence / line_raw）
 - utils.table_helpers（join_row）
+- views._editor_helpers（_shift_cursor_off）
 - views.editor._helpers（_inline_content / _RE_UO_MARKER / _make_code_line）
 """
 
 import cs_markdown_editor.parser as parser
 from cs_markdown_editor.config.settings import DEFAULT_CODE_BLOCK_LANG
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
+from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_markdown_editor.utils.table_helpers import join_row
+from cs_markdown_editor.views._editor_helpers import _shift_cursor_off
 from cs_markdown_editor.views.editor._contracts import BlocksEnv
 from cs_markdown_editor.views.editor._helpers import _RE_UO_MARKER, _inline_content, _make_code_line
 
 # 高频编辑路径用原子化重解析（仅触发 1 次 observable 通知）
 _reparse_atomic = parser.reparse_line_atomic
+
+# 可按行批量转换的文本块类型（标题 / 列表 / 任务 / 引用 / 段落）。
+# CODE / TABLE / MATH / HR / TOC 等多行或结构块保持单行语义，不随选区逐行复制。
+_LINE_FORMAT_BLOCKS = (
+    BlockType.PARAGRAPH,
+    BlockType.HEADING,
+    BlockType.LIST_UO,
+    BlockType.LIST_O,
+    BlockType.QUOTE,
+)
+
+
+def _prefix_raw_len(line: Line) -> int:
+    """行首块级前缀段（标题 / 列表 / 引用标记）的长度。"""
+    if line.segments and line.segments[0].seg_type in (
+        SegType.HEADING_PREFIX,
+        SegType.LIST_PREFIX,
+        SegType.QUOTE_PREFIX,
+    ):
+        return len(line.segments[0].raw)
+    return 0
+
+
+def _line_block_plan(
+    line: Line, block_type: BlockType, level: int, task: bool
+) -> tuple[str, int, int] | None:
+    """单行块级文本格式转换计划（纯计算）。
+
+    返回 ``(new_raw, old_prefix_len, new_prefix_len)``；非行级文本块返回 None。
+    单光标、多行 outward 选区、多光标共用同一套转换规则（单一真源）。
+    """
+    if block_type not in _LINE_FORMAT_BLOCKS:
+        return None
+    old_prefix_len = _prefix_raw_len(line)
+    content = _inline_content(line)
+    if block_type == BlockType.HEADING:
+        prefix = "#" * level + " "
+    elif block_type == BlockType.LIST_UO:
+        indent_sp = (
+            " " * (line.level or 0)
+            if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O)
+            else ""
+        )
+        prefix = indent_sp + ("- [ ] " if task else "- ")
+    elif block_type == BlockType.LIST_O:
+        indent_sp = (
+            " " * (line.level or 0)
+            if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O)
+            else ""
+        )
+        prefix = f"{indent_sp}1. "
+    elif block_type == BlockType.QUOTE:
+        prefix = "> "
+    else:
+        prefix = ""
+    return prefix + content, old_prefix_len, len(prefix)
+
+
+def _bulk_protected(line: Line) -> bool:
+    """批量块级转换跳过的结构行：围栏岛屿 / 元数据 / 分隔线不随选区改写。"""
+    return (
+        _is_fence(line)
+        or line.block_type in (BlockType.FRONTMATTER, BlockType.HR)
+    )
+
+
+def _line_block_targets(ctx) -> tuple[list[int], bool]:
+    """块级文本格式的目标行与批量上下文。
+
+    优先级：多行 outward 选区（跳过落在下一行行首的尾部端点）→ 多光标所在行
+    （主光标 + 副光标去重排序）→ 单光标 / 最近交互行。返回 ``(行号列表, 是否批量)``。
+    """
+    lines = ctx.document.lines
+    n = len(lines)
+    sel = ctx.outward_sel_ref.current if ctx.outward_sel_ref is not None else None
+    if sel is not None:
+        a_li, a_off, b_li, b_off = sel
+        if (a_li, a_off) > (b_li, b_off):
+            a_li, a_off, b_li, b_off = b_li, b_off, a_li, a_off
+        if 0 <= a_li < n and 0 <= b_li < n:
+            end_li = b_li
+            if end_li > a_li and b_off == 0:
+                end_li -= 1
+            return list(range(a_li, end_li + 1)), True
+        return [], True
+    cursors = ctx.secondary_cursors_ref.current if ctx.secondary_cursors_ref is not None else None
+    if cursors:
+        target: set[int] = set()
+        if ctx.cursor_li is not None and 0 <= ctx.cursor_li < n:
+            target.add(ctx.cursor_li)
+        for li, _, _ in cursors:
+            if 0 <= li < n:
+                target.add(li)
+        return sorted(target), True
+    li = ctx.cursor_li if ctx.cursor_li is not None else ctx.cursor_line
+    if li is None or not (0 <= li < n):
+        return [], False
+    return [li], False
+
+
+def _task_toggled_raw(line: Line) -> str:
+    """任务列表项勾选状态切换后的新 raw（前缀长度不变）。"""
+    prefix_raw = line.segments[0].raw if line.segments else "- "
+    content = _inline_content(line)
+    body = prefix_raw.lstrip()
+    marker = m.group(1) if (m := _RE_UO_MARKER.match(body)) else "-"
+    mark = " " if line.checked else "x"
+    return f"{' ' * (line.level or 0)}{marker} [{mark}] " + content
 
 
 def build_blocks(ctx: BlocksEnv):
@@ -41,14 +154,95 @@ def build_blocks(ctx: BlocksEnv):
     format_task / format_table / change_lang
     """
 
+    def _format_line_blocks(block_type: BlockType, level: int, task: bool) -> None:
+        """行级文本块批量转换（单光标 / 多光标 / 多行 outward 选区共用）。
+
+        - 目标行：多行选区覆盖的行（尾部落在下一行行首的行不算）或多光标所在行；
+        - 先计算全部计划再改文档，无实际变化不记历史、不重渲染；
+        - 多行修改合并为一次历史记录与一次重渲染；
+        - 选区端点与副光标随前缀长度变化平移，保留原始选区方向。
+        """
+        targets, bulk = _line_block_targets(ctx)
+        if not targets:
+            return
+        lines = ctx.document.lines
+        old_sel = ctx.outward_sel_ref.current if ctx.outward_sel_ref is not None else None
+        primary_li: int | None = None
+        primary_old_off: int | None = None
+        if ctx.cursor_li is not None and 0 <= ctx.cursor_li < len(lines):
+            primary_li = ctx.cursor_li
+            primary_old_off = ctx.cursor_base(len(_line_raw(lines[primary_li])))
+        elif old_sel is None and not bulk:
+            primary_li = targets[0]
+            primary_old_off = ctx.cursor_base(len(_line_raw(lines[primary_li])))
+
+        plans: dict[int, tuple[Line, str, int, int, int]] = {}
+        for li in targets:
+            if not (0 <= li < len(lines)):
+                continue
+            line = lines[li]
+            if bulk and _bulk_protected(line):
+                continue
+            plan = _line_block_plan(line, block_type, level, task)
+            if plan is None:
+                continue
+            new_raw, old_prefix_len, new_prefix_len = plan
+            old_raw = _line_raw(line)
+            if new_raw == old_raw:
+                continue
+            plans[li] = (line, new_raw, old_prefix_len, new_prefix_len, len(new_raw))
+        if not plans:
+            # 按钮 / 菜单点击时 TextField 已失焦：即使无内容变化也保持光标可见
+            if old_sel is None and primary_li is not None:
+                if ctx.cursor_li is None and primary_old_off is not None:
+                    ctx.set_cursor(primary_li, primary_old_off)
+                ctx.set_focus_seq(ctx.focus_seq + 1)
+            return
+
+        ctx.push_history()
+        ctx.undo_push_pending.current = True
+        for line, new_raw, _, _, _ in plans.values():
+            _reparse_atomic(line, new_raw, notify=False)
+        ctx.document.notify()
+        ctx.mark_dirty()
+
+        def _map_off(li: int, off: int) -> int:
+            plan = plans.get(li)
+            if plan is None:
+                return off
+            _, _, old_prefix_len, new_prefix_len, new_raw_len = plan
+            return _shift_cursor_off(off, old_prefix_len, new_prefix_len, new_raw_len)
+
+        if old_sel is not None:
+            oa_li, oa_off, ob_li, ob_off = old_sel
+            ctx.set_outward_sel(
+                (oa_li, _map_off(oa_li, oa_off), ob_li, _map_off(ob_li, ob_off))
+            )
+            return
+
+        if ctx.secondary_cursors_ref is not None and ctx.secondary_cursors_ref.current:
+            ctx.remap_secondary_cursors(_map_off)
+
+        if primary_li is not None and primary_old_off is not None:
+            if primary_li in plans:
+                ctx.set_cursor(primary_li, _map_off(primary_li, primary_old_off))
+            if primary_li in plans or ctx.cursor_li is not None:
+                ctx.set_focus_seq(ctx.focus_seq + 1)
+
     def set_block(block_type: BlockType, level: int = 0, task: bool = False):
         """切换当前行块类型（Ctrl+0~6 / 工具栏）。
 
         纯文本文档（整篇一个代码块）一律忽略：文档只有这一个 CODE 行，
         把它改成标题 / 表格 / 段落会直接摧毁纯文本形态（保存时还会写成 Markdown），
         而用户在源码文件上按 Ctrl+1 的本意绝不是"把整个文件变成一行标题"。
+
+        行级文本块（标题 / 列表 / 任务 / 引用 / 段落）在多行选区或多光标下
+        对每个目标行都生效；表格 / 代码块 / 公式等多行结构块保持单行语义。
         """
         if getattr(ctx.document, "plain", False):
+            return
+        if block_type in _LINE_FORMAT_BLOCKS:
+            _format_line_blocks(block_type, level, task)
             return
         li = ctx.cursor_li if ctx.cursor_li is not None else ctx.cursor_line
         if not (0 <= li < len(ctx.document.lines)):
@@ -57,13 +251,7 @@ def build_blocks(ctx: BlocksEnv):
         ctx.undo_push_pending.current = True
         line = ctx.document.lines[li]
         # 记录旧前缀长度和光标位置（_reparse_atomic 前）
-        old_prefix_len = 0
-        if line.segments and line.segments[0].seg_type in (
-            SegType.HEADING_PREFIX,
-            SegType.LIST_PREFIX,
-            SegType.QUOTE_PREFIX,
-        ):
-            old_prefix_len = len(line.segments[0].raw)
+        old_prefix_len = _prefix_raw_len(line)
         old_off = ctx.cursor_base(len(_line_raw(line)))
         content = _inline_content(line)
         if block_type == BlockType.HEADING:
@@ -162,13 +350,7 @@ def build_blocks(ctx: BlocksEnv):
         else:
             # 保持光标在内容部分的相对位置（Typora 式：切换标题/列表级别不跳到文字首部）
             new_line = ctx.document.lines[li]
-            new_prefix_len = 0
-            if new_line.segments and new_line.segments[0].seg_type in (
-                SegType.HEADING_PREFIX,
-                SegType.LIST_PREFIX,
-                SegType.QUOTE_PREFIX,
-            ):
-                new_prefix_len = len(new_line.segments[0].raw)
+            new_prefix_len = _prefix_raw_len(new_line)
             # 光标在内容部分的相对偏移（光标在前缀部分时视为 0）
             content_off = max(0, old_off - old_prefix_len)
             new_raw_len = len(_line_raw(new_line))
@@ -186,32 +368,46 @@ def build_blocks(ctx: BlocksEnv):
         ctx.push_history()
         ctx.undo_push_pending.current = True
         line = ctx.document.lines[li]
-        line.checked = not line.checked
-        # 重建 raw 以反映勾选状态
-        prefix_raw = line.segments[0].raw if line.segments else "- "
-        content = _inline_content(line)
-        body = prefix_raw.lstrip()
-        marker = m.group(1) if (m := _RE_UO_MARKER.match(body)) else "-"
-        new_prefix = (
-            f"{' ' * (line.level or 0)}{marker} [{'x' if line.checked else ' '}] "
-        )
-        new_raw = new_prefix + content
-        _reparse_atomic(line, new_raw)
+        _reparse_atomic(line, _task_toggled_raw(line))
         ctx.mark_dirty()
 
     def toggle_task_at_cursor():
         """Alt+C：切换当前任务列表项的勾选状态。
 
-        编辑态用 cursor_li；浏览态用 cursor_line（最近交互行）兜底。
-        非任务行静默忽略，避免在普通段落按 Alt+C 产生副作用。
+        单光标：编辑态用 cursor_li；浏览态用 cursor_line（最近交互行）兜底，
+        非任务行静默忽略。多行选区 / 多光标：对选区内每个任务列表项批量切换，
+        合并为一次历史记录与一次重渲染。
         """
-        li = ctx.cursor_li if ctx.cursor_li is not None else ctx.cursor_line
-        if li is None or not (0 <= li < len(ctx.document.lines)):
+        targets, bulk = _line_block_targets(ctx)
+        if not bulk:
+            li = ctx.cursor_li if ctx.cursor_li is not None else ctx.cursor_line
+            if li is None or not (0 <= li < len(ctx.document.lines)):
+                return
+            line = ctx.document.lines[li]
+            if not line.task:
+                return
+            toggle_task(li)
             return
-        line = ctx.document.lines[li]
-        if not line.task:
+        lines = ctx.document.lines
+        plans: dict[int, tuple[Line, str]] = {}
+        for li in targets:
+            if not (0 <= li < len(lines)):
+                continue
+            line = lines[li]
+            if _bulk_protected(line) or not line.task:
+                continue
+            new_raw = _task_toggled_raw(line)
+            if new_raw == _line_raw(line):
+                continue
+            plans[li] = (line, new_raw)
+        if not plans:
             return
-        toggle_task(li)
+        ctx.push_history()
+        ctx.undo_push_pending.current = True
+        for line, new_raw in plans.values():
+            _reparse_atomic(line, new_raw, notify=False)
+        ctx.document.notify()
+        ctx.mark_dirty()
 
     def format_task():
         """Ctrl+Shift+L：当前行转为任务列表项（- [ ] content）。

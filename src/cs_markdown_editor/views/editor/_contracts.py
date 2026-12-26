@@ -211,7 +211,7 @@ class IndentEnv(Protocol):
 
 
 class BlocksEnv(Protocol):
-    """块级操作（标题 / 任务 / 表格） 的依赖契约（build_blocks 实际读取的 19 个字段）。"""
+    """块级操作（标题 / 任务 / 表格） 的依赖契约（build_blocks 实际读取的 23 个字段）。"""
 
     cursor_base: Callable[..., Any]
     cursor_li: int | None
@@ -224,12 +224,16 @@ class BlocksEnv(Protocol):
     math_edit_snapshot: Any
     math_focus_ref: ui.Ref
     maybe_push_history: Callable[..., Any]
+    outward_sel_ref: ui.Ref
     push_history: Callable[..., Any]
+    remap_secondary_cursors: Callable[..., Any]
+    secondary_cursors_ref: ui.Ref
     set_cursor: Callable[..., None]
     set_cursor_li: Callable[..., None]
     set_cursor_line: Callable[..., None]
     set_focus_seq: Callable[..., None]
     set_math_focus_li: Callable[..., None]
+    set_outward_sel: Callable[..., None]
     set_table_focus_li: Callable[..., None]
     undo_push_pending: Any
 

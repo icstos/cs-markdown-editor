@@ -1,8 +1,46 @@
+---
+AIGC:
+  Label: "1"
+  ContentProducer: 001191340100MA8QP9WJ5400000
+  ProduceID: 997d0f8a-9fa4-42d3-be20-a4ffcf6f4814:30e1cb89-2b30-4243-9216-3a149f387128
+  ReservedCode1: ""
+  ContentPropagator: 001191340100MA8QP9WJ5400000
+  PropagateID: 997d0f8a-9fa4-42d3-be20-a4ffcf6f4814:30e1cb89-2b30-4243-9216-3a149f387128
+  ReservedCode2: ""
+---
 # 更新日志
 
 本项目的显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
 ## [未发布]
+
+### 2026-12-26 多光标 / 多行选区下块级语法快捷键逐行生效
+
+诉求原文：「优化多光标、选中多行文本时，快捷键对语法激活的效果，使每行都生效（比如：多行选中时，按Ctrl+Shift+L激活任务列表，对选中的所有行配置为任务列表）」
+
+#### 设计口径
+
+- `set_block` 的行级文本块分支（段落 / 标题 / 无序列表 / 有序列表 / 任务列表 / 引用）统一走批量计划；目标行由 `_line_block_targets` 一处决定：多行 outward 选区覆盖的行（尾部落在下一行行首的行不计）→ 多光标主 / 副光标所在行（去重排序）→ 单光标 / 最近交互行兜底。
+- 单光标、多行选区、多光标共用纯函数 `_line_block_plan`（新 raw + 旧 / 新前缀长度），转换规则只有一处真源；多行修改合并为一次历史记录、一次 `document.notify()` 重渲染，无实际变化不记历史。
+- 选区端点与副光标偏移随前缀长度变化经 `_shift_cursor_off` 同步平移，保留反向选区方向与各光标选区；`_multi_cursor.remap_secondary_cursors(mapper)` 统一同步 ref / state。
+- 批量转换跳过围栏岛屿（代码块 / 表格 / 公式 / 目录）、元数据与分隔线；结构块快捷键（`Ctrl+R` / `Ctrl+T` / `Ctrl+Shift+M` / `Ctrl+Shift+U`）保持单行语义。
+- `Alt+C` 切换任务状态同样支持多行选区 / 多光标：对每个目标任务行批量切换，非任务行保持不动，合并为一次历史记录与一次重渲染。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/editor/_blocks.py` | 新增 `_line_block_plan` / `_line_block_targets` / `_bulk_protected` / `_task_toggled_raw` 与 `_format_line_blocks`；`set_block` 行级文本块走批量、结构块保持单行；`toggle_task_at_cursor` 支持批量切换；`toggle_task` 与 `set_block` 复用前缀长度 / 任务 raw 纯函数 |
+| `views/editor/_multi_cursor.py` | 新增 `remap_secondary_cursors(mapper)`：批量行编辑后同步平移所有副光标偏移（保留选区端点） |
+| `views/editor/_context.py` / `_contracts.py` | 新增装配槽 `remap_secondary_cursors`；`BlocksEnv` 依赖契约补 `outward_sel_ref` / `set_outward_sel` / `secondary_cursors_ref` / `remap_secondary_cursors` |
+| `tests/test_block_format_multi.py`（新增，18 条） | 多行选区任务 / 标题 / 列表 / 引用 / 段落批量转换、尾部行首端点排除、反向选区保留、围栏 / 元数据 / 分隔线跳过、无变化不记历史；多光标批量转换与偏移 / 选区平移；Alt+C 批量切换；单光标回归；真实 `build_multi_cursor` 重映射 |
+| `tests/test_key_bindings.py` | outward 选区激活时 Ctrl+Shift+L 仍路由到 `format_task` 的回归用例 |
+| `README.md` | 功能特性与固定键说明补充多行 / 多光标批量生效口径 |
+
+#### 验证
+
+- `tests/test_block_format_multi.py` 18 passed；`test_key_bindings.py`、`test_editor_contracts.py`、`test_editor_wiring.py`、`test_code_block_defaults.py`、`test_task_smoke.py`、`test_outward_list_indent.py`、`test_selection_ops.py`、`test_extract_outward.py`、`test_blank_line_selection.py`、`test_editor_format.py`、`test_editor_helpers.py`、`test_boot_smoke.py`、`test_harness.py` 等相关回归合计 325 passed。
+- 全量 `tests/`：2633 passed、2 skipped；5 项失败均为环境 / 既有无关项（git 根目录探测受 `tests/.tmp` 位于仓库内影响、代码块头部 tooltip / 浮动层复用 / 扁平化扫描）。
 
 ### 2026-12-26 修复：行内代码编辑态宽度失准（行尾/行首空白行仍点击落点与光标偏移）
 

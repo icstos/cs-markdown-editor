@@ -699,6 +699,15 @@ def test_ctrl_shift_l_formats_task():
     assert "format_task" in calls
 
 
+def test_ctrl_shift_l_with_outward_sel_still_formats_task():
+    """多行向外选区激活时 Ctrl+Shift+L 仍走 format_task（批量作用于目标行）。"""
+    calls: list = []
+    actions = make_actions(calls, cursor_li=None, outward_sel=(0, 0, 2, 1))
+    d, _, _ = make_dispatcher(actions, [])
+    d.handle(evt("l", ctrl=True, shift=True))
+    assert "format_task" in calls
+
+
 def test_ctrl_t_formats_table():
     calls: list = []
     actions = make_actions(calls, cursor_li=0)

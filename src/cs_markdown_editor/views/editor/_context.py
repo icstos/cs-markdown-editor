@@ -388,6 +388,8 @@ class EditorContext:
     broadcast_extend_right: Callable[[], None] = field(default=lambda: None)
     broadcast_submit: Callable[[str], None] = field(default=lambda *a: None)
     has_secondary_cursors: Callable[[], bool] = field(default=lambda: False)
+    # remap_secondary_cursors(mapper)：批量行编辑后按 mapper(li, off)->new_off 平移副光标
+    remap_secondary_cursors: Callable[[Any], None] = field(default=lambda *a: None)
     extend_selection_left: Callable[[], None] = field(default=lambda: None)
     extend_selection_right: Callable[[], None] = field(default=lambda: None)
     extend_selection_home: Callable[[], None] = field(default=lambda: None)
@@ -476,7 +478,7 @@ _WIRING_SLOTS: frozenset[str] = frozenset({
     "broadcast_char_input", "broadcast_backspace", "broadcast_delete",
     "broadcast_move_left", "broadcast_move_right",
     "broadcast_extend_left", "broadcast_extend_right", "broadcast_submit",
-    "has_secondary_cursors",
+    "has_secondary_cursors", "remap_secondary_cursors",
     "extend_selection_left", "extend_selection_right",
     "extend_selection_home", "extend_selection_end",
     "has_multi_cursor_selection", "collect_multi_cursor_text",

@@ -7,12 +7,18 @@
 - 链接：<a href="url">text</a> → [text](url)
 - 图片：<img src="url" alt="alt"> → ![alt](url)
 - 标题：<h1>~<h6> → #~######
-- 段落/换行：<p>, <br>, <div>
+- 段落/换行：<p>, <br>, <div>（空块 / <br> 产出空行，块之间只换行不加空行）
 - 列表：<ul>/<ol>/<li>（支持嵌套）
 - 引用：<blockquote> → >
 - 代码块：<pre> → ```
 - 分割线：<hr> → ---
 - 表格：<table>/<tr>/<td>/<th>
+
+空行口径（外部内容粘贴的关键）：
+- 块内空段落（`<p><br></p>` / `<p>&nbsp;</p>` / 空 `<p></p>` / 空 `<div></div>`，
+  包括 Word 的 `<p><o:p>&nbsp;</o:p></p>`）各产出一个空行，连续空块逐个保留；
+- 块内的 `<br>` 是真实换行，段尾的 `<br>`（`<p>a<br></p>`）也留下一空行；
+- 相邻块之间只保一个换行，不凭空插空行（源里没有空行就不多出空段落）。
 
 依赖项：html.parser（标准库）。
 """
@@ -42,6 +48,28 @@ _IGNORE_TAGS = frozenset({
     "script", "style", "head", "meta", "link", "title", "noscript",
 })
 
+# 块级容器标签：各自占一段（可能多行），结束时需要收尾换行
+_BLOCK_TAGS = frozenset({
+    "p", "div", "section", "article", "header", "footer",
+    "h1", "h2", "h3", "h4", "h5", "h6",
+})
+
+# 零宽字符：占位用、不可见，不应当作块内容
+_ZERO_WIDTH_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
+
+
+class _BlockFrame:
+    """块级容器帧：记录该块自己产出的行内容，决定块结束时怎么收尾。"""
+
+    __slots__ = ("block", "br", "line_open", "tag", "visible")
+
+    def __init__(self, tag: str):
+        self.tag = tag
+        self.visible = False    # 块内直接写过可见行内内容（文字 / 图片）
+        self.br = 0             # 块内直接出现的 <br> 次数
+        self.block = False      # 块内嵌了子块（p / div / pre / 表格 …）
+        self.line_open = False  # 该块最后一行还没被终止（需自己补换行）
+
 
 class HTMLToMarkdown(HTMLParser):
     """HTML 转 Markdown 转换器。
@@ -68,13 +96,17 @@ class HTMLToMarkdown(HTMLParser):
         self._pre_written = False         # <pre> ``` 围栏是否已写入
         self._quote_depth = 0             # <blockquote> 嵌套深度（续行自动补 > 前缀）
         self._prefix_line = False          # 当前行是否只有本转换器写出的块级前缀
+        self._frames: list[_BlockFrame] = []  # 块级容器帧栈（决定块结束怎么收尾）
 
     def result(self) -> str:
         """返回转换后的 Markdown 文本。
 
-        不压缩连续空行：来源 HTML 里的每个空行（如 VS Code 的
-        ``<div><br></div>``、富文本的 ``<p><br></p>``）都要原样保留。
+        不压缩连续空行：来源 HTML 里的每个空行（VS Code 的 ``<div><br></div>``、
+        富文本的 ``<p><br></p>`` / ``<p>&nbsp;</p>`` / 空 ``<div></div>``）都要
+        原样保留。
         """
+        while self._frames:  # 防御性：未闭合的块补收尾，避免丢换行 / 空行
+            self._finish_block_frame()
         text = "".join(self._out)
         if not text.strip():
             return ""
@@ -89,11 +121,15 @@ class HTMLToMarkdown(HTMLParser):
             return
         if self._in_ignore:
             return
+        if self._in_cell:
+            # 单元格内只收文本（见 handle_data），块标签 / 行内格式不参与输出
+            return
 
         # <pre> 代码块：进入原始模式，延迟写入 ``` 围栏（等 <code class> 取语言）
         if tag == "pre":
             self._flush_block()
             self._break_before_block()
+            self._mark_block()
             self._in_pre += 1
             self._pre_lang = ""  # 待 <code> starttag 或 handle_data 时确定
             # 尝试从 <pre> 自身 class 读取语言
@@ -173,23 +209,28 @@ class HTMLToMarkdown(HTMLParser):
                 self._ensure_block_prefix()
                 self._out.append(f"![{alt}]({src})")
                 self._prefix_line = False
+                self._mark_inline()
             return
 
         # 标题
         if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
+            self._close_implied_blocks(tag)
             self._flush_block()
             self._break_before_block()
             self._ensure_block_prefix()
             level = int(tag[1])
             self._out.append("#" * level + " ")
             self._prefix_line = False
+            self._frames.append(_BlockFrame(tag))
             return
 
-        # 段落 / div
-        if tag in ("p", "div", "section", "article", "header", "footer"):
+        # 段落 / div：每个块一帧，结束时按自身内容收尾换行（空块 ⇄ 一个空行）
+        if tag in _BLOCK_TAGS:
+            self._close_implied_blocks(tag)
             self._flush_block()
             self._break_before_block()
             self._ensure_block_prefix()
+            self._frames.append(_BlockFrame(tag))
             return
 
         # 换行 <br>：Markdown 行内换行（单 \n，块内分行）
@@ -198,6 +239,7 @@ class HTMLToMarkdown(HTMLParser):
             self._strip_trailing_spaces()
             self._out.append("\n")
             self._prefix_line = False
+            self._mark_br()
             return
 
         # 分割线
@@ -205,6 +247,7 @@ class HTMLToMarkdown(HTMLParser):
             self._flush_block()
             self._break_before_block()
             self._ensure_block_prefix()
+            self._mark_block()
             self._out.append("---\n")
             self._prefix_line = False
             self._block_pending = True
@@ -213,11 +256,11 @@ class HTMLToMarkdown(HTMLParser):
         # 列表
         if tag in ("ul", "ol"):
             self._list_stack.append({"type": tag, "counter": 0})
-            if self._list_stack:  # 非首个列表需要换行
-                pass
+            self._frames.append(_BlockFrame(tag))  # 列表范围：止住 li 的隐式闭合
             return
 
         if tag == "li":
+            self._close_implied_blocks(tag)
             self._flush_block()
             self._break_before_block()
             self._ensure_quote_prefix()
@@ -230,15 +273,18 @@ class HTMLToMarkdown(HTMLParser):
                 else:
                     self._out.append(f"{indent}- ")
                 self._prefix_line = True
+            self._frames.append(_BlockFrame(tag))
             return
 
         # 引用：进入时只累计深度，前缀由 _ensure_quote_prefix 按当前行补齐；
         # 块内的后续段落 / 列表项新起一行时会自动带 > 前缀（Typora / Obsidian 效果）
         if tag == "blockquote":
+            self._close_implied_blocks(tag)
             self._flush_block()
             self._break_before_block()
             self._quote_depth += 1
             self._ensure_quote_prefix()
+            self._frames.append(_BlockFrame(tag))
             return
 
         # 表格
@@ -279,6 +325,7 @@ class HTMLToMarkdown(HTMLParser):
                 self._pre_written = False
                 self._pre_lang = ""
                 self._block_pending = True
+                self._clear_line_open()
             return
 
         # <code> 行内代码结束
@@ -317,31 +364,34 @@ class HTMLToMarkdown(HTMLParser):
                                 break
             return
 
-        # 标题结束
-        if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            self._break_before_block()
+        # 标题 / 段落 / div 结束：收尾本块所在行；空块产出一个空行（见 _finish_block_frame）
+        if tag in _BLOCK_TAGS:
+            if self._in_cell:
+                return
+            self._finish_until_tag(tag)
             self._block_pending = True
             return
 
-        # 段落 / div 结束
-        if tag in ("p", "div", "section", "article", "header", "footer"):
-            self._block_pending = True
-            return
-
-        # 列表项结束：不设 _block_pending（避免项间空行），<li> 开始时已写 \n
+        # 列表项结束：不设 _block_pending（避免项间空行）
         if tag == "li":
+            if self._in_cell:
+                return
+            self._finish_until_tag(tag)
             return
 
         # 列表结束
         if tag in ("ul", "ol"):
             if self._list_stack:
                 self._list_stack.pop()
+            self._finish_until_tag(tag)
             self._block_pending = True
             return
 
         # 引用结束
         if tag == "blockquote":
-            self._break_before_block()
+            if self._in_cell:
+                return
+            self._finish_until_tag(tag)  # 仍在引用深度内收尾，空行也带 > 前缀
             if self._quote_depth > 0:
                 self._quote_depth -= 1
             self._block_pending = True
@@ -390,22 +440,26 @@ class HTMLToMarkdown(HTMLParser):
         # HTML 文本节点中的换行是源码格式化空白，不是显示换行
         # 真正的换行由 <br> / <p> / <div> 等标签触发
         if data:
-            text = re.sub(r"\s+", " ", data)
-            if text.strip():
+            text = _ZERO_WIDTH_RE.sub("", re.sub(r"\s+", " ", data))
+            visible = bool(text.strip())
+            if visible:
                 # 行首（含引用块 / 列表项内换行后）补上下文前缀
                 self._ensure_block_prefix()
             if text != " " or not self._out:
                 # 跳过纯空格且输出已有内容的情况（避免多余空格）
                 # 但保留有意义的空格（如句间空格）
                 self._out.append(text)
-                if text.strip():
+                if visible:
                     self._prefix_line = False
+            if visible:
+                self._mark_inline()
 
     def _flush_block(self):
         """刷新待输出的块级换行：块之间只保证**一个**换行。
 
-        不凭空插入空行：来源里的空行（如 VS Code ``<div><br></div>``、
-        富文本 ``<p><br></p>``）已由 ``<br>`` 产生换行，会原样保留；
+        不凭空插入空行：来源里的空行（VS Code ``<div><br></div>``、
+        富文本 ``<p><br></p>`` / ``<p>&nbsp;</p>`` / 空 ``<div></div>``）
+        由 ``<br>`` 或空块本身产生换行，会原样保留（见 _finish_block_frame）；
         标题 / 段落相邻但源里没有空行时，粘贴后也不会多出空段落。
         """
         if not self._block_pending:
@@ -414,6 +468,82 @@ class HTMLToMarkdown(HTMLParser):
         if not self._out:
             return
         self._break_before_block()
+
+    # ---- 块帧：收尾换行 / 空行 ----
+
+    def _close_implied_blocks(self, tag: str):
+        """HTML 隐式闭合：新块开始时，先结束语义上已被自动关闭的内层块。
+
+        典型：``<li>a<li>b``（新列表项隐式结束上一项）、``<p>a<div>…``
+        （新块结束上一段），否则会丢换行 / 多出未闭合的帧。
+        """
+        # 新列表项隐式结束上一项（含未闭合段）；块级元素不能嵌在段内，先结束上一段
+        closable = ("p", "li") if tag == "li" else ("p",)
+        while self._frames and self._frames[-1].tag in closable:
+            self._finish_block_frame()
+
+    def _mark_inline(self):
+        """块内写入了可见行内内容（文字 / 图片）：该块结束时要收尾本行。"""
+        if self._frames:
+            frame = self._frames[-1]
+            frame.visible = True
+            frame.line_open = True
+
+    def _mark_br(self):
+        """块内写入了 ``<br>``：记一次换行，块结束时据此保留空行。"""
+        if self._frames:
+            frame = self._frames[-1]
+            frame.br += 1
+            frame.line_open = True
+
+    def _mark_block(self):
+        """块内嵌入了自带换行的块（pre / hr / 表格）：该块不再算空块。"""
+        if self._frames:
+            self._frames[-1].block = True
+
+    def _finish_until_tag(self, tag: str):
+        """收尾到匹配的块帧为止（容忍未闭合的内层块，如 ``<li>a<p>b</li>``）"""
+        if not any(frame.tag == tag for frame in self._frames):
+            return
+        while self._frames:
+            top_tag = self._frames[-1].tag
+            self._finish_block_frame()
+            if top_tag == tag:
+                return
+
+    def _clear_line_open(self):
+        """当前行已由块边界收尾：各层块不再需要自己补换行。"""
+        for frame in self._frames:
+            frame.line_open = False
+
+    def _finish_block_frame(self):
+        """块结束：收尾该块最后一行；空块产出一个空行（丢失空行的修复点）。
+
+        - 块内直接写过可见文字 → 收尾当前行（末尾的 ``<br>`` 也会留下一空行）；
+        - 只写了一个 ``<br>``（``<p><br></p>`` 空段落占位）→ 该 ``<br>`` 已是空行；
+        - 完全空块（``<p></p>`` / ``<p>&nbsp;</p>`` / ``<div></div>``）→ 补一个空行；
+        - 只嵌了子块（如 ``<div>`` 包 ``<p>``）→ 子块已收尾，本块不再补换行。
+        """
+        if not self._frames:
+            return
+        frame = self._frames.pop()
+        if self._frames:
+            self._frames[-1].block = True  # 父块有子块内容，不算空块
+        if frame.visible:
+            if frame.line_open:
+                self._ensure_block_prefix()
+                self._strip_trailing_spaces()
+                self._out.append("\n")
+        elif frame.br == 1:
+            pass  # <p><br></p>：编辑器写空段落的占位写法，<br> 已产出空行
+        elif frame.br >= 2:
+            self._out.append("\n")
+        elif not frame.block:
+            self._ensure_block_prefix()
+            self._strip_empty_block_spaces()
+            self._out.append("\n")
+        self._prefix_line = False  # 块已收尾，新行不再处于「只有前缀」状态
+        self._clear_line_open()
 
     def _current_line(self) -> str:
         """当前未结束行的文本（最后一个换行之后的内容）。"""
@@ -468,6 +598,7 @@ class HTMLToMarkdown(HTMLParser):
         if not "".join(self._out[-6:]).endswith("\n"):
             self._out.append("\n")
             self._prefix_line = False
+            self._clear_line_open()
 
     def _ensure_quote_prefix(self):
         """当前行（空行或仅引用前缀）补齐尚未写出的 ``> `` 前缀。"""
@@ -515,6 +646,18 @@ class HTMLToMarkdown(HTMLParser):
         if not tail.endswith("\n"):
             self._out.append("\n")
             self._prefix_line = False
+            self._clear_line_open()
+
+    def _strip_empty_block_spaces(self):
+        """空块收尾：引用行去尾随空格（``> `` → ``>``）；列表空项保留 ``- ``。
+
+        列表标记后的空格是 Markdown 语法的一部分（``- `` 是空列表项，``-`` 会退化成
+        普通段落），不能按普通行尾空格去掉。
+        """
+        line = self._current_line()
+        if line.strip() and self._is_prefix_only(line) and not self._is_quote_only(line):
+            return
+        self._strip_trailing_spaces()
 
     def _strip_trailing_spaces(self):
         """去除 _out 末尾元素的尾部空格/制表符（不触碰换行符）。"""
@@ -541,6 +684,7 @@ class HTMLToMarkdown(HTMLParser):
         """将收集的表格行渲染为 Markdown 表格。"""
         if not self._table_rows:
             return
+        self._mark_block()
         # 第一行作为表头
         header = self._table_rows[0]
         body = self._table_rows[1:]

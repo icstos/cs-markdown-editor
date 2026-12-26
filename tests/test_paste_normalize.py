@@ -5,7 +5,10 @@
    原样保留，不能被粘贴流程抹掉；
 2. 「异常多空行」的真正来源是 HTML→Markdown 转换器此前在每个块边界无条件插
    双换行（无论来源有没有空行）。转换器现改为块边界只保证单换行，源里的空块
-   （VS Code 的 ``<div><br></div>``、富文本的 ``<p><br></p>``）才产生空行。
+   （VS Code 的 ``<div><br></div>``、富文本的 ``<p><br></p>``）才产生空行；
+3. 空块不一定是 ``<br>``：Word 的 ``<p><o:p>&nbsp;</o:p></p>``、空 ``<p></p>`` /
+   空 ``<div></div>`` / 只包 ``&nbsp;`` 或零宽字符的块、段尾 ``<br>``（``<p>a<br></p>``）
+   同样代表一空行，转换器按块帧逐个还原（见文件末尾「HTML→Markdown：外部内容的空行」）。
 """
 
 from __future__ import annotations
@@ -283,6 +286,94 @@ def test_vscode_div_markdown_source_quote_and_list_preserved_exactly():
     assert html_to_markdown(html) == (
         "> 引用内容\n>\n> 第二行\n\n- 项目一\n- 项目二\n"
     )
+
+
+# ---------------- HTML→Markdown：外部内容的空行（空段落 / &nbsp; / 段尾 br）必须保留 ----------------
+# 外部内容里的空行常常不是 <br>，而是空段落：Word 的 <p><o:p>&nbsp;</o:p></p>、
+# 网页 / 富文本的空 <p></p> / <div></div> / 只包 nbsp 的块。
+
+
+def test_html_word_nbsp_paragraph_preserves_blank_line():
+    html = (
+        "<p class=MsoNormal>第一行<o:p></o:p></p>"
+        "<p class=MsoNormal><o:p>&nbsp;</o:p></p>"
+        "<p class=MsoNormal>第二行<o:p></o:p></p>"
+    )
+    assert html_to_markdown(html) == "第一行\n\n第二行\n"
+
+
+def test_html_empty_p_preserves_blank_line():
+    assert html_to_markdown("<p>a</p><p></p><p>b</p>") == "a\n\nb\n"
+
+
+def test_html_nbsp_only_p_preserves_blank_line():
+    assert html_to_markdown("<p>a</p><p>&nbsp;</p><p>b</p>") == "a\n\nb\n"
+
+
+def test_html_empty_div_preserves_blank_line():
+    assert html_to_markdown("<div>a</div><div></div><div>b</div>") == "a\n\nb\n"
+
+
+def test_html_nbsp_span_inside_div_preserves_blank_line():
+    html = "<div>a</div><div><span>&nbsp;</span></div><div>b</div>"
+    assert html_to_markdown(html) == "a\n\nb\n"
+
+
+def test_html_zero_width_only_paragraph_preserves_blank_line():
+    assert html_to_markdown("<p>a</p><p>\u200b</p><p>b</p>") == "a\n\nb\n"
+
+
+def test_html_consecutive_empty_paragraphs_preserve_each_blank_line():
+    assert html_to_markdown("<p>a</p><p></p><p></p><p>b</p>") == "a\n\n\nb\n"
+
+
+def test_html_trailing_br_inside_paragraph_preserves_blank_line():
+    """段尾 <br>（如 Shift+Enter 留下的空行）也要留下一空行。"""
+    assert html_to_markdown("<p>a<br></p><p>b</p>") == "a\n\nb\n"
+
+
+def test_html_double_trailing_br_keeps_two_blank_lines():
+    assert html_to_markdown("<p>a<br><br></p><p>b</p>") == "a\n\n\nb\n"
+
+
+def test_html_empty_p_inside_blockquote_keeps_quote_prefix():
+    html = "<blockquote><p>a</p><p>&nbsp;</p><p>b</p></blockquote>"
+    assert html_to_markdown(html) == "> a\n>\n> b\n"
+
+
+def test_html_trailing_br_inside_blockquote_keeps_quote_prefix():
+    html = "<blockquote><p>a<br></p><p>b</p></blockquote>"
+    assert html_to_markdown(html) == "> a\n>\n> b\n"
+
+
+def test_html_empty_list_item_does_not_swallow_next_item():
+    assert html_to_markdown("<ul><li></li><li>b</li></ul>") == "- \n- b\n"
+
+
+def test_html_unclosed_li_auto_closes_before_next_item():
+    assert html_to_markdown("<ul><li>a<li>b</ul>") == "- a\n- b\n"
+
+
+def test_html_adjacent_paragraphs_without_blank_still_no_extra_blank():
+    """回归：块间只保证单换行，不凭空加空行。"""
+    assert html_to_markdown("<p>a</p><p>b</p><p>c</p>") == "a\nb\nc\n"
+
+
+def test_html_word_blank_paragraph_pasted_into_doc_keeps_blank_line():
+    html = (
+        "<p class=MsoNormal>第一段<o:p></o:p></p>"
+        "<p class=MsoNormal><o:p>&nbsp;</o:p></p>"
+        "<p class=MsoNormal>第二段<o:p></o:p></p>"
+    )
+    md = html_to_markdown(html).rstrip("\n")
+    doc = Document(lines=[_para_line("")])
+    ctx, _calls = _make_ctx(doc, cursor_li=0, base=0)
+    handle_paste = build_cursor(ctx)["handle_paste"]
+
+    handle_paste(md)
+
+    assert [line.raw for line in doc.lines] == ["第一段", "", "第二段"]
+    assert doc.lines[1].block_type == BlockType.BLANK
 
 
 def test_paste_rich_blockquote_and_list_html_creates_valid_blocks():

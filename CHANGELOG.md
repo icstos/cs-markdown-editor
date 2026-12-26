@@ -14,6 +14,36 @@ AIGC:
 
 ## [未发布]
 
+### 2026-12-26 修复：外部内容粘贴进文档丢失空行（空段落 / &nbsp; / 段尾 br）
+
+诉求原文：「优化外部内容粘贴进文档的效果（当前存在丢失空行问题）」
+
+#### 根因
+
+- `services/html_to_markdown.py` 只在遇到 `<br>` 时才产出换行。外部富文本里的空行大多不是 `<br>`，
+  而是**空段落**：Word 的 `<p class=MsoNormal><o:p>&nbsp;</o:p></p>`、网页 / 富文本的空 `<p></p>` /
+  `<div></div>`、只包 `&nbsp;` 或零宽字符的块——这些块一个字符都不写，空行就丢了。
+- 段尾 `<br>`（`<p>a<br></p>`，Shift+Enter 留下的空行）被下一块开始的「当前行有正文才换行」吞掉。
+- 顺带：空 `<li></li>` 会让下一项拼成 `- - b`；`<td><b>x</b></td>` 的行内包裹符会写到表格前面
+  （多出 `****`）。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `services/html_to_markdown.py` | 新增块帧 `_BlockFrame` + 帧栈（p / div / section / article / header / footer / h1~h6 / li / blockquote；ul/ol 作为列表范围帧）：块结束时按块自身内容收尾——写过可见文字 → 收尾本行（段尾 `<br>` 自然留一空行）；只有一个 `<br>`（`<p><br></p>` 空段落占位）→ 已是空行，不重复补；完全空块（`<p></p>` / `<p>&nbsp;</p>` / `<div></div>` / 零宽字符段落）→ 补一空行，连续空块逐个保留；只嵌子块（`<div><p>…</p></div>`）→ 子块已收尾，不重复补。块边界仍只保一个换行（不凭空加空行），引用内的空行带 `>` 前缀。 |
+| 同上 | 块内 `<br>` 记数（`_mark_br`）、块内出现 pre / hr / 表格标记为非空块（`_mark_block`）；HTML 隐式闭合（`<li>a<li>b`、`<p>a<div>…`）先收尾上一项；块结束不再依赖下一块启动才换行。 |
+| 同上 | 表格单元格内忽略块标签 / 行内格式标签：`<td><b>x</b></td>` 不再往表格前写 `****`；单元格仍只收文本。 |
+| `services/paste_normalize.py` / `services/html_to_markdown.py` | 模块文档同步空行口径（空段落 / `&nbsp;` / 段尾 br 产出空行；相邻块只换行）。 |
+| `tests/test_paste_normalize.py`（+15 条） | Word `&nbsp;` 空段落、空 `<p>` / `&nbsp;` 段落 / 空 `<div>` / `&nbsp;` span / 零宽字符段落、连续空段落、段尾 `<br>`（单 / 双）、引用内空段落与段尾 br 带 `>` 前缀、空 `<li>` 不吞并下一项、未闭合 `<li>` 自动收尾、相邻段落仍不凭空造空行、端到端 `handle_paste` 保留空行。 |
+| `README.md` | 「智能复制粘贴」补充：富文本（浏览器 / Word / 外部编辑器）粘贴保留来源空行。 |
+
+#### 验证
+
+`tests/test_paste_normalize.py` 49 passed（原 34 + 新增 15）；`test_paste.py` / `test_line_clipboard_paste.py`
+全绿；全量回归 2650 passed（仅 3 条既存失败，与本改动无关：`test_flat_design` /
+`test_float_layer_rebind` / `test_plain_text_docs`）。`ruff check` 新增代码无告警。
+
 ### 2026-12-26 多光标 / 多行选区下块级语法快捷键逐行生效
 
 诉求原文：「优化多光标、选中多行文本时，快捷键对语法激活的效果，使每行都生效（比如：多行选中时，按Ctrl+Shift+L激活任务列表，对选中的所有行配置为任务列表）」

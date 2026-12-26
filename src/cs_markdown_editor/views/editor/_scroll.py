@@ -49,6 +49,7 @@ from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.views._editor_helpers import (
     _build_highlight_map as _build_highlight_map_impl,
 )
+from cs_markdown_editor.views import _align_fence
 from cs_markdown_editor.views._editor_helpers import _build_offset_prefix
 from cs_markdown_editor.views.editor._contracts import ScrollEnv
 from cs_markdown_editor.views.pixel_layout import (
@@ -228,6 +229,35 @@ def build_scroll(ctx: ScrollEnv):
         except (AttributeError, RuntimeError):
             pass  # 视口尺寸更新在控件未挂载 / 会话销毁时可能失败；其余异常照常抛出
 
+    def _is_compact_align_fence(li: int) -> bool:
+        """该行是否为收起的对齐容器分隔行（渲染态不占行 → 估算高度 0）。
+
+        与装配层 `views.editor._render` 跳过行控件的判定同一口径
+        （`_align_fence.is_compact_fence`）：同一行在渲染、行高估算、布局缓存
+        （LineLayoutCache.zero_height）三处必须一致，否则滚动 / 命中错位。
+        """
+        lines = ctx.document.lines
+        if not (0 <= li < len(lines)):
+            return False
+        line = lines[li]
+        if line.block_type != BlockType.ALIGN_FENCE:
+            return False
+        return _align_fence.is_compact_fence(
+            line,
+            is_active=(ctx.cursor_li == li),
+            partner_active=(getattr(line, "align_partner", -1) == ctx.cursor_li),
+            diff_mark=(ctx.diff_marks or {}).get(li),
+            search_hits=(ctx.search_hits or {}).get(li),
+            has_secondary_cursor=any(
+                sc[0] == li for sc in (ctx.secondary_cursors or ())
+            ),
+            in_diff_view=(
+                ctx.diff_marks is not None
+                or ctx.diff_gaps is not None
+                or bool(ctx.diff_side)
+            ),
+        )
+
     def on_line_size_change(li: int, height: float):
         """LineView on_size_change 回调：缓存行实际渲染高度。
 
@@ -245,7 +275,10 @@ def build_scroll(ctx: ScrollEnv):
             cache[li] = height
             ctx.offset_prefix_ref.current = None  # 失效前缀和缓存
             lines = ctx.document.lines
-            if 0 <= li < len(lines) and _is_fence(lines[li]):
+            if 0 <= li < len(lines) and (
+                _is_fence(lines[li])
+                or lines[li].block_type == BlockType.ALIGN_FENCE
+            ):
                 ctx.layout_cache_ref.current = None
 
     def _estimate_line_height(li: int) -> float:
@@ -258,15 +291,19 @@ def build_scroll(ctx: ScrollEnv):
           · 视觉行数用渲染层同一算法 `_line_visual_layout`（与渲染 / 光标共用，
             估算值 == 实测值；早期写法拿 raw 源码宽度估，会把不渲染的标记算进去）
         """
+        if not (0 <= li < len(ctx.document.lines)):
+            return ctx.body_font_size * ctx.line_height + 4
+        line = ctx.document.lines[li]
+        # 收起的对齐容器分隔行：渲染态不占行（0 高），也不吃实测高度缓存里的旧值
+        if line.block_type == BlockType.ALIGN_FENCE and _is_compact_align_fence(li):
+            return 0.0
         cache = ctx.line_heights_ref.current
         cached = cache.get(li)
         if cached is not None and cached > 0:
             return cached
-        if not (0 <= li < len(ctx.document.lines)):
-            return ctx.body_font_size * ctx.line_height + 4
-        line = ctx.document.lines[li]
         base = block_text_size(line.block_type, line.level, ctx.body_font_size)
-        # 内容指纹：换行宽度 / 字号 / 行高变了，同一行的估算值也会变（软换行行数）
+        # 内容指纹：换行宽度 / 字号 / 行高 / 对齐槽变了，同一行的估算值也会变
+        # （软换行行数；text_align 决定对齐槽宽度 → left_pad → wrap_width）
         _fp = (
             id(line),
             line.raw,
@@ -275,6 +312,7 @@ def build_scroll(ctx: ScrollEnv):
             ctx.content_width,
             ctx.body_font_size,
             ctx.line_height,
+            getattr(line, "text_align", ""),
         )
         _hit = _HEIGHT_MEMO.get(id(line))
         if _hit is not None and _hit[0] == _fp:
@@ -503,6 +541,7 @@ def build_scroll(ctx: ScrollEnv):
                 ctx.line_height,
                 ctx.body_font_size,
                 fence_height=_estimate_line_height,
+                zero_height=_is_compact_align_fence,
             )
         return ctx.layout_cache_ref.current
 

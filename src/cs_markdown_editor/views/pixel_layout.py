@@ -50,6 +50,7 @@ from cs_markdown_editor.utils.segment_helpers import (
     FENCE_BLOCK_TYPES,
     MONO_SEGTYPES,
     PREFIX_SEGTYPES,
+    align_gutter,
     display_text,
     line_alignment,
     outer_whitespace_padding,
@@ -130,6 +131,7 @@ class LineLayoutCache:
         line_height: float = 1.6,
         body_font_size: int = 16,
         fence_height: Callable[[int], float | None] | None = None,
+        zero_height: Callable[[int], bool] | None = None,
     ):
         """fence_height：围栏岛屿（代码块 / 表格 / 公式…）的**真实高度**提供者。
 
@@ -148,6 +150,9 @@ class LineLayoutCache:
         self._content_width = content_width
         self._body_font_size = body_font_size
         self._fence_height = fence_height
+        # zero_height：收起的对齐容器分隔行判定（渲染态不占行 → 布局高度 0）。
+        # 由持有一条同一判定的调用方（editor._scroll，与行高估算共用）传入。
+        self._zero_height = zero_height
 
     def _ensure_to(self, count: int) -> None:
         """按顺序补齐到前 count 行（已有结果复用，不重复测量）。"""
@@ -166,6 +171,24 @@ class LineLayoutCache:
         pad_top, pad_bottom, left_pad = _block_padding(line)
         is_fence = line.block_type in FENCE_BLOCK_TYPES
         wrap_width = _compute_wrap_width(cw, left_pad)
+        if self._zero_height is not None and self._zero_height(li):
+            # 收起的对齐容器分隔行：渲染态不占行（键位 0 高、无视觉行），
+            # 命中 / 滚动 / 选区 Y 坐标与「该行不存在」等价（落在相邻内容行上）。
+            layout = LineLayout(
+                li=li,
+                top=y_acc,
+                height=0.0,
+                text_top=y_acc,
+                text_height=text_h,
+                base_size=base,
+                left_pad=left_pad,
+                wrap_width=wrap_width,
+                visual_lines=[VisualLine(0, 0, 0, [0.0], 0.0)],
+                num_vlines=1,
+            )
+            self._layouts.append(layout)
+            self._y_acc = y_acc
+            return layout
         if is_fence:
             # 围栏岛屿：不参与换行，占位单 vline
             visual_lines = [VisualLine(0, 0, 0, [0.0], 0.0)]
@@ -287,23 +310,26 @@ def _block_padding(line: Line) -> tuple[float, float, float]:
     """返回 (pad_top, pad_bottom, left_pad)，与 _wrap_block / 行渲染的实际占位一致。
 
     left_pad = 文本区左起点的总内缩（换行宽度用 content_width - left_pad）：
+    - 对齐槽：``align_gutter(line)``（对齐容器内正文行的左侧窄槽，见 segment_helpers）；
     - 列表：level * 20（_wrap_block 的 padding-left）；
     - 任务列表：再 + TASK_GUTTER（复选框列 + 列后间距，文本在 Checkbox 之后开始）；
     - 引用：每层 12(padding) + 3(强调条边框)。
-    漏算任务复选框或引用边框会让换行宽度大于真实文本区宽，行尾字符溢出被裁。
+    漏算任务复选框、引用边框或对齐槽会让换行宽度大于真实文本区宽，行尾字符溢出被裁，
+    点击 / 光标 X 也会相对渲染层偏移。
     """
+    gutter = align_gutter(line)
     if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
-        left = (line.level or 0) * _LIST_INDENT
+        left = gutter + (line.level or 0) * _LIST_INDENT
         if line.task:
             left += TASK_GUTTER
         return (_PAD_V, _PAD_V, left)
     if line.block_type == BlockType.QUOTE:
-        return (_PAD_V, _PAD_V, (line.level or 1) * _QUOTE_INDENT)
+        return (_PAD_V, _PAD_V, gutter + (line.level or 1) * _QUOTE_INDENT)
     if line.block_type == BlockType.HR:
         return (8.0, 8.0, 0.0)
     # 围栏岛屿（CODE/TABLE/MATH/TOC）：pixel_layout 用估算占位高度，
     # 实际高度由原生编辑器决定。hit_test 主要服务普通行，围栏块点击由原生控件处理。
-    return (_PAD_V, _PAD_V, 0.0)
+    return (_PAD_V, _PAD_V, gutter)
 
 
 def _compute_wrap_width(content_width: float, left_pad: float) -> float:

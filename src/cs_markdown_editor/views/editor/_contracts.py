@@ -127,6 +127,9 @@ class ScrollEnv(Protocol):
     cursor_line: int
     cursor_off: int
     cursor_vline_info: Any
+    diff_gaps: dict[int, list[float]] | None
+    diff_marks: dict[int, str] | None
+    diff_side: int
     document: Document
     layout_cache_ref: ui.Ref
     line_height: float
@@ -140,6 +143,8 @@ class ScrollEnv(Protocol):
     refresh_selection_toolbar: Callable[..., None]
     request_line_window: Callable[..., None]
     scroll_offset_ref: ui.Ref
+    search_hits: dict[int, list]
+    secondary_cursors: list[tuple[int, int, int]]
     set_cursor: Callable[..., None]
     set_cursor_li: Callable[..., None]
     set_cursor_line: Callable[..., None]

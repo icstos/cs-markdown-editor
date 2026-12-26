@@ -14,6 +14,79 @@ AIGC:
 
 ## [未发布]
 
+### 2026-12-27 修复：光标进入对齐语法行时成对完整显示容器语法（`::: center` 与 `:::` 同时可见）
+
+诉求原文：「修复效果：光标进入语法文本行时需完整显示 ::: center / ::: 源码」
+
+- **问题**：光标进入容器的开头（或闭合）分隔行时，只展开光标所在的那一条语法行，另一条仍收起 —— 屏幕上只能看到半截容器语法（只有 `::: center` 或只有 `:::`），不是完整的容器源码。
+- **修复：成对展开** —— 光标进入任一分隔行，配对的另一条分隔行也一并展开显示源码（`::: center` 与 `:::` 同时完整可见）：
+  - 光标所在语法行：正常编辑态（光标输入层 + 当前行高亮，可编辑）；
+  - 配对语法行：只读显示源码（无光标输入层、不高亮、不可编辑），光标离开容器语法行后两条一起收回，对齐槽图标恢复；
+  - 行高 / 布局 / 滚动同口径：成对展开的两行都按正常行高计入（不再 0 高）。
+- **实现（单一判据，可查可复算）**：
+  - `Line.align_partner`（`parser/block.apply_text_align_context` 写入：开头 → 闭合行下标、闭合 → 开头行下标，其余 -1）；
+  - `views/_align_fence.is_compact_fence(..., partner_active=…)`：配对行被激活也不收起；`compact_fence_indices` / `gutter_mark_kind` 同步采用；
+  - `views/editor/_render.py`：装配跳过判定传 `partner_active`，行 props 新增 `align_partner_current`；`align_sig` 纳入 `align_partner`；
+  - `views/editor/_scroll.py::_is_compact_align_fence` 同步 `partner_active`（行高估算 0 高 / `LineLayoutCache(zero_height=…)` 判定一致）；
+  - `views/line_view.py`：新增 `align_partner_current` prop（防御分支与装配判定一致）；
+  - 收起集签名 `_compact_fence_sig` 随光标进出语法行成对变化 → 自动触发 `reset_line_heights`（行高缓存 / 偏移前缀和 / 布局缓存失效）。
+
+| 位置 | 改动 |
+| --- | --- |
+| `models/document.py` / `parser/block.py` | Line 新增 `align_partner` 并在 `apply_text_align_context` 同步（含一致性快速路径与内容行重置 -1） |
+| `views/_align_fence.py` | `is_compact_fence(partner_active=…)`；`compact_fence_indices` / `gutter_mark_kind` 传入配对激活判定 |
+| `views/editor/_render.py` | `_compact_align_fence_at` 传 `partner_active`；新增 `align_partner_current` prop；`align_sig` 含 `align_partner` |
+| `views/editor/_scroll.py` | `_is_compact_align_fence` 传 `partner_active`（行高估算 / 布局缓存同口径） |
+| `views/line_view.py` | 新增 `align_partner_current` prop，收起分支按成对展开判定 |
+| `tests/test_text_align_syntax.py`（53 → 55 条） | 配对下标 / `partner_active` 收起判定 / 整篇收起行号成对变化 / 槽图标随配对展开收起 / 行高估算成对展开 / 编辑器端到端（光标在闭合行 → 两条语法行同时可见、非光标行无输入层；移到容器外一起收回）/ LineView 防御分支 |
+| `README.md` / `AGENT.md` | 成对展开说明与模块映射更新 |
+
+验证：`tests/test_text_align_syntax.py` 55 passed；关联回归（`test_selection_toolbar`、`test_line_view_render`、`test_extended_syntax`、`test_inline_format_multiline`、`test_soft_wrap`、`test_line_size_report`、`test_editor_contracts`、`test_editor_wiring`、`test_app_contracts`、`test_boot_smoke`、`test_render_memo`、`test_scroll_extent` 等）248 passed；全量 `pytest` 2770 passed, 2 skipped（仅 4 条既有环境相关失败：`test_flat_design` 既有阴影用法、`test_plain_text_docs` 代码块头部 tooltip、`test_shortcut` lnk mtime 缓存、`test_table_view_native` 缺 `uv.lock`）；并在真实运行的应用中截图确认：光标落在闭合 `:::` 行时，`::: right` 与 `:::` 两条语法行同时完整显示。
+
+### 2026-12-26 渲染态优化（其二）：对齐容器分隔行不再占行，仅对齐块首行左侧轻量显示图标；光标进入语法行时显示 `::: center` / `:::` 源码
+
+诉求原文：「进一步优化：渲染态不占据行，仅在行左侧轻量显示，保证视觉效果简洁。光标进入语法文本时显示 ::: center :::的行」
+
+（取代上一版「收起为一行轻量边界」方案：分隔行本身也不占行了。）
+
+- **用户视角**
+  - 渲染态下 `::: center` / `:::` 分隔行**不占行**：正文流里看不到这两行，也不留空白带；
+  - 对齐块（含嵌套块）的每个内容行左侧统一留 16px「对齐槽」（`text_align.ALIGN_GUTTER_W`），同块各行文字起点一致；
+  - 仅**对齐块首条内容行**的槽顶显示一枚 12–16px 对齐图标（居中 / 左 / 右 / 两端），不配文案，悬停显示「居中对齐 · 点击编辑」——即「仅在行左侧轻量显示」；
+  - 点击图标 → 激活该块开头分隔行（光标落行首），该行照常显示 `::: center` 源码可编辑；光标离开即自动收回；方向键走进任一分隔行同样显示源码；
+  - diff 对比视图 / 搜索命中 / 副光标落在分隔行时不收起（保留源码与差异 / 命中高亮）；
+  - **空容器**（`::: center` 后紧跟 `:::`、中间没有任何内容行）不收起（显示源码行），避免整块凭空消失；只有空行的容器照常收起、由首条空行承接对齐槽图标；
+  - 点击槽空白 / 内容行仍走既有行点击语义；激活分隔行时不再触发 `ensure_visible` 滚动兜底（避免视口无故跳一下）。
+
+- **实现（单一判据，可查可复算）**
+  - `views/_align_fence.py`：
+    - 纯函数 `is_compact_fence(line, *, is_active, diff_mark, search_hits, has_secondary_cursor, in_diff_view)`；
+    - `compact_fence_indices(lines, ...)`（整篇收起行号元组；装配层跳过行控件 / 行高估算 / 布局缓存 / 高度缓存失效签名共用）；
+    - `gutter_mark_kind(lines, li, ...)`（哪一行的对齐槽显示哪种图标）、`gutter_mark_icon` / `gutter_tooltip`；
+    - 组件 `render_align_gutter`（对齐图标或空占位）、`render_collapsed_fence`（零高防御占位，LineView 单独构造时用）。
+  - 装配：`views/editor/_render.py` 对收起的 `ALIGN_FENCE` 行**整行不产生控件**（不占行）；每行新增 `align_mark` prop 传给对齐槽；
+  - 布局：`utils/segment_helpers.align_gutter(line)` → `pixel_layout._block_padding` 的 `left_pad`；`wrap_block(gutter=…, gutter_width=…)` 画槽列（Row：槽列固定宽 + 内容 expand）；
+  - 高度：`views/editor/_scroll.py` 的 `_is_compact_align_fence` → `_estimate_line_height` 返回 0、`LineLayoutCache(zero_height=…)` 0 高行；`ALIGN_FENCE` 实测高度变化也作废布局缓存；`views/editor/__init__.py` 用 `_compact_fence_sig` 驱动 `reset_line_heights`（只在收起集变化时重算）。
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/_align_fence.py` | 重写：收起判定 / 整篇收起行号 / 对齐槽图标归属 / `render_align_gutter` / `render_collapsed_fence`；移除边界行组件 |
+| `text_align.py` | `ALIGN_COMPACT_LABELS` → `ALIGN_GUTTER_W = 16` |
+| `models/document.py` / `parser/block.py` | Line 新增 `align_empty`（空容器：成对分隔行紧邻）→ 空容器不收起；`align_sig` 同步 |
+| `utils/segment_helpers.py` | 新增 `ALIGN_GUTTER_BLOCK_TYPES` / `align_gutter(line)` |
+| `views/pixel_layout.py` | `_block_padding` 的 `left_pad` 含对齐槽；`LineLayoutCache(zero_height=…)` 支持 0 高行 |
+| `views/_block_frame.py` | `wrap_block(gutter, gutter_width)` 左侧对齐槽列（引用 / 列表等缩进叠加在槽之后） |
+| `views/line_view.py` | 新增 `align_mark` prop；收起的 `ALIGN_FENCE` 返回零高占位（防御路径）；正文路径传入 gutter 列 |
+| `views/editor/_render.py` | 跳过收起的分隔行（不产生控件）；新增 `align_mark` prop；diff 视图不收起 |
+| `views/editor/_scroll.py` | `_is_compact_align_fence`；`_estimate_line_height` 0 高；布局缓存 `zero_height`；`ALIGN_FENCE` 高度变化作废布局缓存；估算指纹加 `text_align` |
+| `views/editor/__init__.py` | `_compact_fence_sig` 作为 `reset_line_heights` 的依赖 |
+| `views/editor/_cursor.py` | 点击 `ALIGN_FENCE` 行跳过 `ensure_visible`（不滚动跳一下） |
+| `views/editor/_contracts.py` | `ScrollEnv` 补声明 `diff_marks / diff_gaps / diff_side / search_hits / secondary_cursors` |
+| `tests/test_text_align_syntax.py` | 新增：收起判定与整篇行号 / 空容器不收起 / 对齐槽图标归属（含嵌套）/ 图标与 tooltip / 对齐槽宽度与 `_block_padding` / 行高估算与布局缓存的 0 高 / LineView 渲染（无 `:::`、仅一枚轻量图标、点击激活开头行）/ 零高占位 / MarkdownEditor 端到端（点击图标显示源码并离开收回、方向键进入闭合行） |
+| `README.md` / `AGENT.md` | 渲染态说明与模块映射更新 |
+
+验证：`tests/test_text_align_syntax.py` 53 passed；关联回归（`test_selection_toolbar`、`test_line_view_render`、`test_extended_syntax`、`test_inline_format_multiline`、`test_soft_wrap`、`test_line_size_report`、`test_editor_contracts`、`test_editor_wiring`、`test_app_contracts`、`test_boot_smoke`、`test_render_memo`、`test_native_markdown`、`test_export` 等）全绿；全量 `pytest` 2769 passed, 2 skipped（仅 3 条与本次无关的既有环境失败：`test_flat_design` 既有阴影用法、`test_plain_text_docs` 代码块头部 tooltip、`test_table_view_native` 缺 `uv.lock`）。
+
 ### 2026-12-26 彻底更改扩展语法：自定义文本对齐改为块级容器（`::: center ... :::`）
 
 诉求原文：「彻底更改扩展语法设计，采用以下语法实现自定义文本对齐（面向块级语法设计）：`::: center` … `:::`；对齐类型 left/center/right/justify；通过冒号数量区分容器层级；开头 3+ 连续英文冒号紧跟对齐类型、闭合与开头冒号数量一致整行仅冒号、外层冒号数量 > 内层、行首 `\:::` 转义原样输出」

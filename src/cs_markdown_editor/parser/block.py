@@ -371,14 +371,19 @@ def apply_text_align_context(
         raws = list(sig[1])
         states = resolve_align_states(raws, enabled=enabled)
     sa = object.__setattr__
-    for line, state in zip(lines, states):
+    for i, (line, state) in enumerate(zip(lines, states)):
         raw = line.raw
         if state.role:
+            # 空容器：成对的开头 / 闭合分隔行紧邻（中间没有任何内容行）→ 渲染态
+            # 不收起（显示源码行），否则整个块凭空消失、用户无从发现。
+            empty = state.partner >= 0 and abs(state.partner - i) == 1
             if (
                 line.block_type == BlockType.ALIGN_FENCE
                 and line.align_role == state.role
                 and line.align_kind == state.align
                 and line.align_colons == state.colons
+                and line.align_empty == empty
+                and line.align_partner == state.partner
                 and line.text_align == ""
             ):
                 segs = line.segments
@@ -394,6 +399,8 @@ def apply_text_align_context(
             sa(line, "align_role", state.role)
             sa(line, "align_kind", state.align)
             sa(line, "align_colons", state.colons)
+            sa(line, "align_empty", empty)
+            sa(line, "align_partner", state.partner)
             sa(line, "level", 0)
             sa(line, "lang", "")
             sa(line, "task", False)
@@ -409,6 +416,8 @@ def apply_text_align_context(
             and line.align_role == ""
             and line.align_kind == ""
             and line.align_colons == 0
+            and line.align_empty is False
+            and line.align_partner == -1
             and line.block_type != BlockType.ALIGN_FENCE
         ):
             continue
@@ -416,6 +425,8 @@ def apply_text_align_context(
         sa(line, "align_role", "")
         sa(line, "align_kind", "")
         sa(line, "align_colons", 0)
+        sa(line, "align_empty", False)
+        sa(line, "align_partner", -1)
         if line.block_type == BlockType.ALIGN_FENCE:
             rebuilt = _build_line(raw, ext)
             sa(line, "block_type", rebuilt.block_type)

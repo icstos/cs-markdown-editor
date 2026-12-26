@@ -141,6 +141,12 @@ class Line:
     align_role: str = field(default="", compare=False)
     align_kind: str = field(default="", compare=False)
     align_colons: int = field(default=0, compare=False)
+    # 对齐容器「空容器」：成对的开头 / 闭合分隔行紧邻（中间没有任何内容行）。
+    # 空容器在渲染态不收起（显示源码行），否则块消失、用户无从发现。
+    align_empty: bool = field(default=False, compare=False)
+    # 配对分隔行下标（开头行 → 闭合行；闭合行 → 开头行；其余 -1）。
+    # 光标进入任一分隔行时，配对的另一行一并展开显示源码（容器语法成对完整可见）。
+    align_partner: int = field(default=-1, compare=False)
     uid: int = field(default_factory=lambda: next(_LINE_UIDS), compare=False, repr=False)
 
 @dataclass
@@ -239,6 +245,8 @@ def new_line(
     _sa(obj, "align_role", "")
     _sa(obj, "align_kind", "")
     _sa(obj, "align_colons", 0)
+    _sa(obj, "align_empty", False)
+    _sa(obj, "align_partner", -1)
     _sa(obj, "uid", next(_LINE_UIDS))
     _sa(obj, "segments", ObservableList(obj, "segments", segments))
     return obj

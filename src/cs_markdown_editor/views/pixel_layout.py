@@ -51,6 +51,7 @@ from cs_markdown_editor.utils.segment_helpers import (
     MONO_SEGTYPES,
     PREFIX_SEGTYPES,
     display_text,
+    outer_whitespace_padding,
     split_seg_for_display,
 )
 from cs_markdown_editor.utils.text_layout import _CJK_RE, measure_text_offsets, measure_text_width
@@ -451,9 +452,27 @@ def _line_raw_offsets_x(
 
         raw_offset = seg_end
 
-    # 兜底：segments 拼接 != line.raw（围栏块 CODE/MATH 无围栏标记）
+    # 兜底：segments 拼接 != line.raw
+    # - 仅行首/行尾空白被 parse_inline 剥离：按零宽补位，保留逐段字体/字号测量
+    #   （否则整行被正文权重测，行内代码等异字体段宽度与渲染分家）；
+    # - 其它结构差异（围栏块 CODE/MATH 无围栏标记）：整行基准字体重测。
     if len(offsets) - 1 != len(line.raw):
-        offsets = measure_text_offsets(line.raw, line_family, base)
+        padding = outer_whitespace_padding(line.raw, line.segments)
+        if padding is not None:
+            leading, trailing = padding
+            if leading:
+                # 行首被剥离的空白不可见：内容仍从 x=0 起排，按零宽贴到起点
+                offsets = [0.0] * leading + offsets
+            if trailing:
+                # 行尾被剥离的空白不可见但保留可落点宽度（用正文 base 样式测量）：
+                # 光标经过 / 点击末尾空白区域时位置合理，也不会挤偏前面已测好的内容
+                tail_offsets = measure_text_offsets(
+                    line.raw[len(line.raw) - trailing :], line_family, base
+                )
+                end_x = offsets[-1]
+                offsets.extend(end_x + dx for dx in tail_offsets[1:])
+        else:
+            offsets = measure_text_offsets(line.raw, line_family, base)
     return offsets
 
 

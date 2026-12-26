@@ -4,6 +4,53 @@
 
 ## [未发布]
 
+### 2026-12-26 修复：行内代码编辑态宽度失准（行尾/行首空白行仍点击落点与光标偏移）
+
+诉求原文：「修复行内代码语法使用BUG：当编辑行内代码时，点击行内代码右侧文本时光标落点仍存在异常，且光标在行内代码里时也光标位置存在偏差」。
+
+- **根因**：`parse_inline` 按既有语义会剥离行首/行尾 ASCII 空白（如用户复现行 `test.md`
+  的 `` `teaewrq`wqerqwe ␠ `` 末尾空格），因此 `"".join(seg.raw)` 比 `line.raw` 短；
+  `_line_raw_offsets_x` / `build_raw_to_flat_map` 的长度兜底把**整行**改按正文字体/字号重测，
+  行内代码（等宽小字号、编辑态还要展开反引号）的宽度与渲染彻底分家 →
+  光标在代码内偏移、点击代码右侧文本落点漂移。
+- **修复**：`utils/segment_helpers.outer_whitespace_padding(line_raw, segments)` 识别
+  「仅首/尾空白被剥离」场景：行首空白按零宽贴到内容起点（渲染也不显示缩进）；行尾空白
+  保留可落点宽度（用 base 样式测量）；其余结构差异仍走旧兜底。`_line_raw_offsets_x` 与
+  `build_raw_to_flat_map` 都先按此补位，保留逐段字体/字号测量与 raw→flat 映射。
+
+| 位置 | 改动 |
+| --- | --- |
+| `utils/segment_helpers.py` | 新增 `outer_whitespace_padding`：段拼接相对行源码仅缺首/尾空白时返回剥离量 |
+| `views/pixel_layout.py` | `_line_raw_offsets_x` 长度兜底：首空白零宽补位 / 尾空白按 base 测量递增，不再整行重测 |
+| `views/_spans.py` | `build_raw_to_flat_map` 长度兜底：首空白映射 flat 0 / 尾空白映射 flat 末尾 |
+| `tests/test_inline_code_cursor.py` | 增至 52 条：新增带行尾空白的真实复现行、首尾剥离空白的 offsets / 点击右侧文本 / raw→flat 回归 |
+
+验证：`tests/test_inline_code_cursor.py` 52 passed；解析 / 选区 / 渲染 / 上下标 / 头文件相关回归 346 passed。
+
+### 2026-12-26 修复：上标语法渲染成下标样式（上下标视觉无区分）
+
+诉求原文：「修复BUG：上标语法渲染异常（当前上标语法也渲染成了下标的样式）」。
+
+- **根因**：`styles.segment_style` 给 SUPERSCRIPT / SUBSCRIPT 返回了完全相同的样式
+  （同字号 `base-4`、同色 `supsub_fg`），而 `ft.TextSpan` 不支持逐 span 基线偏移、
+  Flet 1.2 也没有 WidgetSpan / Transform 叠层可用 → 两者都躺在基线上，上标看起来就是小字。
+- **实现**：内容 span 写入语义 `data`（`cs-script-superscript` / `cs-script-subscript`），
+  由 `segment_view` 统一产出并在选区 / 搜索 / 视觉行切片 / 勾选样式变换中保留；
+  `_spans.maybe_stack_multi` 对含上下标的视觉行把上下标内容从底线 Text 拆出：
+  底线用**透明占位**保留字宽与基线盒，上下标内容作为独立 `ui.Text` 叠在上层，按语义
+  垂直偏移（上标 `-0.34×字号` 抬高、下标 `+0.20×字号` 降低），叠层统一排在全部底线 Text
+  之后避免被下一行遮挡；底线与叠层都追加零宽锚点 span，保证两段 Text 的行盒/基线由
+  同一 base 字号决定。横向位置用与光标/命中同源的 `measure_text_width` 逐 span 累加，
+  光标偏移与点击命中不变。
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/segment_view.py` | 新增 `SCRIPT_SPAN_SUPERSCRIPT` / `SCRIPT_SPAN_SUBSCRIPT` / `SCRIPT_SPAN_KINDS` 与 `_script_span_data`；`segment_to_span` / `segment_to_spans_partial` / `raw_to_visible_spans` 给上下标内容 span 写入 `data`（编辑态标记不标） |
+| `views/_spans.py` | `apply_checked_style` / `decorate_search_hits` / `slice_spans_for_visual_line` 保留 `data`；新增 `_script_shift` / `_span_measure_width` / `_transparent_script_style` / `_split_script_spans`；`maybe_stack_multi` 为含上下标行构建透明占位底线 + 垂直偏移叠层（含零宽基线锚点），无上下标行仍走原单一 Text 快捷路径 |
+| `tests/test_sup_sub_rendering.py`（新） | 6 条：语义标记 / 上标抬高且下标降低 / 透明占位保留宽度 / 叠层横向位置等于前缀实测宽度 / 激活态带上标标记仍抬高 / 切片与勾选样式保留语义标记 |
+
+验证：`tests/test_sup_sub_rendering.py` 6 passed；扩展语法 / 渲染 / 行视图 / 光标 / 选区相关回归 343 passed；启动冒烟 / 行身份 / 行高上报 40 passed。
+
 ### 2026-12-25 修复：编辑行内代码时点击右侧文本光标落点异常
 
 诉求原文：「修复行内代码语法使用：当编辑行内代码时，点击行内代码右侧文本时光标落点异常

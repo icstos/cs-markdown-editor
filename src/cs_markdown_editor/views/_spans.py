@@ -12,14 +12,22 @@ from dataclasses import replace
 import ui
 
 from cs_markdown_editor.models.document import BlockType, Line, SegType
-from cs_markdown_editor.styles import _current_colors
+from cs_markdown_editor.styles import FONT_BOLD, FONT_MAIN, _current_colors
 from cs_markdown_editor.utils.segment_helpers import (
     PREFIX_SEGTYPES,
     display_text,
+    outer_whitespace_padding,
     split_seg_for_display,
 )
+from cs_markdown_editor.utils.text_layout import measure_text_width
 from cs_markdown_editor.views.pixel_layout import VisualLine
-from cs_markdown_editor.views.segment_view import raw_to_visible_spans, selection_highlight_bg
+from cs_markdown_editor.views.segment_view import (
+    SCRIPT_SPAN_KINDS,
+    SCRIPT_SPAN_SUBSCRIPT,
+    SCRIPT_SPAN_SUPERSCRIPT,
+    raw_to_visible_spans,
+    selection_highlight_bg,
+)
 
 
 def blank_line_spans(
@@ -112,7 +120,13 @@ def apply_checked_style(spans: list[ui.TextSpan]) -> list[ui.TextSpan]:
             decoration_color=strike_color,
             bgcolor=s.bgcolor if s is not None else None,  # 保留选区高亮底色
         )
-        result.append(ui.TextSpan(text=sp.text, style=new_style))
+        result.append(
+            ui.TextSpan(
+                text=sp.text,
+                style=new_style,
+                data=getattr(sp, "data", None),
+            )
+        )
     return result
 
 
@@ -296,9 +310,17 @@ def build_raw_to_flat_map(
 
         raw_offset = seg_end
 
-    # 围栏块兜底：segments 拼接 != line.raw（CODE/MATH 无围栏标记）
+    # 兜底：segments 拼接 != line.raw
+    # - 仅首/尾空白被 parse_inline 剥离：首部映射到 flat 0、尾部映射到 flat 末尾；
+    # - 其它结构差异（围栏块 CODE/MATH 无围栏标记）：整行恒等映射。
     if len(raw_to_flat) - 1 != len(line.raw):
-        raw_to_flat = list(range(len(line.raw) + 1))
+        padding = outer_whitespace_padding(line.raw, line.segments)
+        if padding is not None:
+            leading, trailing = padding
+            flat_end = raw_to_flat[-1] if raw_to_flat else 0
+            raw_to_flat = [0] * leading + raw_to_flat + [flat_end] * trailing
+        else:
+            raw_to_flat = list(range(len(line.raw) + 1))
     return raw_to_flat
 
 
@@ -333,6 +355,9 @@ def decorate_search_hits(
         if bgcolor is not None:
             style = replace(style, bgcolor=bgcolor)
         kwargs: dict = {"text": text, "style": style}
+        span_data = getattr(span, "data", None)
+        if span_data is not None:
+            kwargs["data"] = span_data
         on_click = getattr(span, "on_click", None)
         if on_click is not None:
             kwargs["on_click"] = on_click
@@ -407,6 +432,9 @@ def slice_spans_for_visual_line(
 
         if sliced_text:
             kwargs = {"text": sliced_text, "style": span.style}
+            span_data = getattr(span, "data", None)
+            if span_data is not None:
+                kwargs["data"] = span_data
             # 保留 on_click / tooltip（Flet TextSpan 属性）
             on_click = getattr(span, "on_click", None)
             if on_click is not None:
@@ -421,6 +449,85 @@ def slice_spans_for_visual_line(
     if not result:
         return [ui.TextSpan(" ", style=fallback_style)]
     return result
+
+
+#: 上下标垂直偏移（相对字号的比例）：上标抬高、下标降低（CSS sup/sub 同量级）。
+_SCRIPT_SHIFT_RATIO: dict[str, float] = {
+    SCRIPT_SPAN_SUPERSCRIPT: -0.34,
+    SCRIPT_SPAN_SUBSCRIPT: 0.20,
+}
+
+
+def _script_shift(kind: str, base: int) -> float:
+    """上下标相对基线行的垂直偏移像素（上标为负，下标为正）。"""
+    return _SCRIPT_SHIFT_RATIO.get(kind, 0.0) * base
+
+
+def _span_measure_width(
+    span: ui.TextSpan, fallback_style: ui.TextStyle, base: int
+) -> float:
+    """测量单个 span 在渲染层实际占用的像素宽度（供上下标叠层横向定位）。"""
+    span_style = span.style
+    family = span_style.font_family if span_style is not None else None
+    if not family and span_style is not None and ui.is_bold_weight(span_style.weight):
+        family = FONT_BOLD  # cs-ui 字重钩子会把粗体落到同族 Bold 字面
+    family = family or fallback_style.font_family or FONT_MAIN
+    raw_size = (span_style.size if span_style is not None else None) or fallback_style.size or base
+    size = int(round(float(raw_size)))
+    return measure_text_width(span.text or "", family, size)
+
+
+def _transparent_script_style(
+    span_style: ui.TextStyle | None, fallback_style: ui.TextStyle
+) -> ui.TextStyle:
+    """上下标占位 span 样式：保留几何属性（字族/字号/字重）但透明无装饰。
+
+    占位仍参与 Flutter 文本排版以保留宽度与基线盒，可见字形由叠层 Text 绘制在
+    垂直偏移位置；选区/搜索底色与装饰全部迁到叠层，占位不重复绘制。
+    """
+    source = span_style if span_style is not None else fallback_style
+    return replace(
+        source,
+        color=ui.Colors.TRANSPARENT,
+        bgcolor=None,
+        decoration=None,
+        decoration_color=None,
+        decoration_style=None,
+        shadow=None,
+        foreground=None,
+    )
+
+
+def _split_script_spans(
+    vline_spans: list[ui.TextSpan],
+    style: ui.TextStyle,
+    base: int,
+) -> tuple[list[ui.TextSpan], list[tuple[float, str, ui.TextSpan]]]:
+    """把一条视觉行的 spans 拆为「底线占位 spans」与「上下标叠层描述」。
+
+    Returns:
+        (base_spans, scripts)：scripts 为 [(横向偏移 x, 语义标记, 原始 span), ...]。
+    """
+    base_spans: list[ui.TextSpan] = []
+    scripts: list[tuple[float, str, ui.TextSpan]] = []
+    cursor_x = 0.0
+    for span in vline_spans:
+        kind = getattr(span, "data", None)
+        text = span.text or ""
+        if kind in SCRIPT_SPAN_KINDS and text:
+            placeholder_kwargs: dict = {
+                "text": text,
+                "style": _transparent_script_style(span.style, style),
+            }
+            tooltip = getattr(span, "tooltip", None)
+            if tooltip is not None:
+                placeholder_kwargs["tooltip"] = tooltip
+            base_spans.append(ui.TextSpan(**placeholder_kwargs))
+            scripts.append((cursor_x, kind, span))
+        else:
+            base_spans.append(span)
+        cursor_x += _span_measure_width(span, style, base)
+    return base_spans, scripts
 
 
 def maybe_stack_multi(
@@ -452,9 +559,12 @@ def maybe_stack_multi(
     num_vlines = len(visual_lines)
     stack_h = num_vlines * text_h
     is_inf = wrap_width == float("inf")
+    has_script = any(
+        getattr(span, "data", None) in SCRIPT_SPAN_KINDS for span in flat_spans
+    )
 
-    # 不换行（单视觉行）：退化为简单 Text，避免 Stack 开销
-    if num_vlines <= 1 and cursor_overlay is None:
+    # 不换行（单视觉行）且无上下标：退化为简单 Text，避免 Stack 开销
+    if num_vlines <= 1 and cursor_overlay is None and not has_script:
         text = flat_spans[0] if len(flat_spans) == 1 else None
         if text is not None and text.text == " ":
             # 空行快捷路径
@@ -475,13 +585,22 @@ def maybe_stack_multi(
     # Stack 的 index —— diff 不产生 move 操作，overlay 元素不移动/不重挂载，焦点
     # 与 IME 组合态不受干扰（否则元素移动触发 Flutter 重挂载，Windows IME 会提交
     # 并选中正在拼写的文本，继续输入会覆盖选区）。
-    text_controls: list[ui.Control] = []
+    base_controls: list[ui.Control] = []
+    overlay_controls: list[ui.Control] = []
     for vline in visual_lines:
         vline_spans = slice_spans_for_visual_line(flat_spans, raw_to_flat, vline, style)
         # 每个视觉行 Text 宽度 = wrap_width：文本在此宽度内换行
         text_w = wrap_width if not is_inf else float("inf")
-        text_controls.append(ui.Text(
-            spans=vline_spans,
+        vline_top = vline.vline_idx * text_h
+        base_spans, scripts = _split_script_spans(vline_spans, style, base)
+        if scripts:
+            # 零宽锚点：让底线与叠层两段 Text 的行盒/基线由同一 base 字号样式决定
+            # （只有上标的一行否则仅含小字号 span，叠层与底线基线会差半个行盒）。
+            anchor_style = _transparent_script_style(style, style)
+            anchor_span = ui.TextSpan(text="\u200b", style=anchor_style)
+            base_spans.append(anchor_span)
+        base_controls.append(ui.Text(
+            spans=base_spans,
             style=style,
             width=text_w,
             height=text_h,
@@ -490,9 +609,29 @@ def maybe_stack_multi(
             # 越界/亚像素差异/行尾空白）。软换行每行已由 wrap 算法切好，这里
             # 只阻止裁切，不让 Flutter 自己折行或加省略号。
             overflow=ui.TextOverflow.VISIBLE,
-            top=vline.vline_idx * text_h,
+            top=vline_top,
             left=0,
         ))
+        # 上下标可见字形：独立 Text 按垂直偏移叠在透明占位之上（TextSpan
+        # 无法逐 span 做基线偏移，Flet 也没有 WidgetSpan/Transform 叠层）。
+        for x, kind, script_span in scripts:
+            overlay_spans = [script_span]
+            if scripts:
+                overlay_spans.append(ui.TextSpan(text="\u200b", style=anchor_style))
+            overlay_controls.append(ui.Text(
+                spans=overlay_spans,
+                style=style,
+                width=text_w,
+                height=text_h,
+                no_wrap=True,
+                overflow=ui.TextOverflow.VISIBLE,
+                top=vline_top + _script_shift(kind, base),
+                left=x,
+            ))
+
+    # 叠层统一排在全部底线 Text 之后，保证上下标绘制在上层（下标与下一行
+    # 顶部区域相邻时不被下一行底线 Text 遮住）。
+    text_controls: list[ui.Control] = [*base_controls, *overlay_controls]
 
     inner = ui.Stack(
         controls=text_controls,

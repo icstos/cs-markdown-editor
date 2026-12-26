@@ -40,6 +40,21 @@ from cs_markdown_editor.utils.segment_helpers import (
     split_seg_for_display,
 )
 
+#: 上下标内容 span 的语义标记（写入 TextSpan.data，供渲染层做垂直偏移叠层）。
+SCRIPT_SPAN_SUPERSCRIPT: str = "cs-script-superscript"
+SCRIPT_SPAN_SUBSCRIPT: str = "cs-script-subscript"
+SCRIPT_SPAN_KINDS: tuple[str, ...] = (SCRIPT_SPAN_SUPERSCRIPT, SCRIPT_SPAN_SUBSCRIPT)
+
+
+def _script_span_data(seg: Segment) -> str | None:
+    """段是否为上标 / 下标（含组合格式 marks），返回对应 span 语义标记。"""
+    marks = seg.marks or ()
+    if seg.seg_type == SegType.SUPERSCRIPT or SegType.SUPERSCRIPT in marks:
+        return SCRIPT_SPAN_SUPERSCRIPT
+    if seg.seg_type == SegType.SUBSCRIPT or SegType.SUBSCRIPT in marks:
+        return SCRIPT_SPAN_SUBSCRIPT
+    return None
+
 
 def _open_link_url(url: str) -> None:
     """在系统浏览器中打开链接，不进入段级编辑（委托 services.url_ops 统一入口）。"""
@@ -124,6 +139,9 @@ def segment_to_span(
             bgcolor=highlight_bg if highlight_bg is not None else style.bgcolor,
         )
     kwargs: dict = {"text": display_text(seg), "style": style}
+    script_kind = _script_span_data(seg)
+    if script_kind is not None:
+        kwargs["data"] = script_kind
     if seg.seg_type == SegType.LINK and seg.url:
         # 悬停显示完整 URL（Typora 式链接预览）。Flet TextSpan.tooltip 底层
         # 依赖 Flutter TextSpan.tooltip，若该版本不支持则静默无效，不影响功能。
@@ -266,6 +284,7 @@ def segment_to_spans_partial(
     on_click = None
     if seg.seg_type != SegType.LINK and on_activate is not None:
         on_click = _click_activate(on_activate, seg_idx)
+    script_kind = _script_span_data(seg)
 
     def _mk_span(text: str, style: ui.TextStyle, attach_click: bool,
                  is_marker: bool = False) -> ui.TextSpan:
@@ -274,6 +293,8 @@ def segment_to_spans_partial(
             kwargs["on_click"] = on_click
         if seg.seg_type == SegType.LINK and seg.url and not is_marker:
             kwargs["tooltip"] = seg.url
+        if script_kind is not None and not is_marker:
+            kwargs["data"] = script_kind
         return ui.TextSpan(**kwargs)
 
     pieces = split_seg_for_display(seg)
@@ -438,6 +459,7 @@ def raw_to_visible_spans(
                     bgcolor=base_style.bgcolor,
                 )
 
+        script_kind = _script_span_data(seg)
         if cursor_in_seg:
             # 光标在段内：逐 piece 渲染，标记变灰可见（Typora 式最小语法）
             # 传入段内光标偏移，使 LINK/IMAGE 的 URL 仅在光标落于 URL 子段时可见
@@ -457,7 +479,9 @@ def raw_to_visible_spans(
                     )
                     spans.append(ui.TextSpan(text=text, style=style))
                 else:
-                    span_kwargs = {"text": text, "style": base_style}
+                    span_kwargs: dict = {"text": text, "style": base_style}
+                    if script_kind is not None:
+                        span_kwargs["data"] = script_kind
                     if seg.seg_type == SegType.LINK and seg.url:
                         span_kwargs["tooltip"] = seg.url
                     spans.append(ui.TextSpan(**span_kwargs))
@@ -485,7 +509,9 @@ def raw_to_visible_spans(
             else:
                 display = display_text(seg)
                 if display:
-                    span_kwargs = {"text": display, "style": base_style}
+                    span_kwargs: dict = {"text": display, "style": base_style}
+                    if script_kind is not None:
+                        span_kwargs["data"] = script_kind
                     if seg.seg_type == SegType.LINK and seg.url:
                         span_kwargs["tooltip"] = seg.url
                     spans.append(ui.TextSpan(**span_kwargs))

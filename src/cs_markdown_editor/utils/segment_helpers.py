@@ -10,6 +10,7 @@
 - split_seg_for_display(seg: Segment) -> list[tuple[str, bool]]：拆段为 [(text, is_marker), ...]
 - is_fence(line: Line) -> bool：围栏块判断
 - line_raw(line: Line) -> str：整行 Markdown 源码
+- outer_whitespace_padding(line_raw, segments)：段拼接相对行源码仅缺首/尾空白时的剥离量
 
 消除重复：原先 _PREFIX_SEGTYPES / _WRAP_CHAR / _WRAP_MAP / _WRAP_SYNTAX /
 _display_text / _seg_display_text / _split_seg_for_display 在 parser.py、
@@ -19,6 +20,8 @@ _FENCE_BLOCK_TYPES 两处重复定义。所有视图与解析层都从此处导�
 line_raw / is_fence 从 editor.py 模块级函数迁入，供 parser/selection、
 views/_editor_helpers 等无循环依赖复用（editor.py 反向导入）。
 """
+
+from collections.abc import Sequence
 
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
 
@@ -36,6 +39,36 @@ FENCE_BLOCK_TYPES: tuple[BlockType, ...] = (
 def is_fence(line: Line) -> bool:
     """围栏块判断：CODE / MATH / TOC / TABLE（HR 走普通文本路径，可承载光标）。"""
     return line.block_type in FENCE_BLOCK_TYPES
+
+
+
+def outer_whitespace_padding(
+    line_raw: str, segments: Sequence[Segment]
+) -> tuple[int, int] | None:
+    """段 raw 拼接相对 line.raw 仅缺首/尾空白时，返回 (首部剥离字符数, 尾部剥离字符数)。
+
+    `parse_inline` 按既有语义剥离行首/行尾 ASCII 空白（不进入段树、渲染也不显示），
+    因此行 segments 的拼接会比 line.raw 短。此时光标偏移/raw→flat 映射应把这些
+    不可见空白按零宽处理（贴到内容首/尾同一像素），而不是把整行按正文字体重测——
+    后者会让行内代码等异字体段的宽度与渲染分家，点击右侧文本/光标定位随之漂移。
+
+    Returns:
+        (leading, trailing) 剥离字符数；不满足「仅首尾空白差异」时返回 None
+        （调用方回退旧兜底）。
+    """
+    joined = "".join(seg.raw for seg in segments)
+    if not joined or len(joined) >= len(line_raw):
+        return None
+    start = 0
+    while True:
+        idx = line_raw.find(joined, start)
+        if idx < 0:
+            return None
+        lead = line_raw[:idx]
+        trail = line_raw[idx + len(joined):]
+        if not lead.strip() and not trail.strip():
+            return (len(lead), len(trail))
+        start = idx + 1
 
 
 def line_raw(line: Line) -> str:

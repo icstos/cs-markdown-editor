@@ -36,7 +36,10 @@ from cs_markdown_editor.styles import (
     inline_mono_font_size,
     segment_style,
 )
-from cs_markdown_editor.utils.segment_helpers import split_seg_for_display
+from cs_markdown_editor.utils.segment_helpers import (
+    outer_whitespace_padding,
+    split_seg_for_display,
+)
 from cs_markdown_editor.utils.text_layout import measure_text_width
 from cs_markdown_editor.views._spans import build_raw_to_flat_map
 from cs_markdown_editor.views.pixel_layout import (
@@ -131,6 +134,8 @@ def test_codespan_split_marks_fence_and_padding() -> None:
         "前文``co`de``后文",
         "前文` x `后文",
         "前文``code``后文",
+        "`teaewrq`wqerqwe ",
+        "  `code`后文  ",
     ],
 )
 @pytest.mark.parametrize("cursor_off", [None, 2, 5, 99])
@@ -140,7 +145,11 @@ def test_offsets_match_rendered_width(md: str, cursor_off: int | None) -> None:
     offsets = _line_raw_offsets_x(line, 16, cursor)
     assert len(offsets) - 1 == len(line.raw)
     expected = _span_total_width(line, 16, cursor)
-    assert offsets[-1] == pytest.approx(expected, abs=0.15)
+    padding = outer_whitespace_padding(line.raw, line.segments)
+    trailing = padding[1] if padding is not None else 0
+    # 行尾被剥离的空白保留零宽/base 宽度落点，可见内容终点取倒数第 trailing 个偏移
+    visible_end = offsets[len(offsets) - 1 - trailing]
+    assert visible_end == pytest.approx(expected, abs=0.15)
 
 
 @pytest.mark.parametrize(
@@ -196,6 +205,52 @@ def test_editing_codespan_offsets_align_with_actual_spans() -> None:
         if consumed >= right_start:
             break
     assert offsets[right_start] == pytest.approx(expected_x, abs=0.15)
+
+
+def test_trailing_space_line_codespan_click_right_text() -> None:
+    """真实复现行：行内代码 + 右侧文本 + 行尾空格（parse_inline 会剥掉行尾空白）。
+
+    此前 segments 拼接比 line.raw 短 1 字符，`_line_raw_offsets_x` 的整行兜底
+    把行内代码按正文字体/字号重测 → 编辑态点击右侧文本落点漂移、光标在代码内偏移。
+    现在缺失的行尾空白按零宽补位，逐段字体/字号测量完整保留。
+    """
+    md = "`teaewrq`wqerqwe "
+    line = parse_markdown(md).lines[0]
+    assert "".join(seg.raw for seg in line.segments) == "`teaewrq`wqerqwe"
+    right_start = len(line.segments[0].raw)  # 9
+
+    # 光标在行内代码内（编辑态，反引号可见）时，宽度与渲染一致
+    cursor_off = 2
+    offsets = _line_raw_offsets_x(line, 16, cursor_off)
+    assert offsets[-2] == pytest.approx(_span_total_width(line, 16, cursor_off), abs=0.15)
+    assert offsets[-2] < offsets[-1]
+    assert len(offsets) - 1 == len(line.raw) == 17
+    # 点击右侧文本每个字符的左右半区都落在正确的 raw 偏移
+    for i in range(len(line.segments[1].raw)):
+        a, b = offsets[right_start + i], offsets[right_start + i + 1]
+        assert hit_test_line_x_raw(offsets, a + (b - a) * 0.25) == right_start + i
+        assert hit_test_line_x_raw(offsets, a + (b - a) * 0.75) == right_start + i + 1
+
+
+def test_leading_and_trailing_stripped_space_offsets_and_flat_map() -> None:
+    """行首/行尾被剥离的空白按零宽贴边：内容宽度与 raw_to_flat 均保持正确。"""
+    md = "  `code`后文  "
+    line = parse_markdown(md).lines[0]
+    offsets = _line_raw_offsets_x(line, 16, None)
+    assert len(offsets) - 1 == len(line.raw) == 12
+    # 行首 2 个空格零宽：下标 0/1/2 都贴在内容起点 0
+    assert offsets[0] == offsets[1] == offsets[2] == 0.0
+    # 可见内容（`code` 折叠后为 code，后文）宽度与渲染一致
+    assert offsets[-3] == pytest.approx(_span_total_width(line, 16, None), abs=0.15)
+    # 行尾 2 个空格：保留可落点宽度，内容终点之后继续递增
+    assert offsets[-3] < offsets[-2] < offsets[-1]
+
+    r2f = build_raw_to_flat_map(line, cursor_off=None)
+    assert len(r2f) - 1 == len(line.raw) == 12
+    spans = raw_to_visible_spans(line, 16, cursor_raw_offset=None)
+    flat_text = "".join(span.text or "" for span in spans)
+    right_raw = 2 + len(line.segments[0].raw)  # 2 + 6 = 8（“后”字 raw 偏移）
+    assert flat_text[r2f[right_raw]:] == "后文"
 
 
 # ---------------------------------------------------------------------------

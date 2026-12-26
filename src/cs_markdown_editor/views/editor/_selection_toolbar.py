@@ -39,13 +39,11 @@ from dataclasses import dataclass
 import ui
 
 from cs_markdown_editor.models.document import Line, SegType
-from cs_markdown_editor.text_align import ALIGN_BY_FORMAT, ALIGN_FORMAT_NAMES, ALIGN_ORDER
 from cs_markdown_editor.services.clipboard import read_smart_paste_text
 from cs_markdown_editor.styles import block_text_size
-from cs_markdown_editor.utils.segment_helpers import (
-    is_fence as _is_fence,
-    line_alignment,
-)
+from cs_markdown_editor.text_align import ALIGN_FORMAT_NAMES
+from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
+from cs_markdown_editor.utils.segment_helpers import line_alignment
 from cs_markdown_editor.views.editor._contracts import SelectionToolbarEnv
 from cs_markdown_editor.views.editor._inline_format import (
     is_format_wrapped,
@@ -128,8 +126,7 @@ def active_formats(lines: list[Line], sel: OutwardSel | None) -> tuple[str, ...]
             for seg_type, fmt in _SEG_FORMAT.items()
             if is_format_wrapped(line, a_off, b_off, seg_type)
         }
-        # 文本对齐是行级属性：该行带对齐标记时对应按钮点亮（与选区是否恰好
-        # 落在段内无关；点击再次触发即取消对齐）。
+        # 块级文本对齐容器：该行生效的对齐方式对应按钮点亮（再点即整块取消/切换）
         align = line_alignment(line)
         if align in ALIGN_FORMAT_NAMES:
             line_formats.add(ALIGN_FORMAT_NAMES[align])
@@ -192,18 +189,15 @@ def selection_toolbar_props(ctx) -> SelectionToolbarProps | None:
     vline = _find_vline_for_raw(vlines, a_off)
     if vline is None:
         return None
-    x_start = (
-        vline.offsets_x[max(0, min(a_off - vline.start_raw, len(vline.offsets_x) - 1))]
-        + vline.offset_x
-    )
+    x_start = vline.offsets_x[max(0, min(a_off - vline.start_raw, len(vline.offsets_x) - 1))]
     # 选区首行上的选中终点 X（单行选区取真实终点；跨行取锚点视觉行行尾）
-    x_end = vline.width + vline.offset_x
+    x_end = vline.width
     if b_li == a_li:
         b_off = max(a_off, min(b_off, raw_len))
         b_vline = _find_vline_for_raw(vlines, b_off)
         if b_vline is not None and b_vline.vline_idx == vline.vline_idx:
             b_local = max(0, min(b_off - b_vline.start_raw, len(b_vline.offsets_x) - 1))
-            x_end = b_vline.offsets_x[b_local] + b_vline.offset_x
+            x_end = b_vline.offsets_x[b_local]
 
     pad_top, _pad_bottom, left_pad = _block_padding(line)
     text_h = block_text_size(line.block_type, line.level, ctx.body_font_size) * ctx.line_height

@@ -447,6 +447,9 @@ def LineView(
     # 即使行 raw 与段数不变（如整行只有一个 `^2^`），也让 ft.memo 失效并
     # 按新语义重渲染。LineView 内部不读取此值，仅作 memo 触发用。
     extensions_sig: int = 0,
+    # 块级文本对齐上下文签名（内容行生效对齐 / 分隔行角色 / 冒号数），仅作 memo
+    # 失效触发用：LineView 内部按行字段（line.text_align / align_role）渲染。
+    align_sig: str = "",
     # 光标输入（激活行用）
     on_cursor_change: Callable[[str], None] | None = None,
     on_cursor_submit: Callable[[str], None] | None = None,

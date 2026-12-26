@@ -44,7 +44,7 @@ class SegType(StrEnum):
     HIGHLIGHT = "highlight"  # ==高亮==
     SUPERSCRIPT = "superscript"  # ^上标^
     SUBSCRIPT = "subscript"  # ~下标~
-    ALIGN_MARKER = "align_marker"  # 文本对齐标记 :< :> <: >:（行级对齐的语法标记）
+    ALIGN_FENCE = "align_fence"  # 块级文本对齐容器分隔行（::: center / :::）
     INLINE_MATH = "inline_math"  # $...$ 行内公式
 
     # 块级前缀段（也作为 Segment，统一参与"点击即编辑"）
@@ -72,6 +72,7 @@ class BlockType(StrEnum):
     MATH = "math"  # $$...$$ 行间公式
     TOC = "toc"  # [toc] 目录
     FRONTMATTER = "frontmatter"  # YAML 前置元数据 ---...---
+    ALIGN_FENCE = "align_fence"  # 块级文本对齐容器分隔行（可编辑，不是围栏岛）
     BLANK = "blank"
 
 
@@ -132,6 +133,14 @@ class Line:
     ordered: bool = False
     task: bool = False
     checked: bool = False
+    # ---- 块级文本对齐（::: center 容器）上下文，由解析器 / 编辑器现算 ----
+    # text_align：本行（内容行）生效的对齐方式（left/center/right/justify），""=未对齐；
+    # align_role / align_kind / align_colons：围栏分隔行（open/close）的标记信息。
+    # 这些字段不参与相等比较（上下文随文档其它行变化，不应影响行自身身份判断）。
+    text_align: str = field(default="", compare=False)
+    align_role: str = field(default="", compare=False)
+    align_kind: str = field(default="", compare=False)
+    align_colons: int = field(default=0, compare=False)
     uid: int = field(default_factory=lambda: next(_LINE_UIDS), compare=False, repr=False)
 
 @dataclass
@@ -226,6 +235,10 @@ def new_line(
     _sa(obj, "ordered", ordered)
     _sa(obj, "task", task)
     _sa(obj, "checked", checked)
+    _sa(obj, "text_align", "")
+    _sa(obj, "align_role", "")
+    _sa(obj, "align_kind", "")
+    _sa(obj, "align_colons", 0)
     _sa(obj, "uid", next(_LINE_UIDS))
     _sa(obj, "segments", ObservableList(obj, "segments", segments))
     return obj

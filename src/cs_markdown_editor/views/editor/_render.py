@@ -63,6 +63,7 @@ from collections.abc import Callable
 from typing import Any
 
 from cs_markdown_editor.models.document import BlockType
+from cs_markdown_editor.parser.block import apply_text_align_context
 from cs_markdown_editor.parser.options import (
     extensions_from_settings,
     extensions_signature,
@@ -217,8 +218,12 @@ def build_line_controls(
     frontmatter_presets = presets_from_settings(ctx.settings)
     # 前置元数据属性卡默认收起（settings.frontmatter_collapsed，缺省开启）
     frontmatter_collapsed = bool(ctx.settings.get("frontmatter_collapsed", True))
-    # 扩展语法失效签名（上标/下标开关）：作为 LineView/TableView 的 memo 触发 prop
-    extensions_sig = extensions_signature(extensions_from_settings(ctx.settings))
+    # 扩展语法失效签名（上标/下标/文本对齐开关）：作为 LineView/TableView 的 memo 触发 prop
+    _ext_obj = extensions_from_settings(ctx.settings)
+    extensions_sig = extensions_signature(_ext_obj)
+    # 块级文本对齐容器上下文：编辑任何行（尤其分隔行）后整篇重算，内容行的
+    # 生效对齐写入 line.text_align / 分隔行写入 block_type / align_* 字段。
+    apply_text_align_context(document.lines, extensions=_ext_obj)
 
     win_lo, win_hi = resolve_window(document, window)
 
@@ -312,6 +317,11 @@ def build_line_controls(
                 "theme_mode": theme_mode,
                 # 扩展语法失效 prop：切换上标/下标开关时重渲染（内部不读取）
                 "extensions_sig": extensions_sig,
+                # 块级文本对齐上下文签名（内容行生效对齐 / 分隔行角色）：上下文变化时让 memo 失效
+                "align_sig": (
+                    f"{line.text_align}|{line.align_role}|{line.align_kind}|"
+                    f"{line.align_colons}"
+                ),
                 "on_cursor_change": ctx.handle_char_input if is_act else None,
                 "on_cursor_submit": ctx.on_submit if is_act else None,
                 "on_cursor_focus": ctx.on_cursor_focus if is_act else None,

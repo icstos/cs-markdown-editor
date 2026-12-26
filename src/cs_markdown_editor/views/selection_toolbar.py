@@ -86,7 +86,7 @@ SELECTION_TOOLBAR_ITEMS: tuple[SelectionToolItem, ...] = (
     SelectionToolItem("code", ui.Icons.CODE, "行内代码", "format_code", "format"),
     SelectionToolItem("inline_math", ui.Icons.FUNCTIONS, "行内公式", "format_inline_math", "format"),
     SelectionToolItem("link", ui.Icons.LINK, "链接", "format_link", "format"),
-    # 自定义文本对齐扩展语法（行级对齐）：四种标记组合一一对应四种对齐方式
+    # 块级文本对齐容器（::: center ... :::）：左 / 右 / 两端 / 居中
     SelectionToolItem(
         "align_left", ui.Icons.FORMAT_ALIGN_LEFT, "左对齐", "format_align_left", "format"
     ),

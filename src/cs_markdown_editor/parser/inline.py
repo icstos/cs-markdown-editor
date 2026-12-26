@@ -84,16 +84,6 @@ def _node_raw_text(tok: InlineToken) -> tuple[str, str]:
         return f"![{alt}]({tok.url})", alt
     if kind == "inline_html":
         return tok.raw, tok.raw
-    if kind == "align":
-        parts_raw: list[str] = []
-        parts_text: list[str] = []
-        for child in tok.children:
-            raw, text = _node_raw_text(child)
-            parts_raw.append(raw)
-            parts_text.append(text)
-        inner_raw = "".join(parts_raw)
-        inner_text = "".join(parts_text)
-        return f"{tok.open_marker}{inner_raw}{tok.close_marker}", inner_text
     # 未识别节点退化为纯文本
     text = _flatten_text(tok.children) or tok.raw
     return text, text
@@ -134,17 +124,6 @@ def _token_to_segments(tok: InlineToken) -> list[Segment]:
         # 软换行 / 硬换行
         case "softbreak" | "linebreak":
             return [new_segment(SegType.TEXT, "\n", "\n")]
-
-        # 文本对齐：开闭标记各成一个不可见标记段，内部子节点递归展开为常规段
-        # （保证粗体 / 斜体 / 链接 / 行内代码等嵌套语法在标记内部照常渲染）。
-        case "align":
-            segs: list[Segment] = [
-                new_segment(SegType.ALIGN_MARKER, tok.open_marker, "")
-            ]
-            for child in tok.children:
-                segs.extend(_token_to_segments(child))
-            segs.append(new_segment(SegType.ALIGN_MARKER, tok.close_marker, ""))
-            return segs
 
         # 包裹型节点（加粗 / 斜体 / 删除线 / 高亮 / 上下标，含任意嵌套组合）
         case _ if kind in _INLINE_WRAPPERS:

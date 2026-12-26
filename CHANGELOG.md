@@ -14,6 +14,47 @@ AIGC:
 
 ## [未发布]
 
+### 2026-12-26 彻底更改扩展语法：自定义文本对齐改为块级容器（`::: center ... :::`）
+
+诉求原文：「彻底更改扩展语法设计，采用以下语法实现自定义文本对齐（面向块级语法设计）：`::: center` … `:::`；对齐类型 left/center/right/justify；通过冒号数量区分容器层级；开头 3+ 连续英文冒号紧跟对齐类型、闭合与开头冒号数量一致整行仅冒号、外层冒号数量 > 内层、行首 `\:::` 转义原样输出」
+
+- **语法替换**：移除上一版行内标记（`:<…<:` 等四种组合 + `SegType.ALIGN_MARKER` + 行内 `align_open`/`align_close` 解析规则与相关段工具），改为块级围栏容器：
+  - 开头：`^[ \t]*(:{3,})[ \t]*(left|center|right|justify)[ \t]*$`（3+ 英文冒号 + 对齐类型，前后允许空白）
+  - 闭合：`^[ \t]*(:{3,})[ \t]*$`，冒号数量必须与开头一致
+  - 嵌套：内层冒号数必须严格小于外层（`:::: center` 内可开 `::: right`），不满足数量关系 / 未闭合 / 数量不匹配的标记按普通文本保留；未闭合外层内部合法闭合的嵌套容器仍有效
+  - 转义：行首 `\:::`（可带前导空白）不解析为容器，由行内转义机制原样显示 `:::`
+  - 保护：围栏代码块 / 块级公式 / YAML 元数据内部的行不参与容器识别
+- **上下文落地**：`text_align.resolve_align_states` 产出逐行状态（分隔行 `open`/`close` + 对齐类型 + 冒号数 + 配对 / 内容行最内层对齐 + 深度 / 归属）；`parser.block.apply_text_align_context` 整篇应用——分隔行 `BlockType.ALIGN_FENCE` + `SegType.ALIGN_FENCE` 弱化样式可编辑行，内容行写 `line.text_align`。
+- **编辑同步**：编辑器渲染前调用 `apply_text_align_context`（带行 uid/raw/开关签名缓存，未变化时零重扫）；`align_sig` 作为 LineView memo 失效 prop——改分隔行 / 改闭合数量 / 切换开关都会整篇重算上下文并即时刷新；`reparse_document` 切换开关注入重算；`extensions_sig` 仍含文本对齐位。
+- **渲染 / 布局**：沿用并按块级上下文驱动行级对齐布局（`VisualLine.offset_x` / `letter_spacing_extra`、`_apply_line_alignment`）；容器内段落 / 标题 / 列表 / 引用等块按最内层对齐方式排版，分隔行不偏移；光标层 / 选区 / 命中 / 导航 / 浮条位置均计偏移。
+- **选区工具条 / 快捷键**：四个对齐按钮改为块级动作——顶层选区（或光标所在行）→ 插入 `::: <align>` / `:::` 包裹；容器内同对齐 → 移除整块分隔行（toggle 取消）；不同对齐 → 改写开头行对齐类型；跨容器边界 / 选区含分隔行 → 安全跳过；选区端点与光标随插入 / 删除行映射平移；快捷键仍为 `Ctrl+Alt+L/R/J/E`。
+- **HTML 导出**：容器输出嵌套 `<div style="text-align:...">` 包裹内部块（内层覆盖外层继承）；列表 / 引用内层不会把闭合分隔行吞成续行；转义 / 关闭开关按字面输出。
+- **pandoc 导出**：开头行改写为 `::: {style="text-align:...}"`（保留冒号数量即嵌套层级），闭合行原样；关闭开关时同时传 `-f markdown-…-fenced_divs`，避免 pandoc 把字面 `::: center` 误认成容器。
+- **配置开关**：`markdown_text_align`（默认开启，设置 → 编辑 →「扩展语法」卡片文案更新为 `::: center … :::`）。
+
+| 位置 | 改动 |
+| --- | --- |
+| `text_align.py`（重写） | 块级容器语法：`parse_open_fence` / `parse_close_fence` / `is_escaped_align_fence` / `resolve_align_states`（含围栏代码块 / 公式 / 元数据保护、嵌套配对、`AlignLineState`）/ `align_open_line` / `align_close_line` |
+| `models/document.py` | 移除 `SegType.ALIGN_MARKER`；新增 `BlockType.ALIGN_FENCE`、`SegType.ALIGN_FENCE`；`Line` 新增 `text_align` / `align_role` / `align_kind` / `align_colons`（`compare=False`） |
+| `parser/block.py` | `parse_markdown` 末尾调用 `apply_text_align_context`；新增 `apply_text_align_context`（静默应用 + 签名缓存；分隔行 ↔ 普通块恢复） |
+| `parser/reparse.py` | `reparse_document` 末尾刷新对齐上下文 |
+| `parser/_inline.py` / `parser/inline.py` | 移除行内对齐规则 / `align` 节点转换（恢复上标/下标扩展机制） |
+| `utils/segment_helpers.py` | 移除旧行级标记辅助函数；`line_alignment(line)` 改为读取 `line.text_align` |
+| `parser/html.py` | `render_blocks` 用 `resolve_align_states` 输出嵌套 `div[style=text-align]`；段落 / 列表 / 引用不再吞掉对齐分隔行 |
+| `services/export.py` | pandoc 前处理改为改写容器开头行为 `::: {style=...}`；关闭开关追加 `-fenced_divs` 禁用 |
+| `views/editor/_render.py` | 渲染前刷新上下文；新增 `align_sig` prop（内容对齐 / 分隔行角色 / 冒号数签名） |
+| `views/editor/_inline_format.py` | 移除旧行级对齐计划函数；新增 `_apply_block_alignment`（块级包裹 / 换对齐 / 取消 / 选区光标映射） |
+| `views/editor/_selection_toolbar.py` / `views/selection_toolbar.py` | 四个对齐按钮（左 / 右 / 两端 / 居中）+ 激活态读 `line_alignment` |
+| `services/shortcuts.py` | `format_align_left/right/justify/center` 动作与默认键位（`Ctrl+Alt+L/R/J/E`） |
+| `styles.py` | `SegType.ALIGN_FENCE` 弱化样式（muted） |
+| `views/pixel_layout.py` / `_spans.py` / `cursor_layer.py` / `line_view.py` / `rendered_line.py` / `_editor_helpers.py` / `_navigation.py` / `_scroll.py` | 沿用块级上下文驱动的视觉行偏移 / 两端对齐字距 / 命中与光标对齐 |
+| `parser/serialize.py` | `strip_markdown` 跳过 `BlockType.ALIGN_FENCE` 分隔行 |
+| `views/settings_dialog.py` / `parser/options.py` | 扩展语法开关说明文案更新为块级语法 |
+| `tests/test_text_align_syntax.py`（重写，35 条） | 容器语法 / 嵌套 / 转义 / 围栏保护 / 上下文应用与编辑刷新 / 布局 / 工具条与动作 / HTML / pandoc |
+| `README.md` / `AGENT.md` / `docs/cmsite/_content.py` | 功能与模块映射同步 |
+
+验证：`tests/test_text_align_syntax.py` 35 passed；关联回归（`test_extended_syntax`、`test_selection_toolbar`、`test_inline_format_multiline`、`test_native_markdown`、`test_export`、`test_line_view_render`、`test_soft_wrap`、`test_editor_*`、`test_app_contracts` 等）全绿；全量 `pytest` 2751 passed（仅 3 条与本次无关的既有环境失败：`test_flat_design` 既有阴影用法、`test_plain_text_docs` 代码块头部 tooltip、`test_table_view_native` 缺 `uv.lock`）。
+
 ### 2026-12-26 配置扩展语法：自定义文本对齐（`:<文字<:` 等四种标记组合 + 选区悬浮工具条）
 
 诉求原文：「配置支持扩展语法：自定义文本对齐……四种标记组合与对齐效果一一对应……功能添加到选区浮动工具栏」

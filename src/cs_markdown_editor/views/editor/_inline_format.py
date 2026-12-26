@@ -18,22 +18,19 @@
 - utils.segment_helpers（WRAP_SYNTAX / is_fence / line_raw）
 """
 
-from collections.abc import Sequence
-
 import cs_markdown_editor.parser as parser
 from cs_markdown_editor.models.document import BlockType, Line, SegType
+from cs_markdown_editor.parser.block import apply_text_align_context
 from cs_markdown_editor.text_align import (
     ALIGN_BY_FORMAT,
-    ALIGN_SYNTAX,
-    CLOSE_MARKERS,
-    OPEN_MARKERS,
+    align_close_line,
+    align_open_line,
+    parse_open_fence,
+    resolve_align_states,
 )
 from cs_markdown_editor.utils import diagnostics
 from cs_markdown_editor.utils.segment_helpers import WRAP_SYNTAX
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
-from cs_markdown_editor.utils.segment_helpers import line_alignment
-from cs_markdown_editor.utils.segment_helpers import line_alignment_span
-from cs_markdown_editor.utils.segment_helpers import line_content_bounds
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_markdown_editor.utils.segment_helpers import split_seg_for_display
 from cs_markdown_editor.views.editor._contracts import InlineFormatEnv
@@ -54,6 +51,15 @@ _FMT_SEG_TYPE: dict[str, SegType] = {
 
 # 多行行内格式跳过的结构行：围栏岛屿之外的整块结构（元数据 / 分隔线）
 _INLINE_PROTECTED_BLOCKS: tuple[BlockType, ...] = (BlockType.FRONTMATTER, BlockType.HR)
+
+
+def _rebuilt_align_open_line(raw: str, target_align: str) -> str:
+    """把已有容器开头行改写为目标对齐类型（保留行首空白与冒号数量）。"""
+    opened = parse_open_fence(raw)
+    colons = opened[0] if opened is not None else 3
+    stripped = raw.lstrip(" 	")
+    lead = raw[: len(raw) - len(stripped)]
+    return lead + align_open_line(target_align, colons)
 
 
 def _block_prefix_len(line: Line) -> int:
@@ -285,144 +291,6 @@ def _compute_wrap_toggle(
     return new_raw, (a_li, new_a, a_li, new_b)
 
 
-# ---------------------------------------------------------------------------
-# 自定义文本对齐（行级扩展语法）：行 raw 计划与偏移映射（纯函数）
-# ---------------------------------------------------------------------------
-
-def _unwrap_alignment_mapping(
-    raw_len: int,
-    open_start: int,
-    content_start: int,
-    content_end: int,
-    close_end: int,
-) -> list[int]:
-    """去掉对齐标记后的 old→new raw 偏移映射（长度 raw_len+1）。"""
-    open_len = content_start - open_start
-    close_len = close_end - content_end
-    mapping: list[int] = []
-    for off in range(raw_len + 1):
-        if off <= open_start:
-            new_off = off
-        elif off <= content_start:
-            new_off = open_start
-        elif off <= content_end:
-            new_off = off - open_len
-        elif off <= close_end:
-            new_off = content_end - open_len
-        else:
-            new_off = off - open_len - close_len
-        mapping.append(new_off)
-    return mapping
-
-
-def _escape_alignment_markers(text: str) -> tuple[str, list[int]]:
-    """把文本里字面出现的对齐标记序列前加反斜杠转义。
-
-    返回 ``(转义后的文本, 被插入反斜杠的位置列表)``。已经带反斜杠的标记不再
-    重复转义（已转义的原文仍原样保留）。整行包裹时若不转义内容里的字面标记
-    （如 “比 :< 小” 里的 ``:<``），包裹后的外层标记会被内层配对“抢走”闭合，
-    导致整行对齐失效。
-    """
-    markers = set(OPEN_MARKERS) | set(CLOSE_MARKERS)
-    n = len(text)
-    # 找出参与任意标记序列（含重叠，如 “:<:” 里 “:<” 与 “<:”）的字符位置
-    involved: set[int] = set()
-    for i in range(n - 1):
-        if i > 0 and text[i - 1] == "\\":
-            continue  # 已转义的标记不动
-        if text[i : i + 2] in markers:
-            involved.add(i)
-            involved.add(i + 1)
-    out: list[str] = []
-    escaped_at: list[int] = []
-    for i, ch in enumerate(text):
-        if i in involved:
-            out.append("\\")
-            escaped_at.append(i)
-        out.append(ch)
-    return "".join(out), escaped_at
-
-
-def _wrap_alignment_mapping(
-    raw_len: int,
-    start: int,
-    end: int,
-    open_len: int,
-    close_len: int,
-    escaped_at: Sequence[int] = (),
-) -> list[int]:
-    """添加对齐标记后的 old→new raw 偏移映射（长度 raw_len+1）。
-
-    escaped_at：内容区间内被插入反斜杠的位置（相对 old raw 的偏移，升序）。
-    """
-    mapping: list[int] = []
-    total_escapes = len(escaped_at)
-    for off in range(raw_len + 1):
-        if off < start:
-            new_off = off
-        elif off <= end:
-            inserted = sum(1 for pos in escaped_at if pos < off)
-            new_off = off + open_len + inserted
-        else:
-            new_off = off + open_len + close_len + total_escapes
-        mapping.append(new_off)
-    return mapping
-
-
-def plan_line_alignment(
-    line: Line, target_align: str
-) -> tuple[str, list[int]] | None:
-    """计算对整行应用目标对齐后的 ``(new_raw, old→new raw 偏移映射)``。
-
-    - 行已带目标对齐：去掉最外层对齐标记（toggle 取消）；
-    - 行带其它对齐：替换最外层开闭标记（保留内部内容与嵌套语法）；
-    - 行未对齐：用目标标记包裹整行内容（跳过块级前缀与首尾空白）；
-    - 行内容为空（无可见内容）：返回 None（调用方按空行插入骨架处理）。
-    """
-    raw = _line_raw(line)
-    raw_len = len(raw)
-    open_marker, close_marker = ALIGN_SYNTAX[target_align]
-    span = line_alignment_span(line)
-    if span is not None:
-        align, open_start, content_start, content_end, close_end = span
-        if align == target_align:
-            new_raw = raw[:open_start] + raw[content_start:content_end] + raw[close_end:]
-            mapping = _unwrap_alignment_mapping(
-                raw_len, open_start, content_start, content_end, close_end
-            )
-            return new_raw, mapping
-        # 换成另一种对齐：开闭标记长度均为 2，内容与标记外偏移不变
-        new_raw = (
-            raw[:open_start]
-            + open_marker
-            + raw[content_start:content_end]
-            + close_marker
-            + raw[close_end:]
-        )
-        return new_raw, list(range(raw_len + 1))
-    start, end = line_content_bounds(line)
-    if start >= end:
-        return None
-    # 内容里的字面标记序列先转义，避免包裹后被内层配对抢走闭合
-    escaped_content, escaped_at = _escape_alignment_markers(raw[start:end])
-    new_raw = (
-        raw[:start]
-        + open_marker
-        + escaped_content
-        + close_marker
-        + raw[end:]
-    )
-    mapping = _wrap_alignment_mapping(
-        raw_len,
-        start,
-        end,
-        len(open_marker),
-        len(close_marker),
-        [start + pos for pos in escaped_at],
-    )
-    return new_raw, mapping
-
-
 def build_inline_format(ctx: InlineFormatEnv):
     """构造行内格式闭包组。
 
@@ -445,25 +313,6 @@ def build_inline_format(ctx: InlineFormatEnv):
             return
         raw = _line_raw(line)
         off = max(0, min(off, len(raw)))
-        # 文本对齐（行级扩展语法）：非空内容做整行对齐 toggle；空行插入空标记骨架
-        if fmt in ALIGN_BY_FORMAT:
-            target_align = ALIGN_BY_FORMAT[fmt]
-            ctx.undo_push_pending.current = True
-            ctx.push_line_edit(li, raw)
-            ctx.undo_push_pending.current = True
-            plan = plan_line_alignment(line, target_align)
-            if plan is None:
-                open_marker, close_marker = ALIGN_SYNTAX[target_align]
-                new_raw = raw[:off] + open_marker + close_marker + raw[off:]
-                _reparse_atomic(line, new_raw)
-                ctx.mark_dirty()
-                ctx.set_cursor(li, off + len(open_marker))
-                return
-            new_raw, mapping = plan
-            _reparse_atomic(line, new_raw)
-            ctx.mark_dirty()
-            ctx.set_cursor(li, mapping[min(off, len(raw))])
-            return
         # 单行行内格式用行级快照：原 push_history() 每次 Ctrl+B 都要整篇
         # parser.serialize + 入栈全文（大文档同步阻塞事件循环，表现为快捷键
         # 「没反应」）；LineEditSnapshot 只存该行 raw，撤销语义等价。
@@ -493,20 +342,9 @@ def build_inline_format(ctx: InlineFormatEnv):
 
         fmt: bold/italic/highlight/strike/code/link/inline_math/align_*
         """
-        # 文本对齐（行级）：选区时作用于选区覆盖的每一行（整行对齐）；无选区时
-        # 作用于光标所在行（空行插入空标记骨架，与其它行内格式一致）。
         if fmt in ALIGN_BY_FORMAT:
-            if ctx.outward_sel_ref.current is not None:
-                diagnostics.mark("行内格式", 格式=fmt, 模式="选区")
-                _apply_alignment_format(fmt)
-                return
-            cur = editable_line(ctx)
-            if cur is None:
-                diagnostics.mark("行内格式跳过", 格式=fmt, 原因="无可用行")
-                return
-            off = ctx.cursor_base(len(cur.raw))
-            diagnostics.mark("行内格式", 格式=fmt, 模式="光标", 行=cur.li, 偏移=off)
-            insert_inline_at(fmt, cur.li, off)
+            diagnostics.mark("行内格式", 格式=fmt, 模式="块级对齐")
+            _apply_block_alignment(fmt)
             return
         # 优先处理 outward 选区（无论浏览态还是编辑态）：toggle 包裹/取消
         if ctx.outward_sel_ref.current is not None:
@@ -579,84 +417,136 @@ def build_inline_format(ctx: InlineFormatEnv):
         ctx.set_outward_sel(new_sel)
         ctx.set_nav_seq(ctx.nav_seq + 1)
 
-    def _apply_alignment_format(fmt: str) -> None:
-        """对 outward 选区应用文本对齐（行级 toggle，支持单行 / 多行）。
+    def _apply_block_alignment(fmt: str) -> None:
+        """块级文本对齐（::: center 容器）动作：包裹 / 换对齐 / 取消。
 
-        - 选区覆盖的每一行都已是目标对齐 → 整体取消（去掉最外层对齐标记）；
-        - 否则：已有目标对齐的行保持不变，其它行换 / 加上目标对齐标记
-          （已带其它对齐则替换开闭标记，不嵌套）；
-        - 行级操作作用于整行内容（跳过块级前缀与首尾空白），选区端点按
-          偏移映射同步平移；空行 / 围栏 / 元数据 / 分隔线跳过。
+        - 选区（或光标所在行）处于某个对齐容器内：同一对齐方式 → 移除该容器
+          的开闭分隔行（整块取消）；不同对齐方式 → 改写开头行对齐类型；
+        - 选区位于顶层（不在任何容器内）：在选区首行前插入 ``::: <align>``、末行后
+          插入 ``:::`` 包裹这些行；选区端点 / 光标位置随插入行平移；
+        - 选区跨容器边界 / 包含分隔行 / 关闭扩展语法 / 无可用行 → 静默跳过。
         """
-        sel = ctx.outward_sel_ref.current
-        if sel is None:
-            return
-        a_li, a_off, b_li, b_off = sel
-        if (a_li, a_off) > (b_li, b_off):
-            a_li, a_off, b_li, b_off = b_li, b_off, a_li, a_off
-        lines = ctx.document.lines
-        if not (0 <= a_li < len(lines)) or not (0 <= b_li < len(lines)):
-            return
         target_align = ALIGN_BY_FORMAT.get(fmt)
         if target_align is None:
             return
-        ranges = selection_line_ranges(lines, sel)
-        if not ranges:
+        if not parser.active_extensions().text_align:
             return
-        line_indices = list(dict.fromkeys(li for li, _a, _b in ranges))
-        if not line_indices:
+        if getattr(ctx.document, "plain", False):
             return
-        all_target = all(
-            line_alignment(lines[li]) == target_align for li in line_indices
+        lines = list(ctx.document.lines)
+        n = len(lines)
+        if n == 0:
+            return
+        sel = (
+            ctx.outward_sel_ref.current
+            if ctx.outward_sel_ref is not None
+            else None
         )
-        mappings: dict[int, list[int]] = {}
-        plans: dict[int, tuple[str, str]] = {}  # li -> (old_raw, new_raw)
-        for li in line_indices:
-            line = lines[li]
-            if _inline_skipped_line(line):
-                continue
-            if not all_target and line_alignment(line) == target_align:
-                continue  # 已有目标对齐的行保持不变
-            plan = plan_line_alignment(line, target_align)
-            if plan is None:
-                continue
-            new_raw, mapping = plan
-            plans[li] = (_line_raw(line), new_raw)
-            mappings[li] = mapping
-        if not plans:
+        a_li = a_off = b_li = b_off = 0
+        cursor_li = None
+        if sel is not None:
+            a_li, a_off, b_li, b_off = sel
+            if (a_li, a_off) > (b_li, b_off):
+                a_li, a_off, b_li, b_off = b_li, b_off, a_li, a_off
+            if not (0 <= a_li < n and 0 <= b_li < n):
+                return
+            first, last = a_li, b_li
+            if last > first and b_off == 0:
+                last -= 1
+            if first > last:
+                return
+        else:
+            cursor_li = (
+                ctx.cursor_li
+                if ctx.cursor_li is not None
+                else getattr(ctx, "cursor_line", None)
+            )
+            if cursor_li is None or not (0 <= cursor_li < n):
+                return
+            first = last = cursor_li
+        raws = [ln.raw for ln in lines]
+        states = resolve_align_states(raws, enabled=True)
+        if any(states[i].role for i in range(first, last + 1)):
             return
+        owners = {states[i].owner for i in range(first, last + 1)}
+        if len(owners) != 1:
+            return
+        owner = next(iter(owners))
 
-        def map_off(li: int, off: int) -> int:
-            mapping = mappings.get(li)
-            if mapping is None:
-                return off
-            clamped = max(0, min(off, len(mapping) - 1))
-            return mapping[clamped]
+        if owner >= 0:
+            open_state = states[owner]
+            close_idx = open_state.partner
+            if close_idx < 0:
+                return
+            if open_state.align == target_align:
+                # 取消：移除该容器开头 / 闭合分隔行
+                ctx.push_history()
+                ctx.undo_push_pending.current = True
+                ctx.document.lines = [
+                    ln for i, ln in enumerate(lines) if i not in (owner, close_idx)
+                ]
+                apply_text_align_context(ctx.document.lines)
 
-        new_sel = (
-            a_li,
-            map_off(a_li, a_off),
-            b_li,
-            map_off(b_li, b_off),
-        )
-        if len(plans) == 1 and a_li == b_li:
-            li = next(iter(plans))
-            old_raw, new_raw = plans[li]
+                def map_removed(li: int) -> int:
+                    if li < owner:
+                        return li
+                    if li < close_idx:
+                        return li - 1
+                    if li == close_idx:
+                        # 删掉闭合行后，原闭合行起点的边界落在下一行行首
+                        return max(0, close_idx - 1)
+                    return li - 2
+
+                if sel is not None:
+                    ctx.set_outward_sel((map_removed(a_li), a_off, map_removed(b_li), b_off))
+                elif cursor_li is not None:
+                    old_off = ctx.cursor_base(len(lines[cursor_li].raw))
+                    ctx.set_cursor(map_removed(cursor_li), old_off)
+                ctx.mark_dirty()
+                ctx.set_nav_seq(ctx.nav_seq + 1)
+                return
+            # 换成另一种对齐：改写开头行对齐类型
+            new_raw = _rebuilt_align_open_line(lines[owner].raw, target_align)
+            if new_raw == lines[owner].raw:
+                return
+            ctx.push_history()
             ctx.undo_push_pending.current = True
-            ctx.push_line_edit(li, old_raw)
-            ctx.undo_push_pending.current = True
-            _reparse_atomic(lines[li], new_raw)
+            _reparse_atomic(lines[owner], new_raw, notify=False)
+            apply_text_align_context(ctx.document.lines)
+            ctx.document.notify()
             ctx.mark_dirty()
-            ctx.set_outward_sel(new_sel)
+            if sel is not None:
+                ctx.set_outward_sel((a_li, a_off, b_li, b_off))
             ctx.set_nav_seq(ctx.nav_seq + 1)
             return
+
+        # 顶层包裹：首行前插开头标记，末行后插闭合标记
+        open_text = align_open_line(target_align)
+        close_text = align_close_line()
+        open_line = parser.parse_markdown(open_text).lines[0]
+        close_line = parser.parse_markdown(close_text).lines[0]
         ctx.push_history()
         ctx.undo_push_pending.current = True
-        for li, (_old_raw, new_raw) in plans.items():
-            _reparse_atomic(lines[li], new_raw, notify=False)
-        ctx.document.notify()
+        ctx.document.lines = (
+            lines[:first]
+            + [open_line]
+            + lines[first : last + 1]
+            + [close_line]
+            + lines[last + 1 :]
+        )
+        apply_text_align_context(ctx.document.lines)
+
+        def map_wrapped(li: int) -> int:
+            return li + (1 if li >= first else 0) + (1 if li > last else 0)
+
+        if sel is not None:
+            ctx.set_outward_sel(
+                (map_wrapped(a_li), a_off, map_wrapped(b_li), b_off)
+            )
+        elif cursor_li is not None:
+            old_off = ctx.cursor_base(len(lines[cursor_li].raw))
+            ctx.set_cursor(map_wrapped(cursor_li), old_off)
         ctx.mark_dirty()
-        ctx.set_outward_sel(new_sel)
         ctx.set_nav_seq(ctx.nav_seq + 1)
 
     def _apply_outward_wrap(fmt: str):
@@ -668,7 +558,7 @@ def build_inline_format(ctx: InlineFormatEnv):
         - 再次按下快捷键即可 toggle 回来
         """
         if fmt in ALIGN_BY_FORMAT:
-            _apply_alignment_format(fmt)
+            _apply_block_alignment(fmt)
             return
         sel = ctx.outward_sel_ref.current
         if sel is None:

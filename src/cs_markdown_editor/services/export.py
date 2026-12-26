@@ -30,6 +30,7 @@ import ui
 
 from cs_markdown_editor.parser.html import markdown_to_html
 from cs_markdown_editor.parser.options import MarkdownExtensions, active_extensions
+from cs_markdown_editor.text_align import resolve_align_states
 
 # pandoc 路径缓存（None=未检测/不可用，str=可执行路径）
 _pandoc_cache: list[str | None] = [None]
@@ -111,6 +112,9 @@ def _pandoc_extension_args(extensions: MarkdownExtensions | None = None) -> list
         disabled.append("superscript")
     if not ext.subscript:
         disabled.append("subscript")
+    if not ext.text_align:
+        # 关闭文本对齐：不启用 fenced_divs，避免 pandoc 把 ::: center 误认成容器
+        disabled.append("fenced_divs")
     if not disabled:
         return []
     return ["-f", "markdown" + "".join(f"-{name}" for name in disabled)]
@@ -119,49 +123,30 @@ def _pandoc_extension_args(extensions: MarkdownExtensions | None = None) -> list
 def _pandoc_aligned_markdown(
     md_text: str, extensions: MarkdownExtensions | None = None
 ) -> str:
-    """把行级文本对齐（自定义扩展语法）转成 pandoc 可懂的围栏 div。
+    """把块级文本对齐容器改写为 pandoc 可渲染的围栏 div。
 
-    pandoc 不认识 ``:>文字<:`` 这套标记：不做转换的话，导出 HTML / Word / PDF
-    会把标记原样显示。这里把整行对齐的行改写成 ``::: {style="text-align:..."}``
-    围栏块（pandoc 默认启用 fenced_divs，HTML 输出即带 text-align 样式的 div）。
+    自定义语法 ``::: center ... :::`` 与 pandoc 的 fenced div 同形，但 pandoc 把
+    ``center`` 当作 class（没有 text-align 样式）。这里把配对成功的开头行改写为
+    ``::: {style="text-align:center"}``（保留原冒号数量，嵌套层级不变），闭合行
+    保持原样；pandoc 输出即为带 ``text-align`` 样式的嵌套 ``<div>``。
 
-    - 关闭 ``text_align`` 开关时原样返回（与编辑区“字面文本”语义一致）；
-    - 围栏块（代码块 / 公式 / 表格 / 元数据）不动；
-    - 仅处理段落行与标题行（列表 / 引用项内包围栏块会破坏结构，保留原文）。
+    - 关闭 ``text_align`` 开关时原样返回（由 ``_pandoc_extension_args`` 同时关闭
+      pandoc 的 fenced_divs，保持字面文本语义）；
+    - 未配对 / 非法 / 转义 / 位于代码块 / 公式 / 元数据中的行不动。
     """
     ext = active_extensions() if extensions is None else extensions
     if not ext.text_align or not md_text:
         return md_text
-    from cs_markdown_editor.parser import parse_markdown
-    from cs_markdown_editor.utils.segment_helpers import (
-        PREFIX_SEGTYPES,
-        is_fence,
-        line_alignment_span,
-    )
-
-    doc = parse_markdown(md_text, extensions=ext)
+    raw_lines = md_text.split("\n")
+    states = resolve_align_states(raw_lines, enabled=True)
     out: list[str] = []
-    for line in doc.lines:
-        if is_fence(line):
-            out.append(line.raw)
-            continue
-        span = line_alignment_span(line)
-        if span is None:
-            out.append(line.raw)
-            continue
-        align, _os, content_start, content_end, _ce = span
-        prefix = "".join(
-            seg.raw or ""
-            for seg in line.segments
-            if seg.seg_type in PREFIX_SEGTYPES
-        )
-        if prefix and not prefix.lstrip().startswith("#"):
-            out.append(line.raw)
-            continue
-        inner = line.raw[content_start:content_end]
-        out.append(f'::: {{style="text-align:{align}"}}')
-        out.append(prefix + inner)
-        out.append(":::")
+    for raw, state in zip(raw_lines, states):
+        if state.role == "open":
+            out.append(
+                f"{':' * state.colons} {{style=\"text-align:{state.align}\"}}"
+            )
+        else:
+            out.append(raw)
     return "\n".join(out)
 
 

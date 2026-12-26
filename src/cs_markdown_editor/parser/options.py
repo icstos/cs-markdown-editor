@@ -43,7 +43,7 @@ class MarkdownExtensions:
     Attributes:
         superscript: 是否解析上标 ``X^2^``。
         subscript: 是否解析下标 ``H~2~O``。
-        text_align: 是否解析自定义文本对齐 ``:>文字<:`` 等四种标记组合。
+        text_align: 是否解析块级文本对齐容器 ``::: center ... :::``（left/center/right/justify）。
     """
 
     superscript: bool = True

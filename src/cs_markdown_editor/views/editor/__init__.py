@@ -64,7 +64,12 @@ from cs_markdown_editor.views.editor._render import (
 )
 from cs_markdown_editor.views.editor._replace import build_replace
 from cs_markdown_editor.views.editor._scroll import build_scroll
+from cs_markdown_editor.views.editor._selection_toolbar import (
+    build_selection_toolbar,
+    selection_toolbar_props,
+)
 from cs_markdown_editor.views.raw_editor import RawEditor
+from cs_markdown_editor.views.selection_toolbar import SelectionToolbar, toolbar_width
 from cs_markdown_editor.views.tool_area import ToolArea
 
 # 大文件阈值:超过此行数自动切换到源码模式(RawEditor),避免 build_line_controls
@@ -362,6 +367,9 @@ def MarkdownEditor(
     # 向外选区
     outward_sel, set_outward_sel = ui.use_state(None)
     outward_sel_ref = ui.use_ref(None)
+    # 选区悬浮工具条：重定位信号（滚动时递增 → 重渲染重算位置）与节流时间戳
+    selection_toolbar_tick, set_selection_toolbar_tick = ui.use_state(0)
+    selection_toolbar_scroll_ref = ui.use_ref(0.0)
     shift_pressed_ref = ui.use_ref(False)
     # Ctrl 状态（与 App 共享，见入参说明）：局部 ref 无条件建（钩子顺序必须稳定），
     # App 没传（单元测试 / 旧调用）时用它兜底。
@@ -543,6 +551,8 @@ def MarkdownEditor(
         secondary_cursors_version=secondary_cursors_version,
         # 代码块外部进入请求 (目标行, 序号, 初始光标偏移) | None
         code_enter_state=code_enter_state,
+        # 选区悬浮工具条：重定位信号（见 _selection_toolbar 模块 docstring）
+        selection_toolbar_tick=selection_toolbar_tick,
         # 文档内搜索（浮层）：{li: [(s, e, is_current)]} + 数据版本号
         search_hits=search_hits,
         search_hits_version=search_hits_version,
@@ -565,6 +575,7 @@ def MarkdownEditor(
         set_secondary_cursors=set_secondary_cursors,
         set_secondary_cursors_version=set_secondary_cursors_version,
         set_code_enter=_request_code_enter,
+        set_selection_toolbar_tick=set_selection_toolbar_tick,
         # Refs
         cursor_field_ref=cursor_field_ref,
         input_session_ref=input_session_ref,
@@ -588,6 +599,7 @@ def MarkdownEditor(
         restoring=restoring,
         undo_push_pending=undo_push_pending,
         outward_sel_ref=outward_sel_ref,
+        selection_toolbar_scroll_ref=selection_toolbar_scroll_ref,
         shift_pressed_ref=shift_pressed_ref,
         ctrl_pressed_ref=ctrl_pressed_ref,
         code_focus_ref=code_focus_ref,
@@ -623,6 +635,7 @@ def MarkdownEditor(
     image_cbs = build_image(ctx)
     multi_cursor_cbs = build_multi_cursor(ctx)
     replace_cbs = build_replace(ctx)
+    selection_toolbar_cbs = build_selection_toolbar(ctx)
 
     # ============ 装配槽填充(跨工厂调用通过 ctx 属性)============
     # 共享
@@ -651,6 +664,7 @@ def MarkdownEditor(
         image_cbs,
         multi_cursor_cbs,
         replace_cbs,
+        selection_toolbar_cbs,
     ]
     # 共享闭包（非工厂产物）
     ctx.mark_dirty = mark_dirty
@@ -1033,6 +1047,18 @@ def MarkdownEditor(
         [],
     )
 
+    # ============ 回调稳定化:选区悬浮工具条 ============
+    # 浮条 @ui.memo: on_action 身份一变就每次渲染重算。稳定包装器读 ref 里的最新闭包，
+    # 与 LineView 的 _stable_cbs 同一套路。
+    _tb_cb_ref = ui.use_ref({})
+    _tb_cb_ref.current = {
+        "on_action": selection_toolbar_cbs["run_selection_toolbar_action"],
+    }
+    _tb_stable = ui.use_memo(
+        lambda: {"on_action": _make_stable_cb(_tb_cb_ref, "on_action")},
+        [],
+    )
+
     # ============ 行视图列表 ============
     # 大文件(is_large_doc)跳过 build_line_controls:避免为每行构造 LineView
     # 控件树(数万行 → 数十万控件对象)导致渲染阶段卡死。改用 RawEditor
@@ -1082,6 +1108,11 @@ def MarkdownEditor(
     else:
         line_controls = []
         _cache_extent = 0.0
+
+    # ============ 选区悬浮工具条 props（渲染期一次算好）============
+    # 位置 / 激活态都从当前渲染快照 + ref 现算（见 _selection_toolbar.selection_toolbar_props）；
+    # 无选区 / 源码模式 → None（浮层 visible=False，零命中不挡编辑区）。
+    _tb_props = selection_toolbar_props(ctx) if not effective_raw_mode else None
 
     # ============ 渲染树 ============
     return ui.KeyboardListener(
@@ -1137,51 +1168,72 @@ def MarkdownEditor(
                 # 正文外层包一层 GestureDetector：点击行内由各行自己的 GestureDetector
                 # 赢得手势；只有点击内容下方空白（含底部留白）才会落到这里，把光标
                 # 置于文档末尾（on_tap_doc_end，位置判定见 _cursor 组）。
-                else ui.GestureDetector(
-                    content=ui.Container(
-                        content=ui.ListView(
-                            ref=list_view_ref,
-                            controls=line_controls,
-                            expand=True,
-                            spacing=0,
-                            # 水平内边距移入 ListView 自身：滚动条贴紧列最右缘，
-                            # 不再浮在内容区内（VSCode/Typora 直觉）；
-                            # 垂直留白仍由外层 Container 提供（顶部不随内容滚动）。
-                            #
-                            # _pad_top/_pad_bottom：窗口化时未构建区的高度留白
-                            # （窗口 + 留白 == 文档总高，见 _render.line_padding）。
-                            # 必须走 padding 而不是等高的占位控件：占位是列表项，
-                            # 落在 Flutter 布局窗口之外就不计入 maxScrollExtent，
-                            # 实测会让 1555 行文档的滚动范围只剩 4793px（真值 ≈5 万），
-                            # 文档后段滚不到；padding 是常量，直接计入总高。
-                            padding=ui.Padding.only(
-                                left=content_padding,
-                                right=content_padding,
-                                top=_pad_top,
-                                bottom=_pad_bottom,
+                # 外层再包 Stack：选区悬浮工具条叠在正文之上（绝对定位，不占布局）。
+                # 浮层只在自身矩形内可命中（visible=False 时不可见），其余区域点击 /
+                # 滚动全部穿透到编辑器（与文档内搜索浮层同一套叠放口径）。
+                else ui.Stack(
+                    controls=[
+                        ui.GestureDetector(
+                            content=ui.Container(
+                                content=ui.ListView(
+                                    ref=list_view_ref,
+                                    controls=line_controls,
+                                    expand=True,
+                                    spacing=0,
+                                    # 水平内边距移入 ListView 自身：滚动条贴紧列最右缘，
+                                    # 不再浮在内容区内（VSCode/Typora 直觉）；
+                                    # 垂直留白仍由外层 Container 提供（顶部不随内容滚动）。
+                                    #
+                                    # _pad_top/_pad_bottom：窗口化时未构建区的高度留白
+                                    # （窗口 + 留白 == 文档总高，见 _render.line_padding）。
+                                    # 必须走 padding 而不是等高的占位控件：占位是列表项，
+                                    # 落在 Flutter 布局窗口之外就不计入 maxScrollExtent，
+                                    # 实测会让 1555 行文档的滚动范围只剩 4793px（真值 ≈5 万），
+                                    # 文档后段滚不到；padding 是常量，直接计入总高。
+                                    padding=ui.Padding.only(
+                                        left=content_padding,
+                                        right=content_padding,
+                                        top=_pad_top,
+                                        bottom=_pad_bottom,
+                                    ),
+                                    # ListView 虚拟化(build_controls_on_demand=True 默认):
+                                    # 仅构建视口内可见行,数千行文档不卡顿。maxScrollExtent
+                                    # 由已布局项 + cache_extent 决定（见上方 _cache_extent 说明），
+                                    # _scroll.py 的两步滚动逻辑仍然负责"视口外行无实测高度 →
+                                    # 先估算滚动触发构建再精确贴顶"。
+                                    cache_extent=_cache_extent,
+                                    on_scroll=scroll_cbs["on_scroll"],
+                                    clip_behavior=ui.ClipBehavior.HARD_EDGE,
+                                ),
+                                expand=True,
+                                alignment=ui.Alignment.TOP_LEFT,
+                                # 源码视图的编辑区底色 = 代码块底色：代码只写到文件末尾，
+                                # 下面那段"没有内容"的区域若还是页面白，视觉上就成了
+                                # "代码块被截断"（灰块 + 白块）。整片同色才像 VSCode 里
+                                # 一个铺满视口的编辑器（也顺带解释了"这里可以继续写"）。
+                                bgcolor=c.code_block_bg if _is_plain_doc else c.bg,
+                                # 垂直留白固定不随内容滚动（顶部呼吸空间 + 底部结束留白）
+                                padding=ui.Padding.symmetric(vertical=content_padding_top),
+                                on_size_change=scroll_cbs["on_content_resize"],
                             ),
-                            # ListView 虚拟化(build_controls_on_demand=True 默认):
-                            # 仅构建视口内可见行,数千行文档不卡顿。maxScrollExtent
-                            # 由已布局项 + cache_extent 决定（见上方 _cache_extent 说明），
-                            # _scroll.py 的两步滚动逻辑仍然负责"视口外行无实测高度 →
-                            # 先估算滚动触发构建再精确贴顶"。
-                            cache_extent=_cache_extent,
-                            on_scroll=scroll_cbs["on_scroll"],
-                            clip_behavior=ui.ClipBehavior.HARD_EDGE,
+                            on_tap=cursor_cbs["on_tap_doc_end"],
+                            mouse_cursor=ui.MouseCursor.TEXT,
+                            expand=True,
                         ),
-                        expand=True,
-                        alignment=ui.Alignment.TOP_LEFT,
-                        # 源码视图的编辑区底色 = 代码块底色：代码只写到文件末尾，
-                        # 下面那段"没有内容"的区域若还是页面白，视觉上就成了
-                        # "代码块被截断"（灰块 + 白块）。整片同色才像 VSCode 里
-                        # 一个铺满视口的编辑器（也顺带解释了"这里可以继续写"）。
-                        bgcolor=c.code_block_bg if _is_plain_doc else c.bg,
-                        # 垂直留白固定不随内容滚动（顶部呼吸空间 + 底部结束留白）
-                        padding=ui.Padding.symmetric(vertical=content_padding_top),
-                        on_size_change=scroll_cbs["on_content_resize"],
-                    ),
-                    on_tap=cursor_cbs["on_tap_doc_end"],
-                    mouse_cursor=ui.MouseCursor.TEXT,
+                        SelectionToolbar(
+                            visible=_tb_props is not None,
+                            left=_tb_props.left if _tb_props is not None else 0.0,
+                            top=_tb_props.top if _tb_props is not None else 0.0,
+                            width=_tb_props.width if _tb_props is not None else toolbar_width(),
+                            active=_tb_props.active if _tb_props is not None else (),
+                            formats_enabled=(
+                                _tb_props.formats_enabled if _tb_props is not None else False
+                            ),
+                            on_action=_tb_stable["on_action"],
+                            shortcut_mgr=shortcut_mgr,
+                            theme_mode=theme_mode,
+                        ),
+                    ],
                     expand=True,
                 ),
             ],

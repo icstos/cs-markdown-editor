@@ -33,6 +33,8 @@ def _toggle(raw: str, a_off: int, b_off: int, fmt: str) -> tuple[str, tuple]:
         "highlight": SegType.HIGHLIGHT,
         "strike": SegType.STRIKE,
         "subscript": SegType.SUBSCRIPT,
+        "code": SegType.CODESPAN,
+        "inline_math": SegType.INLINE_MATH,
     }[fmt]
     wo, wc = WRAP_SYNTAX[seg_type]
     doc = parse_markdown(raw)
@@ -97,6 +99,19 @@ def test_plain_text_wrap_bold():
     """普通文本按 Ctrl+B → `**普通文本**`（添加加粗）。"""
     new_raw, _ = _toggle("普通文本", 0, 4, "bold")
     assert new_raw == "**普通文本**"
+
+
+def test_codespan_unwrap():
+    """`行内代码` 再按 Ctrl+` → 取消包裹（marks 为空、seg_type 即自身的叶段）。"""
+    new_raw, new_sel = _toggle("`代码` x", 1, 3, "code")
+    assert new_raw == "代码 x"
+    assert new_sel == (0, 0, 0, 2)
+
+
+def test_inline_math_unwrap():
+    """`$x$` 再按 Ctrl+M → 取消行内公式包裹（同上：叶段 seg_type 即自身）。"""
+    new_raw, _ = _toggle("$m$ x", 1, 2, "inline_math")
+    assert new_raw == "m x"
 
 
 # ================ 混合格式逐层 unwrap ================

@@ -56,8 +56,9 @@ def _compute_wrap_toggle(
     """计算 toggle 包裹/取消后的新 raw 与选区（纯函数，无副作用）。
 
     基于 Segment.marks 判断（避免 `*` 与 `**`、`~` 与 `~~` 子串误匹配）：
-    - 选区所在段 marks 含目标 seg_type → unwrap（移除该层标记）
-    - 否则 → wrap（添加标记）
+    - 选区所在段 marks 含目标 seg_type（或段类型就是它：行内代码 / 行内公式这类
+      单一包裹段的 marks 为空、类型即自身）→ unwrap（移除该层标记）；
+    - 否则 → wrap（添加标记）；
     - 选区跨段或段 raw 结构与 marks 不匹配 → 回退 wrap
 
     返回 (new_raw, (a_li, a_off, b_li, b_off))，调用方负责 reparse 与 set_outward_sel。
@@ -70,11 +71,15 @@ def _compute_wrap_toggle(
     seg_idx, seg_start, seg_end = _find_seg_for_range(line, a_off, b_off)
     cur_seg = line.segments[seg_idx] if seg_idx is not None else None
     cur_marks = (cur_seg.marks if cur_seg else None) or ()
+    # 行内代码 `x` / 行内公式 $x$：marks 为空、seg_type 即自身 → 同样算「已包裹」的一层
+    in_marks = seg_type in cur_marks or (
+        cur_seg is not None and cur_seg.seg_type == seg_type
+    )
 
-    if cur_seg is not None and seg_type in cur_marks:
+    if cur_seg is not None and in_marks:
         # Unwrap：段 raw 结构 = prefix(所有 marks open 拼接) + content +
         # suffix(所有 marks close 拼接, reversed 顺序)。移除第 mark_idx 层。
-        marks_list = list(cur_marks)
+        marks_list = list(cur_marks) if cur_marks else [seg_type]
         mark_idx = marks_list.index(seg_type)
         prefix_str = "".join(WRAP_SYNTAX[m][0] for m in marks_list)
         suffix_str = "".join(WRAP_SYNTAX[m][1] for m in reversed(marks_list))

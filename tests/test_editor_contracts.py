@@ -44,6 +44,7 @@ SIGNATURE_ENV = {
     "build_image": "ImageEnv",
     "build_multi_cursor": "MultiCursorEnv",
     "build_replace": "ReplaceEnv",
+    "build_selection_toolbar": "SelectionToolbarEnv",
     "build_actions": "ActionsEnv",
 }
 

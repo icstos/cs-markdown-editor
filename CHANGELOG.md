@@ -14,6 +14,56 @@ AIGC:
 
 ## [未发布]
 
+### 2026-12-26 选区悬浮工具条：选中文本即浮现复制 / 剪切 / 粘贴 / 常用行内语法
+
+诉求原文：「选中文本时，显示悬浮菜单按钮，包括但不限于复制、剪切、粘贴，粗体、高亮等常用功能/语法。」
+
+#### 设计口径
+
+- **何时出现**：存在向外选区（鼠标拖选 / 双击选词 / Shift+方向键 / Ctrl+A）且非零长度、
+  非源码模式、锚点不是围栏岛屿、锚点行仍在视口内；选区消失 / 滚出视口自动隐藏。
+- **摆在哪**：贴在选区首行上方（水平以选区首行的选中区间中线居中，钳在视口内）；
+  上方放不下时翻到选区首行下方；视口还没量到高度时不钳垂直方向。
+- **有什么**：剪贴板三件套 ‖ 行内语法（加粗 / 斜体 / 删除线 / 高亮 / 行内代码 /
+  行内公式 / 链接）。`views.selection_toolbar.SELECTION_TOOLBAR_ITEMS` 是唯一真源
+  （UI 构造、总宽计算、测试共用）。
+  - 行内语法按钮带**激活态**：选区已带该格式 → 点亮，再点即取消（toggle）；
+  - 跨行选区时行内语法按钮置灰（仅支持单行包裹），剪贴板三件套仍可用；
+  - tooltip = 动作名 + 当前键位（`views.toolbar.shortcut_tip` 统一口径，随改键同步）。
+- **视觉**：与文档内搜索浮层同一套浮层语言（surface 底 + 1px 描边 + Radius.XL +
+  Elevation.OVERLAY 阴影）；图标按钮复用 `_compact_btn`（28×28，不用会撑高的 IconButton）。
+- **动作全部复用既有入口**：剪切 / 复制 → `handle_outward_cut/copy`；行内语法 →
+  `apply_inline_format`（toggle）；粘贴 → 先删选区、图片优先、文本走
+  `services.clipboard.read_smart_paste_text`（Ctrl+V 同一口径），与 KeyDispatcher 的
+  Ctrl+V 共用同一个取文本入口，不重写一份。
+- **滚动同步**：滚动只写 ref（不触发渲染）；选区存在时 `selection_toolbar_scrolled`
+  节流 50ms 触发一次重渲染，让浮条跟着选区走（无选区零开销）。
+- **性能**：锚点视觉行只现算当前行（不走 LineLayoutCache 的 `get(li)` → `_ensure_to`
+  整册构建），大文档拖选不卡。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/selection_toolbar.py`（新） | 项声明 `SelectionToolItem` / `SELECTION_TOOLBAR_ITEMS`（唯一真源）、宽度 `toolbar_width`、摆放纯函数 `place_selection_toolbar`、`SelectionToolbar` 组件（@ui.memo、纯受控） |
+| `views/editor/_selection_toolbar.py`（新） | `active_formats`（选区已包裹的行内格式，单段 marks 口径）、`selection_toolbar_props`（渲染期位置 / 可见性 / 激活态）、`build_selection_toolbar`（`run_selection_toolbar_action` 动作分发 + `selection_toolbar_scrolled` 滚动钩子；粘贴 `_paste_into_selection` 等重渲染后从 `nav_ref.current` 取最新快照） |
+| `views/editor/__init__.py` | 新增 `selection_toolbar_tick` state + `selection_toolbar_scroll_ref`；`build_selection_toolbar` 纳入工厂装配；正文外包 `ui.Stack` 叠 `SelectionToolbar`（绝对定位，visible=False 零命中），`on_action` 经 `_make_stable_cb` 稳定 |
+| `views/editor/_context.py` / `_contracts.py` | 新增 tick state / setter / 滚动时间戳 ref / 两个装配槽（`run_selection_toolbar_action` / `selection_toolbar_scrolled`）；新增 `SelectionToolbarEnv` 契约，`ScrollEnv` 增 `selection_toolbar_scrolled` |
+| `views/editor/_scroll.py` | `_on_scroll` 调 `ctx.selection_toolbar_scrolled()`（节流重定位） |
+| `views/editor/_inline_format.py` | `_compute_wrap_toggle` 支持叶段（行内代码 / 行内公式：marks 为空、seg_type 即自身）→ 这两类也能 unwrap（此前只能层层叠加） |
+| `services/clipboard.py` | 新增 `read_smart_paste_text(clipboard)`：智能粘贴取文本的唯一入口（HTML→Markdown 优先、回退纯文本）；`views/key_bindings.py::_get_smart_paste_text` 改为委托 |
+| `views/toolbar.py` | `format_combo` 公开；新增 `shortcut_tip(shortcut_mgr, label, action_id)` 统一 tooltip 口径（顶部工具栏与悬浮工具条共用） |
+| `tests/test_selection_toolbar.py`（新，32 条） | 项声明不变量 / 宽度 / 摆放纯函数 / 激活态 / props（可见性、滚动跟随、滚出视口隐藏、零长度、源码模式、围栏锚点、跨行禁用语法）/ 组件渲染（按钮数、tooltip、激活态、跨行置灰、点击分发、隐藏）/ App 级接线（选区显示→加粗 toggle、复制保持→剪切隐藏、粘贴替换选区、跨行禁用语法） |
+| `tests/test_mixed_format_toggle.py` | +2 条：行内代码 / 行内公式 unwrap |
+| `tests/test_editor_contracts.py` | `SIGNATURE_ENV` 登记 `build_selection_toolbar → SelectionToolbarEnv` |
+| `README.md` / `AGENT.md` | 功能特性 / 模块地图 / 任务映射表补选区悬浮工具条 |
+
+#### 验证
+
+`tests/test_selection_toolbar.py` 32 passed；`test_mixed_format_toggle` 25 passed；
+全量回归 2684 passed（仅 3 条既存失败：`test_flat_design` / `test_float_layer_rebind` /
+`test_plain_text_docs`，与本次无关）；`ruff check` 改动文件全绿。
+
 ### 2026-12-26 修复：外部内容粘贴进文档丢失空行（空段落 / &nbsp; / 段尾 br）
 
 诉求原文：「优化外部内容粘贴进文档的效果（当前存在丢失空行问题）」

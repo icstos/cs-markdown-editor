@@ -121,6 +121,9 @@ class EditorContext:
     # 方向键在代码块相邻行按到边界时由 _navigation 写入，LineView 透传给 code_block，
     # 组件按"序号变化即新请求"消费一次。
     code_enter_state: tuple[int, int, int] | None
+    # 选区悬浮工具条重定位信号（滚动 / 位置需重算时递增）：值本身不参与计算，
+    # 只用来触发一次重渲染，让 `selection_toolbar_props` 重算 (left, top)。
+    selection_toolbar_tick: int
 
     # ============ Setters（稳定区，跨渲染身份不变）============
     set_cursor_li: Callable[[int | None], None]
@@ -142,6 +145,7 @@ class EditorContext:
     set_secondary_cursors_version: Callable[[int], None]
     # 请求 li 行的代码块进入编辑态并把光标放在 off（方向键跨界进入）
     set_code_enter: Callable[[int, int], None]
+    set_selection_toolbar_tick: Callable[[int], None]
 
     # ============ Refs（稳定区，跨渲染身份不变）============
     cursor_field_ref: ui.Ref
@@ -165,6 +169,8 @@ class EditorContext:
     restoring: ui.Ref  # bool
     undo_push_pending: ui.Ref  # bool
     outward_sel_ref: ui.Ref  # outward_sel 镜像
+    # 选区悬浮工具条滚动同步：上次重定位的时间戳（time.monotonic，节流用）
+    selection_toolbar_scroll_ref: ui.Ref
     shift_pressed_ref: ui.Ref  # bool
     ctrl_pressed_ref: ui.Ref  # bool
     code_focus_ref: ui.Ref  # int | None
@@ -320,6 +326,12 @@ class EditorContext:
     apply_inline_format_to_selection: Callable[[str, str], None] = field(default=lambda *a: None)
     on_selection_area_change: Callable[[Any], None] = field(default=lambda *a: None)
 
+    # selection toolbar 组（选区悬浮工具条）
+    # run_selection_toolbar_action(key)：按钮点击分发（剪切 / 复制 / 粘贴 / 行内格式 fmt 名）
+    # selection_toolbar_scrolled()：滚动事件钩子（选区存在时节流重定位浮条）
+    run_selection_toolbar_action: Callable[[str], None] = field(default=lambda key: None)
+    selection_toolbar_scrolled: Callable[[], None] = field(default=lambda: None)
+
     # fence 组
     on_change_code: Callable[[int, str], None] = field(default=lambda *a: None)
     on_code_focus: Callable[[int], None] = field(default=lambda *a: None)
@@ -473,6 +485,8 @@ _WIRING_SLOTS: frozenset[str] = frozenset({
     "replace_match_in_doc", "replace_all_in_doc",
     # image 组
     "on_image_action", "paste_image_from_clipboard",
+    # selection toolbar 组
+    "run_selection_toolbar_action", "selection_toolbar_scrolled",
     # multi_cursor 组
     "add_secondary_cursor", "add_column_cursors", "clear_secondary_cursors",
     "broadcast_char_input", "broadcast_backspace", "broadcast_delete",

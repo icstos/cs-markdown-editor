@@ -14,13 +14,14 @@ from collections.abc import Callable
 
 import ui
 
+from cs_markdown_editor.services.shortcuts import ShortcutManager
 from cs_markdown_editor.styles import Radius, Spacing, _current_colors
 
 # 修饰键集合：capitalize 显示（Ctrl/Shift/Alt），与 settings_dialog._format_combo_display 一致
 _MOD_KEYS = {"ctrl", "shift", "alt"}
 
 
-def _format_combo(combo: str) -> str:
+def format_combo(combo: str) -> str:
     """把规范化组合键字符串转为展示形式：ctrl+shift+s → Ctrl+Shift+S。
 
     与 settings_dialog._format_combo_display 逻辑一致（空串返回 "" 而非"未绑定"，
@@ -37,6 +38,24 @@ def _format_combo(combo: str) -> str:
         else:
             parts.append(part.upper())
     return "+".join(parts)
+
+
+def shortcut_tip(
+    shortcut_mgr: ShortcutManager | None,
+    label: str,
+    action_id: str,
+    layer: str = "edit",
+) -> str:
+    """组合 tooltip：动作名 + 当前键位（如 ``加粗  Ctrl+B``）。
+
+    键位从 ShortcutManager 动态读取（用户改键位后 tooltip 立即同步）；
+    无管理器或无绑定（空串）时只显示动作名。
+    工具栏与选区悬浮工具条共用此口径：tooltip 文案只有一处真源。
+    """
+    if shortcut_mgr is None:
+        return label
+    combo = format_combo(shortcut_mgr.shortcut(layer, action_id))
+    return f"{label}  {combo}" if combo else label
 
 
 def _btn(
@@ -92,16 +111,9 @@ def Toolbar(
     shortcut_mgr：ShortcutManager 实例，用于读取行内格式按钮的自定义键位。
     """
 
-    def _combo(action_id: str) -> str:
-        """读取并格式化某行内格式动作的当前键位；无绑定时返回空串。"""
-        if shortcut_mgr is None:
-            return ""
-        return _format_combo(shortcut_mgr.shortcut("edit", action_id))
-
     def _tip(label: str, action_id: str) -> str:
         """组合 tooltip：动作名 + 键位（无绑定时仅显示动作名）。"""
-        combo = _combo(action_id)
-        return f"{label}  {combo}" if combo else label
+        return shortcut_tip(shortcut_mgr, label, action_id)
 
     return ui.Row(
         controls=[

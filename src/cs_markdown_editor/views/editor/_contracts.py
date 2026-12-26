@@ -139,6 +139,7 @@ class ScrollEnv(Protocol):
     outward_sel: tuple[int, int, int, int] | None
     request_line_window: Callable[..., None]
     scroll_offset_ref: ui.Ref
+    selection_toolbar_scrolled: Callable[..., None]
     set_cursor: Callable[..., None]
     set_cursor_li: Callable[..., None]
     set_cursor_line: Callable[..., None]
@@ -508,3 +509,23 @@ class ActionsEnv(Protocol):
     toggle_raw: Callable[..., None]
     toggle_task_at_cursor: Callable[..., Any]
     undo: Callable[..., None]
+
+
+class SelectionToolbarEnv(Protocol):
+    """选区悬浮工具条 的依赖契约（build_selection_toolbar 实际读取的字段）。"""
+
+    apply_inline_format: Callable[..., Any]
+    clipboard_ref: ui.Ref
+    handle_outward_copy: Any
+    handle_outward_cut: Any
+    handle_outward_delete: Callable[..., Any]
+    handle_paste: Callable[..., Any]
+    nav_ref: ui.Ref | None
+    outward_sel: tuple[int, int, int, int] | None
+    outward_sel_ref: ui.Ref
+    paste_image_from_clipboard: Any
+    paste_in_progress_ref: ui.Ref
+    raw_mode: bool
+    selection_toolbar_scroll_ref: ui.Ref
+    selection_toolbar_tick: int
+    set_selection_toolbar_tick: Callable[..., None]

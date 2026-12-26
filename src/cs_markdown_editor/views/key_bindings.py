@@ -27,8 +27,7 @@ import ui
 
 from cs_markdown_editor.core.actions import EditorActions
 from cs_markdown_editor.models.document import BlockType
-from cs_markdown_editor.services.clipboard_html import get_clipboard_html_async
-from cs_markdown_editor.services.html_to_markdown import html_to_markdown
+from cs_markdown_editor.services.clipboard import read_smart_paste_text
 from cs_markdown_editor.services.shortcuts import ShortcutManager, matches, normalize
 from cs_markdown_editor.views._combo import combo as key_combo
 from cs_markdown_editor.views._combo import extract_printable_char
@@ -1217,27 +1216,10 @@ class KeyDispatcher:
     async def _get_smart_paste_text(self) -> str:
         """智能获取粘贴文本：优先 HTML→Markdown 转换，回退纯文本。
 
-        浏览器复制富文本时同时写入 CF_UNICODETEXT（纯文本）和 HTML Format。
-        纯文本丢失链接 URL 和格式信息，HTML Format 保留完整结构。
-        此方法优先读 HTML Format 转为 Markdown，回退纯文本。
+        口径本体在 `services.clipboard.read_smart_paste_text`（选区悬浮工具条的
+        粘贴按钮共用同一入口，不在这里重写一份）。
         """
-        # 优先尝试 HTML Format（Windows API，非 Windows 返回 None）
-        try:
-            html = await get_clipboard_html_async()
-        except Exception:
-            html = None
-        if html and html.strip():
-            md = html_to_markdown(html)
-            if md and md.strip():
-                return md.rstrip("\n")
-        # 回退纯文本（Flet clipboard.get）
-        clipboard = self._clipboard_ref.current
-        if clipboard is None:
-            return ""
-        try:
-            return await clipboard.get() or ""
-        except Exception:
-            return ""
+        return await read_smart_paste_text(self._clipboard_ref.current)
 
     async def _do_multi_cursor_paste(self) -> None:
         """多光标 Ctrl+V：读取剪贴板文本，智能粘贴到所有光标。

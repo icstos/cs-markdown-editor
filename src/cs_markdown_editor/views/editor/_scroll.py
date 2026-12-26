@@ -129,6 +129,9 @@ def build_scroll(ctx: ScrollEnv):
                 ctx.max_scroll_ref.current = e.max_scroll_extent
             if hasattr(e, "viewport_dimension"):
                 ctx.viewport_h_ref.current = e.viewport_dimension
+            # 选区悬浮工具条跟随：滚动只写 ref（不触发渲染），选区存在时由该钩子
+            # 节流触发一次重渲染，让浮条重算位置（无选区零开销直接返回）。
+            ctx.selection_toolbar_scrolled()
             # 窗口化（大文件首屏优化）：视口底部接近已构建边界时按块外扩窗口。
             # 热路径：窗口够用时 request_line_window 立即返回（仅两次二分查找）。
             if ctx.viewport_h_ref.current > 0:

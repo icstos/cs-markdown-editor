@@ -3,6 +3,10 @@
 从 views/line_view.py 迁出：这些函数原先定义在行视图模块内，导致
 views/table_view.py 需要反向导入另一个视图模块的私有函数。剪贴板读写
 属于服务层能力，与渲染无关。
+
+`read_smart_paste_text` 是「智能粘贴」取文本的唯一入口：Ctrl+V（KeyDispatcher）
+与选区悬浮工具条的「粘贴」都走它，口径（HTML→Markdown 优先、回退纯文本）
+只在一处。
 """
 
 import asyncio
@@ -10,6 +14,35 @@ import contextlib
 from collections.abc import Callable
 
 import ui
+
+from cs_markdown_editor.services.clipboard_html import get_clipboard_html_async
+from cs_markdown_editor.services.html_to_markdown import html_to_markdown
+
+
+async def read_smart_paste_text(clipboard: ui.Clipboard | None) -> str:
+    """读「智能粘贴」文本：优先 HTML Format → Markdown，回退剪贴板纯文本。
+
+    浏览器 / Word / 外部编辑器复制富文本时会同时写入 CF_UNICODETEXT 和
+    HTML Format：纯文本丢了链接与格式信息，HTML 转换保留完整结构（含空行）。
+    非 Windows 平台、HTML 不存在、转换失败或结果为空时回退纯文本。
+
+    返回按粘贴口径裁掉尾部换行（避免整段文本被当成「整行剪贴板」），
+    无可用内容返回空串。
+    """
+    try:
+        html = await get_clipboard_html_async()
+    except Exception:
+        html = None
+    if html and html.strip():
+        md = html_to_markdown(html)
+        if md and md.strip():
+            return md.rstrip("\n")
+    if clipboard is None:
+        return ""
+    try:
+        return await clipboard.get() or ""
+    except Exception:
+        return ""
 
 
 def _clipboard(clipboard_ref: ui.Ref | None):

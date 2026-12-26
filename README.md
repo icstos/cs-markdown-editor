@@ -37,6 +37,7 @@ AIGC:
 - **列表 / 引用缩进**：`Tab` / `Shift+Tab` 在列表项内调整缩进级别（每级 2 空格，与色阶同步：每次缩进切换一种项目符颜色）；在引用行内调整引用嵌套层级（增减 `>` 前缀），左侧彩色边框随之重排。智能效果：有序列表缩进时序号重置为 1（嵌套子列表自然计数）、任务列表保留勾选状态、`Shift+Tab` 在顶级时转为普通段落（移除标记保留内容）、缩进有上限（列表 6 级 / 引用 6 级）防止无限嵌套；鼠标拖拽选中多行时，`Tab` / `Shift+Tab` 对选区覆盖的所有列表项（无序 / 有序 / 任务）统一生效，非列表行保持不动；光标保留在文字中的相对位置
 - **行级撤销快照**：单行编辑（字符输入 / backspace / delete / 行内格式包裹）使用 `LineEditSnapshot` 行级快照（内存 O(1)/操作），行结构变化（回车 / 行合并 / 多行粘贴）才使用全文快照；撤销栈固定容量 50，大文档不膨胀
 - **智能复制粘贴**：跨行复制自动还原为 Markdown 源码；多行粘贴自动拆分为新行；富文本粘贴（浏览器 / Word / 外部编辑器）自动 HTML→Markdown，来源里的空行（空段落 / `&nbsp;` / 段尾换行）完整保留；整行复制（编辑态 `Ctrl+C` 复制光标所在整行）/ 整行剪切（`Ctrl+X`）后粘贴按 VSCode 式整行粘贴——把整行插到光标所在整行之前（不把内容拆进当前行光标处）
+- **选区悬浮工具条**：选中文本（鼠标拖选 / 双击选词 / Shift+方向键 / Ctrl+A）时在选区首行上方浮现快捷操作条——剪切 / 复制 / 粘贴 + 加粗 / 斜体 / 删除线 / 高亮 / 行内代码 / 行内公式 / 链接；行内语法按钮带激活态（选区已包裹则点亮，再点即取消），跨行选区时置灰（仅支持单行），剪贴板三件套仍可用；tooltip 随自定义键位同步；滚动时跟随选区，锚点行滚出视口自动隐藏（实现：`views/selection_toolbar.py` + `views/editor/_selection_toolbar.py`）
 - **智能剪切**：渲染态 `Ctrl+X` 复制 Markdown 源码并删除选中；编辑态段内选区同步提交剪切后草稿（避免与原生 TextField 剪切竞态导致双份剪切）；向外选区复制 raw 文本并删除选区
 - **原文模式**：一键切换到纯 Markdown 源码编辑；字体：英文 / 符号用随包 JetBrains Mono，中文按 cs-ui 等宽回退链优先落到随包普惠体（Regular / Bold），与整页正文风格一致
 - **设置面板**：编辑 / 外观 / 行为 / 快捷键 / 高级五个分区，可配置内容宽度、边距、字号、行高、自动保存、专注模式、工具栏显隐、代码主题、导出格式等
@@ -724,6 +725,7 @@ cs-markdown-editor/
         │   ├── _indent.py       # 缩进/反缩进/新行后
         │   ├── _history.py      # 撤销/重做（快照/行编辑/防抖）
         │   ├── _raw_mode.py     # 原文模式/聚焦模式
+        │   ├── _selection_toolbar.py # 选区悬浮工具条：位置 props / 激活态 / 动作分发 / 滚动同步
         │   ├── _focus.py        # 光标/公式 TextField 聚焦
         │   ├── _key.py          # 键盘事件（on_key_down/up）
         │   ├── _actions.py      # EditorActions 装配（37 字段写入 nav_ref）
@@ -738,6 +740,7 @@ cs-markdown-editor/
         ├── diff_view.py         # 文件对比：compute_diff_for_editors 行级 diff + compute_changed_ranges 字符区间
         ├── file_dialogs.py      # 文件操作对话框：新建文件/文件夹/重命名/删除确认
         ├── toolbar.py           # 格式工具栏：块级/行内按钮，tooltip 动态显示自定义键位
+        ├── selection_toolbar.py # 选区悬浮工具条：项声明（唯一真源）/ 宽度 / 摆放纯函数 / @ui.memo 组件
         ├── tab_bar.py           # 顶部标签栏（cs-ui AdvancedTabs 的项目级适配：TabItem 投影 / 右键菜单 / 回灌）+ ConfirmCloseDialog
         ├── sidebar.py           # 侧边栏：文件树（.lnk快捷方式/外部变化轮询监测）/ 大纲 / 搜索
         ├── settings_dialog.py   # 设置对话框：五分区配置面板 + 快捷键捕获式自定义

@@ -169,8 +169,10 @@ class EditorContext:
     restoring: ui.Ref  # bool
     undo_push_pending: ui.Ref  # bool
     outward_sel_ref: ui.Ref  # outward_sel 镜像
-    # 选区悬浮工具条滚动同步：上次重定位的时间戳（time.monotonic，节流用）
-    selection_toolbar_scroll_ref: ui.Ref
+    # 选区悬浮工具条重算：上次重渲染的时间戳（time.monotonic，滚动时节流用）
+    selection_toolbar_sync_ref: ui.Ref
+    # 鼠标拖选进行中（pan_start → pan_end）：拖选期间浮条不弹出，松手才算选区完成
+    outward_drag_ref: ui.Ref
     shift_pressed_ref: ui.Ref  # bool
     ctrl_pressed_ref: ui.Ref  # bool
     code_focus_ref: ui.Ref  # int | None
@@ -288,6 +290,7 @@ class EditorContext:
     select_word_at: Callable[[int, int], None] = field(default=lambda *a: None)
     on_extend_outward: Callable[..., None] = field(default=lambda *a: None)
     on_pan_start_outward: Callable[..., None] = field(default=lambda *a: None)
+    on_pan_end_outward: Callable[[], None] = field(default=lambda: None)
     delete_raw_range: Callable[..., None] = field(default=lambda *a: None)
     handle_outward_delete: Callable[[], None] = field(default=lambda: None)
     handle_outward_enter: Callable[[], None] = field(default=lambda: None)
@@ -328,9 +331,9 @@ class EditorContext:
 
     # selection toolbar 组（选区悬浮工具条）
     # run_selection_toolbar_action(key)：按钮点击分发（剪切 / 复制 / 粘贴 / 行内格式 fmt 名）
-    # selection_toolbar_scrolled()：滚动事件钩子（选区存在时节流重定位浮条）
+    # refresh_selection_toolbar(immediate=False)：触发浮条重算（滚动节流；手势结束立即）
     run_selection_toolbar_action: Callable[[str], None] = field(default=lambda key: None)
-    selection_toolbar_scrolled: Callable[[], None] = field(default=lambda: None)
+    refresh_selection_toolbar: Callable[..., None] = field(default=lambda immediate=False: None)
 
     # fence 组
     on_change_code: Callable[[int, str], None] = field(default=lambda *a: None)
@@ -455,7 +458,7 @@ _WIRING_SLOTS: frozenset[str] = frozenset({
     # outward 组
     "step_left", "step_right", "step_up", "step_down", "step_home", "step_end",
     "start_outward_from_point", "extend_outward", "extend_outward_step", "select_word_at",
-    "on_extend_outward", "on_pan_start_outward", "delete_raw_range",
+    "on_extend_outward", "on_pan_start_outward", "on_pan_end_outward", "delete_raw_range",
     "handle_outward_delete", "handle_outward_cut", "handle_outward_copy", "handle_outward_enter",
     "select_all", "clear_outward_sel",
     # indent 组
@@ -486,7 +489,7 @@ _WIRING_SLOTS: frozenset[str] = frozenset({
     # image 组
     "on_image_action", "paste_image_from_clipboard",
     # selection toolbar 组
-    "run_selection_toolbar_action", "selection_toolbar_scrolled",
+    "run_selection_toolbar_action", "refresh_selection_toolbar",
     # multi_cursor 组
     "add_secondary_cursor", "add_column_cursors", "clear_secondary_cursors",
     "broadcast_char_input", "broadcast_backspace", "broadcast_delete",

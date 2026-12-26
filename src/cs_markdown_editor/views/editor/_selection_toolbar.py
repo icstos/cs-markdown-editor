@@ -11,9 +11,14 @@
   `services.clipboard.read_smart_paste_text`（Ctrl+V 同一口径）；
 - 行内语法 → `apply_inline_format(fmt)`（Ctrl+B 等同一入口，选区带格式时为 toggle）。
 
-滚动同步：滚动事件只写 `scroll_offset_ref`（ref 不触发渲染），浮条会停在旧位置。
-`selection_toolbar_scrolled` 在选区仍存在时节流（50ms）触发一次重渲染，让浮条
-跟着选区走——无选区时零开销直接返回（滚动热路径）。
+显示时机（「选区完成才弹出」）：
+- 鼠标拖选过程中（`outward_drag_ref` = pan_start..pan_end）不弹，松手（pan_end /
+  cancel）才弹；
+- 按住 Shift 扩展选区（Shift+方向键 / Shift+点击）期间不弹，松开 Shift 才弹；
+- 双击选词 / Ctrl+A 等一次性到位 → 立即弹。
+  拖选松手、Shift 松开走 `refresh_selection_toolbar(immediate=True)` 立即重渲染；
+  滚动走同一入口但节流 50ms（滚动只写 `scroll_offset_ref`，ref 不触发渲染），
+  无选区 / 源码模式时零开销直接返回。
 
 依赖项：
 - ui（page.run_task 调度异步剪贴板动作）
@@ -55,8 +60,10 @@ from cs_markdown_editor.views.selection_toolbar import (
 type OutwardSel = tuple[int, int, int, int]
 # 滚动中浮条重定位的节流间隔（秒）：≤20fps 的重渲染，选区存在时才会走到
 _SCROLL_SYNC_INTERVAL: float = 0.05
-# 粘贴前删除选区 → 等重渲染落地拿最新 EditorActions 的等待（同 KeyDispatcher Ctrl+V）
-_PASTE_SETTLE_DELAY: float = 0.05
+# 粘贴前删除选区 → 等「光标落到删除点」的重渲染落地：轮询上限 / 间隔（秒）。
+# 与 KeyDispatcher Ctrl+V 的 0.05s 等待同义，这里按状态精确判定而非固定睡眠。
+_PASTE_SETTLE_TIMEOUT: float = 0.3
+_PASTE_POLL_INTERVAL: float = 0.01
 
 # 行内格式（fmt 名）↔ 段标记：与 apply_inline_format / _compute_wrap_toggle 同一份映射
 _SEG_FORMAT: dict[SegType, str] = {
@@ -144,14 +151,18 @@ def _anchor_visual_lines(ctx, line: Line) -> list[VisualLine]:
 def selection_toolbar_props(ctx) -> SelectionToolbarProps | None:
     """渲染期计算悬浮工具条 props；不该显示时返回 None。
 
-    显示条件：向外选区非空且不是零长度、不在源码模式、锚点不是围栏岛屿、
-    锚点行仍在视口内（滚出视口时不悬空压在无关内容上）。
+    显示条件：向外选区非空且不是零长度、不在源码模式、**选区手势已结束**
+    （不在鼠标拖选中、Shift 未按着）、锚点不是围栏岛屿、锚点行仍在视口内
+    （滚出视口时不悬空压在无关内容上）。
     坐标：选区首行（锚点所在视觉行）在编辑区 Stack 坐标系里的位置 ——
     ``content_padding_top + (行顶 + pad_top + vline_idx × 字高) - scroll_offset``；
     水平起点 = ``content_padding + left_pad + 视觉行内 X``。
     """
     sel = ctx.outward_sel
     if sel is None or ctx.raw_mode:
+        return None
+    # 选区手势进行中（鼠标拖选未松手 / Shift 仍按着）：等选区完成再弹（避免过程扰乱观感）
+    if ctx.outward_drag_ref.current or ctx.shift_pressed_ref.current:
         return None
     a_li, a_off, b_li, b_off = _normalize_sel(sel)
     if a_li == b_li and a_off == b_off:
@@ -218,7 +229,7 @@ def build_selection_toolbar(ctx: SelectionToolbarEnv):
 
     返回 dict[str, Callable]：
     - run_selection_toolbar_action(key)：工具条按钮点击（同步分发；异步动作调度到 page）
-    - selection_toolbar_scrolled()：滚动事件钩子（选区存在时节流刷新浮条位置）
+    - refresh_selection_toolbar(immediate=False)：触发浮条重算（滚动节流；手势结束立即）
     """
 
     def _run(coro_fn: Callable[[], Awaitable[None]]) -> None:
@@ -227,22 +238,48 @@ def build_selection_toolbar(ctx: SelectionToolbarEnv):
         if page is not None:
             page.run_task(coro_fn)
 
+    async def _await_cursor_actions(li: int, off: int):
+        """等「删除选区」的重渲染落地，返回光标已落到删除点的最新 EditorActions。
+
+        handle_paste / paste_image_from_clipboard 读的是各自闭包 ctx 快照里的
+        cursor_li —— 选区态的旧快照里它是 None，直接调用粘贴会被当成「无光标」
+        静默丢弃。与 KeyDispatcher Ctrl+V 的 0.05s 等待同义，这里按「光标落到
+        删除点」精确判定（真机一帧即命中，夹具里也不靠运气）。
+
+        nav_ref 缺省（无全局快捷键需求的编辑器）→ 返回 None，调用方回退 ctx 闭包；
+        超时仍返回最新快照（未落位时其中 cursor_li 为 None → handle_paste 安全空转）。
+        """
+        deadline = time.monotonic() + _PASTE_SETTLE_TIMEOUT
+        while True:
+            if ctx.nav_ref is None:
+                return None
+            live = ctx.nav_ref.current
+            if live is None or (live.cursor_li == li and live.cursor_off == off):
+                return live
+            if time.monotonic() >= deadline:
+                return live
+            await asyncio.sleep(_PASTE_POLL_INTERVAL)
+
     async def _paste_into_selection() -> None:
         """工具条「粘贴」：用剪贴板内容替换选区（与 Ctrl+V 同一口径）。
 
         1. 有选区先删除（Ctrl+V 在向外选区下同样是「先删后贴」，光标落到删除点）；
-           删除后等一拍重渲染落地，再从 `nav_ref.current` 取**最新快照**的
-           EditorActions（handle_paste / paste_image_from_clipboard 读的是 ctx
-           快照里的 cursor_li，不刷新的话仍是选区态的 None）。
+           删除后等重渲染落地，再从 `nav_ref.current` 取**最新快照**的
+           EditorActions（原因见 `_await_cursor_actions`）。
         2. 图片优先（截图 / 图片文件 → 落盘 assets 插入 Markdown）；
         3. 文本走 `read_smart_paste_text`（HTML→Markdown 优先、回退纯文本），
            置 paste_in_progress 后交给 handle_paste（多行拆分 / 重建 TextField）。
         """
-        if ctx.outward_sel_ref.current is not None:
+        sel = ctx.outward_sel_ref.current
+        if sel is not None:
+            a_li, a_off, _b_li, _b_off = _normalize_sel(sel)
             ctx.handle_outward_delete()
-            await asyncio.sleep(_PASTE_SETTLE_DELAY)
-        live = ctx.nav_ref.current if ctx.nav_ref is not None else None
-        paste_image = live.paste_image_from_clipboard if live is not None else ctx.paste_image_from_clipboard
+            live = await _await_cursor_actions(a_li, a_off)
+        else:
+            live = ctx.nav_ref.current if ctx.nav_ref is not None else None
+        paste_image = (
+            live.paste_image_from_clipboard if live is not None else ctx.paste_image_from_clipboard
+        )
         handle_paste = live.handle_paste if live is not None else ctx.handle_paste
         try:
             handled = await paste_image() if paste_image is not None else False
@@ -276,18 +313,22 @@ def build_selection_toolbar(ctx: SelectionToolbarEnv):
         elif key == "paste":
             _run(_paste_into_selection)
 
-    def selection_toolbar_scrolled() -> None:
-        """滚动事件：选区还在时节流触发重渲染，让浮条跟随选区（无选区零开销）。"""
-        if ctx.outward_sel is None or ctx.raw_mode:
+    def refresh_selection_toolbar(immediate: bool = False) -> None:
+        """触发一次浮条重算（重渲染）：滚动时 50ms 节流，选区手势结束立即生效。
+
+        调用点：滚动事件（跟随选区）、拖选松手 / Shift 松开（选区完成 → 弹出）。
+        无选区 / 源码模式直接返回（滚动热路径零开销）；节流时间戳存 ref（跟渲染无关）。
+        """
+        if ctx.outward_sel_ref.current is None or ctx.raw_mode:
             return
         now = time.monotonic()
-        last = ctx.selection_toolbar_scroll_ref.current or 0.0
-        if now - last < _SCROLL_SYNC_INTERVAL:
+        last = ctx.selection_toolbar_sync_ref.current or 0.0
+        if not immediate and now - last < _SCROLL_SYNC_INTERVAL:
             return
-        ctx.selection_toolbar_scroll_ref.current = now
+        ctx.selection_toolbar_sync_ref.current = now
         ctx.set_selection_toolbar_tick(ctx.selection_toolbar_tick + 1)
 
     return {
         "run_selection_toolbar_action": run_selection_toolbar_action,
-        "selection_toolbar_scrolled": selection_toolbar_scrolled,
+        "refresh_selection_toolbar": refresh_selection_toolbar,
     }

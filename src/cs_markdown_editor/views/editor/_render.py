@@ -319,6 +319,8 @@ def build_line_controls(
                 "on_tap": stable_cbs["on_tap"],
                 "on_pan_start": stable_cbs["on_pan_start"],
                 "on_pan_update": stable_cbs["on_pan_update"],
+                # 拖选结束（松手 / 取消）：选区完成信号（选区悬浮工具条据此弹出）
+                "on_pan_end": stable_cbs["on_pan_end"],
                 "on_toggle_task": stable_cbs["on_toggle_task"],
                 "on_change_code": stable_cbs["on_change_code"],
                 "on_code_focus": stable_cbs["on_code_focus"],

@@ -505,7 +505,14 @@ class KeyDispatcher:
         if actions is None:
             return
         if actions.shift_pressed_ref is not None:
+            was_shift = bool(actions.shift_pressed_ref.current)
             actions.shift_pressed_ref.current = bool(e.shift)
+            if was_shift and not e.shift:
+                # Shift 松开 = 选区手势完成（Shift+方向键 / Shift+点击）：让选区
+                # 悬浮工具条立即按完成态弹出（拖选期间 / 按住 Shift 期间它是隐藏的）
+                refresh = getattr(actions, "refresh_selection_toolbar", None)
+                if refresh is not None:
+                    refresh()
         if getattr(actions, "ctrl_pressed_ref", None) is not None:
             actions.ctrl_pressed_ref.current = bool(e.ctrl)
         if getattr(actions, "alt_pressed_ref", None) is not None:

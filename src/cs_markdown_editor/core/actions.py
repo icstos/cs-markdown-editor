@@ -134,6 +134,9 @@ class EditorActions:
     handle_outward_copy: Callable[[], Awaitable[None]] | None = None  # Ctrl+C：复制 outward_sel 选区文本
     clear_outward_sel: Callable[[], None] | None = None
     select_all: Callable[[], None] | None = None  # Ctrl+A：全选文档
+    # 选区手势完成（Shift 松开；拖选松手由 editor 内部 on_pan_end 处理）：
+    # 让选区悬浮工具条立即按「已完成」重算（无选区 / 源码模式内部直接返回）
+    refresh_selection_toolbar: Callable[[], None] | None = None
     cut_current_line: Callable[[], Awaitable[None]] | None = None  # async：无选区时剪切当前行（VSCode 行为）
     copy_current_line: Callable[[], Awaitable[None]] | None = None  # async：无选区时复制当前行（VSCode 行为）
 

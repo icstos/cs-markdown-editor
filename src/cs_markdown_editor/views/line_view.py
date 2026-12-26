@@ -453,6 +453,7 @@ def LineView(
     on_tap: Callable[[int, int], None] | None = None,
     on_pan_start: Callable[[int, int], None] | None = None,
     on_pan_update: Callable[[int, int], None] | None = None,
+    on_pan_end: Callable[[], None] | None = None,
     on_toggle_task: Callable[[int], None] | None = None,
     # 代码块
     on_change_code: Callable[[int, str], None] | None = None,
@@ -861,6 +862,7 @@ def LineView(
         on_tap=on_tap,
         on_pan_start=on_pan_start,
         on_pan_update=on_pan_update,
+        on_pan_end=on_pan_end,
         on_toggle_task=on_toggle_task,
         outward_range=outward_range,
         outward_eol_selected=outward_eol_selected,

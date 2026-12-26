@@ -14,6 +14,45 @@ AIGC:
 
 ## [未发布]
 
+### 2026-12-26 选区悬浮工具条：选区完成才弹出（拖选松手 / 松开 Shift）
+
+诉求原文：「选区悬浮工具条在选区完成时才进行弹出，避免过程影响观感（比如鼠标拖选按键弹起后）」
+
+#### 设计口径
+
+- **鼠标拖选**：拖选过程（pan_start..pan_update）浮条隐藏，松手（pan_end / cancel）才弹。
+  `outward_drag_ref`（新 ref）在 `on_pan_start_outward` 置 True；行渲染 GestureDetector 新增
+  `on_pan_end` / `on_pan_cancel` 回调（LineView → `_render` 稳定回调 → `on_pan_end_outward`），
+  松手时清标志并 `refresh_selection_toolbar(True)` 立即弹出。
+- **Shift 扩展**（Shift+方向键 / Shift+点击）：`shift_pressed_ref` 为真时浮条隐藏；
+  页面级 `KeyDispatcher._sync_modifier_keys` 检测到 Shift 松开（True→False）调
+  `actions.refresh_selection_toolbar()` 立即弹出（`KeyboardListener` 在浏览选区态不可靠，
+  页面事件为准——与既有修饰键状态同步同一处）。
+- **一键到位的选区**（双击选词 / Ctrl+A）立即弹出；`clear_outward_sel` / 键盘扩展 /
+  双击选词 / 全选同时复位拖选标志（避免异常残留导致浮条再也不弹）。
+- **重算入口统一**：`selection_toolbar_scrolled` 改名 `refresh_selection_toolbar(immediate=False)`
+  —— 滚动 50ms 节流；手势结束（拖选松手 / Shift 松开）`immediate=True` 立即重渲染。
+- 顺带修：工具条「粘贴」等删除选区的重渲染由「固定睡眠 0.05s」改为按「光标落到删除点」
+  状态轮询（`_await_cursor_actions`，上限 0.3s）—— 消除慢机器 / 夹具里拿旧快照导致粘贴
+  被静默丢弃的竞态。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/editor/_outward.py` | `on_pan_start_outward` 置 `outward_drag_ref`；新增 `on_pan_end_outward`（清标志 + 立即刷新）；`clear_outward_sel` / `_extend_outward_step` / `_select_word_at` / `select_all` 复位拖选标志 |
+| `views/rendered_line.py` / `views/line_view.py` / `views/editor/_render.py` | 行渲染 GestureDetector 新增 `on_pan_end` / `on_pan_cancel` → `on_pan_end` prop（可空，四处 GestureDetector 同挂）；`_STABLE_CB_KEYS` 增 `on_pan_end` |
+| `views/editor/_selection_toolbar.py` | `selection_toolbar_props` 增「手势进行中」守卫（`outward_drag_ref` / `shift_pressed_ref`）；钩子更名 `refresh_selection_toolbar(immediate=False)`；粘贴等待改为 `_await_cursor_actions` 状态轮询 |
+| `views/editor/_scroll.py` / `views/editor/_context.py` / `_contracts.py` | 滚动改调 `refresh_selection_toolbar()`；新增 `outward_drag_ref` ref、`on_pan_end_outward` / `refresh_selection_toolbar` 槽位与契约（OutwardEnv / ScrollEnv / SelectionToolbarEnv 同步） |
+| `core/actions.py` / `views/editor/_actions.py` / `views/key_bindings.py` | `EditorActions.refresh_selection_toolbar`（立即重算）；`_sync_modifier_keys` 在 Shift 松开时调用 |
+| `tests/test_selection_toolbar.py`（32 → 39 条） | 拖选过程隐藏 / 松手弹出（App 级真实 GestureDetector 手势）、Shift 按住隐藏 / 松开弹出（App 级）、`on_pan_start/end` 标志与刷新（工厂单测）、Shift 松开由 KeyDispatcher 触发刷新（单测） |
+| `README.md` | 「选区悬浮工具条」补充：拖选松手 / 松开 Shift 后才浮现 |
+
+#### 验证
+
+`tests/test_selection_toolbar.py` 39 passed；全量回归 2692 passed（仅 2 条既存失败：`test_flat_design` /
+`test_plain_text_docs`，`test_float_layer_rebind` 本轮偶发通过）；`ruff check` 改动文件全绿。
+
 ### 2026-12-26 选区悬浮工具条：选中文本即浮现复制 / 剪切 / 粘贴 / 常用行内语法
 
 诉求原文：「选中文本时，显示悬浮菜单按钮，包括但不限于复制、剪切、粘贴，粗体、高亮等常用功能/语法。」

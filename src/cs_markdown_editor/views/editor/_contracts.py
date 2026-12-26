@@ -137,9 +137,9 @@ class ScrollEnv(Protocol):
     offset_prefix_ref: ui.Ref
     on_scroll_change: Callable[..., Any]
     outward_sel: tuple[int, int, int, int] | None
+    refresh_selection_toolbar: Callable[..., None]
     request_line_window: Callable[..., None]
     scroll_offset_ref: ui.Ref
-    selection_toolbar_scrolled: Callable[..., None]
     set_cursor: Callable[..., None]
     set_cursor_li: Callable[..., None]
     set_cursor_line: Callable[..., None]
@@ -183,10 +183,12 @@ class OutwardEnv(Protocol):
     get_line_visual_lines: Callable[..., Any]
     mark_dirty: Callable[..., None]
     on_submit: Callable[..., None]
+    outward_drag_ref: ui.Ref
     outward_sel: tuple[int, int, int, int] | None
     outward_sel_ref: ui.Ref
     preferred_col_ref: ui.Ref
     push_history: Callable[..., Any]
+    refresh_selection_toolbar: Callable[..., None]
     set_cursor: Callable[..., None]
     set_cursor_li: Callable[..., None]
     set_focus_seq: Callable[..., None]
@@ -491,6 +493,7 @@ class ActionsEnv(Protocol):
     paste_to_multi_cursors_plain: Callable[..., Any]
     raw_mode: bool
     redo: Callable[..., None]
+    refresh_selection_toolbar: Callable[..., Any]
     replace_all_in_doc: Callable[..., Any]
     replace_match_in_doc: Callable[..., Any]
     scroll_to_offset: Callable[..., Any]
@@ -521,11 +524,10 @@ class SelectionToolbarEnv(Protocol):
     handle_outward_delete: Callable[..., Any]
     handle_paste: Callable[..., Any]
     nav_ref: ui.Ref | None
-    outward_sel: tuple[int, int, int, int] | None
     outward_sel_ref: ui.Ref
     paste_image_from_clipboard: Any
     paste_in_progress_ref: ui.Ref
     raw_mode: bool
-    selection_toolbar_scroll_ref: ui.Ref
+    selection_toolbar_sync_ref: ui.Ref
     selection_toolbar_tick: int
     set_selection_toolbar_tick: Callable[..., None]

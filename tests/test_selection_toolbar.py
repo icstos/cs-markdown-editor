@@ -185,6 +185,8 @@ def _mock_props_ctx(
     scroll: float = 0.0,
     vh: float = 600.0,
     raw_mode: bool = False,
+    dragging: bool = False,
+    shift_held: bool = False,
 ) -> types.SimpleNamespace:
     """只含 selection_toolbar_props 所需槽的最小 ctx 桩。"""
     row_h = _FS * _LH + 4  # 单视觉行段落行高（与 _estimate_line_height 同口径）
@@ -202,6 +204,8 @@ def _mock_props_ctx(
         content_padding_top=_PAD_TOP,
         body_font_size=_FS,
         line_height=_LH,
+        outward_drag_ref=_FakeRef(dragging),
+        shift_pressed_ref=_FakeRef(shift_held),
     )
 
 
@@ -268,6 +272,108 @@ def test_props_single_line_active_bold_reflected():
     props = selection_toolbar_props(_mock_props_ctx(doc, (0, 2, 0, 6)))
     assert props is not None
     assert props.active == ("bold",)
+
+
+def test_props_hidden_while_dragging_and_until_pan_end():
+    """拖选过程中（仍在拖动）不弹；松手（drag=False）才显示 —— 避免过程扰乱观感。"""
+    doc = _doc_with("hello world")
+    sel = (0, 0, 0, 5)
+    assert selection_toolbar_props(_mock_props_ctx(doc, sel, dragging=True)) is None
+    visible = selection_toolbar_props(_mock_props_ctx(doc, sel, dragging=False))
+    assert visible is not None and visible.left == EDGE_GAP
+
+
+def test_props_hidden_while_shift_is_held():
+    """Shift+方向键 / Shift+点击 扩展选区期间（Shift 还按着）不弹，松开 Shift 才弹。"""
+    doc = _doc_with("hello world")
+    sel = (0, 0, 0, 5)
+    assert selection_toolbar_props(_mock_props_ctx(doc, sel, shift_held=True)) is None
+    visible = selection_toolbar_props(_mock_props_ctx(doc, sel, shift_held=False))
+    assert visible is not None
+
+
+def test_pan_start_and_end_drive_drag_flag_and_refresh():
+    """拖选起止：pan_start 置拖选标志（不出浮条）→ pan_end 清标志并立即刷新（弹出）。"""
+    from cs_markdown_editor.views.editor._outward import build_outward
+
+    doc = _doc_with("hello world")
+    calls: list[tuple] = []
+    ctx = types.SimpleNamespace(
+        document=doc,
+        cursor_li=None,
+        outward_sel=None,
+        outward_sel_ref=_FakeRef(None),
+        outward_drag_ref=_FakeRef(False),
+        suppress_blur=_FakeRef(False),
+        set_outward_sel=lambda v: (
+            setattr(ctx, "outward_sel", v),
+            setattr(ctx.outward_sel_ref, "current", v),
+        ),
+        cursor_base=lambda: 0,
+        set_cursor_li=lambda li: None,
+        refresh_selection_toolbar=lambda immediate=False: calls.append(("refresh", immediate)),
+    )
+    cbs = build_outward(ctx)
+    assert "on_pan_end_outward" in cbs
+
+    cbs["on_pan_start_outward"](0, 0)
+    assert ctx.outward_drag_ref.current is True
+    assert ctx.outward_sel == (0, 0, 0, 0)
+
+    cbs["on_extend_outward"](0, 5)  # pan_update
+    assert ctx.outward_sel == (0, 0, 0, 5)
+    assert ctx.outward_drag_ref.current is True
+    assert calls == [], "拖选过程中不应触发刷新（浮条保持隐藏）"
+
+    cbs["on_pan_end_outward"]()
+    assert ctx.outward_drag_ref.current is False
+    assert calls == [("refresh", True)], "松手后立即刷新（immediate=True）让浮条弹出"
+    assert ctx.outward_sel == (0, 0, 0, 5), "松手只清拖选标志，不动选区"
+
+
+def test_pan_end_without_drag_is_noop():
+    """没在拖选（outward_drag_ref 为 False）时 pan_end 不重复刷新。"""
+    from cs_markdown_editor.views.editor._outward import build_outward
+
+    calls: list[tuple] = []
+    ctx = types.SimpleNamespace(
+        document=_doc_with("x"),
+        cursor_li=None,
+        outward_sel=None,
+        outward_sel_ref=_FakeRef(None),
+        outward_drag_ref=_FakeRef(False),
+        suppress_blur=_FakeRef(False),
+        set_outward_sel=lambda v: None,
+        cursor_base=lambda: 0,
+        set_cursor_li=lambda li: None,
+        refresh_selection_toolbar=lambda immediate=False: calls.append(("refresh", immediate)),
+    )
+    cbs = build_outward(ctx)
+    cbs["on_pan_end_outward"]()
+    assert calls == []
+
+
+def test_key_dispatcher_shift_release_refreshes_toolbar():
+    """Shift 松开（页面事件 e.shift=False）→ 同步标志并立即刷新浮条（选区完成）。"""
+    from cs_markdown_editor.views.key_bindings import KeyDispatcher
+
+    calls: list[str] = []
+    actions = types.SimpleNamespace(
+        shift_pressed_ref=_FakeRef(True),
+        refresh_selection_toolbar=lambda: calls.append("refresh"),
+    )
+    e = types.SimpleNamespace(shift=False, ctrl=False, alt=False)
+    KeyDispatcher._sync_modifier_keys(None, e, actions)
+    assert actions.shift_pressed_ref.current is False
+    assert calls == ["refresh"]
+
+    # 本来就没按着 Shift（False → False）：不算「松开」，不刷新
+    actions2 = types.SimpleNamespace(
+        shift_pressed_ref=_FakeRef(False),
+        refresh_selection_toolbar=lambda: calls.append("refresh-2"),
+    )
+    KeyDispatcher._sync_modifier_keys(None, e, actions2)
+    assert calls == ["refresh"]
 
 
 # ================ 组件渲染（独立渲染 SelectionToolbar） ================
@@ -498,6 +604,59 @@ def test_app_toolbar_paste_replaces_selection(monkeypatch, tmp_path):
         _settle(harness, 8)
         assert doc.lines[0].raw == "HI world"
         assert _toolbar_kwargs(harness)["visible"] is False
+    finally:
+        harness.dispose()
+
+
+def test_app_toolbar_hidden_while_dragging_then_shows_on_release(monkeypatch, tmp_path):
+    """鼠标拖选：拖动过程（pan_start..pan_update）不弹，松手（pan_end）才弹。"""
+    harness, ctx, _doc = _app_harness(monkeypatch, tmp_path)
+    try:
+        gds = [
+            n
+            for n in walk(harness.tree)
+            if isinstance(n, ft.GestureDetector)
+            and n.on_pan_start is not None
+            and n.on_pan_update is not None
+            and n.on_pan_end is not None
+            and n.on_tap is not None
+        ]
+        assert gds, "行渲染的 GestureDetector 没有接 on_pan_end"
+        gd = gds[0]  # 首行的渲染手势（hello world）
+        assert gd.on_pan_cancel is not None, "手势取消也要当作选区完成（防拖选标志卡住）"
+
+        def _drag_event(x: float) -> types.SimpleNamespace:
+            return types.SimpleNamespace(local_position=types.SimpleNamespace(x=x, y=5.0))
+
+        harness.interact(lambda: gd.on_pan_start(_drag_event(1.0)))
+        _settle(harness, 2)
+        harness.interact(lambda: gd.on_pan_update(_drag_event(45.0)))
+        _settle(harness, 2)
+        sel = ctx.nav_ref.current.outward_sel
+        assert sel is not None and sel[0:2] != sel[2:4], "拖选应已产生选区"
+        assert _toolbar_kwargs(harness)["visible"] is False, "拖动过程中不应弹出浮条"
+
+        harness.interact(lambda: gd.on_pan_end(types.SimpleNamespace()))
+        _settle(harness, 3)
+        assert _toolbar_kwargs(harness)["visible"] is True, "松手后应弹出浮条"
+    finally:
+        harness.dispose()
+
+
+def test_app_toolbar_waits_for_selection_gesture_to_finish(monkeypatch, tmp_path):
+    """选区手势进行中不弹：Shift 按住扩展时隐藏，松开 Shift 立即弹出。"""
+    harness, ctx, _doc = _app_harness(monkeypatch, tmp_path)
+    try:
+        actions = ctx.nav_ref.current
+        actions.shift_pressed_ref.current = True  # 模拟 Shift 按住
+        _select_first_word(harness, ctx)
+        assert _toolbar_kwargs(harness)["visible"] is False, "Shift 按住期间不应弹出"
+
+        actions = ctx.nav_ref.current
+        actions.shift_pressed_ref.current = False  # 松开 Shift
+        harness.interact(lambda: actions.refresh_selection_toolbar())
+        _settle(harness, 3)
+        assert _toolbar_kwargs(harness)["visible"] is True, "松开 Shift 后应立即弹出"
     finally:
         harness.dispose()
 

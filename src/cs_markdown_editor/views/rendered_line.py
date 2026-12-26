@@ -88,6 +88,8 @@ def RenderedLine(
     on_tap: Callable[[int, int], None] | None = None,
     on_pan_start: Callable[[int, int], None] | None = None,
     on_pan_update: Callable[[int, int], None] | None = None,
+    # 拖选结束（松手 / 手势取消）：选区「完成」信号（悬浮工具条据此弹出）
+    on_pan_end: Callable[[], None] | None = None,
     on_toggle_task: Callable[[int], None] | None = None,
     # 向外选区
     outward_range: tuple[int, int] | None = None,
@@ -117,7 +119,7 @@ def RenderedLine(
       cursor_off：None=非激活行（标记全透明）；int=激活行光标 raw 偏移（标记变灰）
       cursor_overlay：激活行的透明 cursor_text_field；非 None 时 Text 包入 Stack
       on_tap(li, raw_off)：点击命中回调
-      on_pan_start/on_pan_update(li, raw_off)：拖拽选区回调
+      on_pan_start/on_pan_update(li, raw_off)：拖拽选区回调；on_pan_end()：拖选结束（松手/取消）
       outward_range：本行向外选区高亮 (start_off, end_off)
       on_hit_test_x(li, x)：跨行拖拽时用同一 x 列定位目标行偏移（按 base 等高估算）
       on_hit_test_xy(li, x, y)：跨行拖拽精确命中（LineLayoutCache.hit_test 透传），
@@ -354,6 +356,14 @@ def RenderedLine(
         t_li, t_off = _pan_target_off(e.local_position)
         on_extend_outward(t_li, t_off)
 
+    def _on_pan_end(e: ui.DragEndEvent):
+        # 拖选结束（松手或手势取消）：选区完成 → 悬浮工具条弹出
+        if on_pan_end is not None:
+            on_pan_end()
+
+    # 未接 on_pan_end 时不挂手势（与 on_pan_start/update 同样式：可空）
+    _pan_end_cb = _on_pan_end if on_pan_end is not None else None
+
     # ============ 空行 ============
     if line.block_type == BlockType.BLANK or not _line_helpers._has_visible_text(line):
         raw = line.raw or ""
@@ -393,6 +403,7 @@ def RenderedLine(
         return ui.GestureDetector(
             content=content, on_tap=_on_tap,
             on_pan_start=_on_pan_start, on_pan_update=_on_pan_update,
+            on_pan_end=_pan_end_cb, on_pan_cancel=_pan_end_cb,
             on_double_tap_down=_on_double_tap_down,
             mouse_cursor=ui.MouseCursor.TEXT,
         )
@@ -482,6 +493,7 @@ def RenderedLine(
                 ui.GestureDetector(
                     content=text_area, on_tap=_on_tap,
                     on_pan_start=_on_pan_start, on_pan_update=_on_pan_update,
+                    on_pan_end=_pan_end_cb, on_pan_cancel=_pan_end_cb,
                     on_double_tap_down=_on_double_tap_down,
                     expand=True,
                     mouse_cursor=ui.MouseCursor.TEXT,
@@ -696,6 +708,7 @@ def RenderedLine(
         return ui.GestureDetector(
             content=content, on_tap=_on_tap,
             on_pan_start=_on_pan_start, on_pan_update=_on_pan_update,
+            on_pan_end=_pan_end_cb, on_pan_cancel=_pan_end_cb,
             on_double_tap_down=_on_double_tap_down,
             mouse_cursor=ui.MouseCursor.TEXT,
         )
@@ -714,6 +727,7 @@ def RenderedLine(
     return ui.GestureDetector(
         content=content, on_tap=_on_tap,
         on_pan_start=_on_pan_start, on_pan_update=_on_pan_update,
+        on_pan_end=_pan_end_cb, on_pan_cancel=_pan_end_cb,
         on_double_tap_down=_on_double_tap_down,
         mouse_cursor=ui.MouseCursor.TEXT,
     )

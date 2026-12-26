@@ -367,9 +367,11 @@ def MarkdownEditor(
     # 向外选区
     outward_sel, set_outward_sel = ui.use_state(None)
     outward_sel_ref = ui.use_ref(None)
-    # 选区悬浮工具条：重定位信号（滚动时递增 → 重渲染重算位置）与节流时间戳
+    # 选区悬浮工具条：重算信号（滚动 / 手势结束时递增 → 重渲染重算位置）与节流时间戳
     selection_toolbar_tick, set_selection_toolbar_tick = ui.use_state(0)
-    selection_toolbar_scroll_ref = ui.use_ref(0.0)
+    selection_toolbar_sync_ref = ui.use_ref(0.0)
+    # 鼠标拖选进行中（pan_start → pan_end / cancel）：选区完成前浮条不弹出
+    outward_drag_ref = ui.use_ref(False)
     shift_pressed_ref = ui.use_ref(False)
     # Ctrl 状态（与 App 共享，见入参说明）：局部 ref 无条件建（钩子顺序必须稳定），
     # App 没传（单元测试 / 旧调用）时用它兜底。
@@ -599,7 +601,8 @@ def MarkdownEditor(
         restoring=restoring,
         undo_push_pending=undo_push_pending,
         outward_sel_ref=outward_sel_ref,
-        selection_toolbar_scroll_ref=selection_toolbar_scroll_ref,
+        selection_toolbar_sync_ref=selection_toolbar_sync_ref,
+        outward_drag_ref=outward_drag_ref,
         shift_pressed_ref=shift_pressed_ref,
         ctrl_pressed_ref=ctrl_pressed_ref,
         code_focus_ref=code_focus_ref,
@@ -949,6 +952,8 @@ def MarkdownEditor(
         # pan_update 仍用 on_extend_outward:已有选区时仅更新 target 端。
         "on_pan_start": outward_cbs["on_pan_start_outward"],
         "on_pan_update": outward_cbs["on_extend_outward"],
+        # 拖选结束（松手 / 手势取消）：选区完成 → 悬浮工具条弹出
+        "on_pan_end": outward_cbs["on_pan_end_outward"],
         "on_toggle_task": blocks_cbs["toggle_task"],
         "on_change_code": fence_cbs["on_change_code"],
         "on_code_focus": fence_cbs["on_code_focus"],
@@ -970,7 +975,7 @@ def MarkdownEditor(
         "on_image_action": image_cbs["on_image_action"],
     }
     _STABLE_CB_KEYS = (
-        "on_tap", "on_pan_start", "on_pan_update", "on_toggle_task",
+        "on_tap", "on_pan_start", "on_pan_update", "on_pan_end", "on_toggle_task",
         "on_change_code", "on_code_focus", "on_code_blur", "on_code_selection",
         "code_enter_consumed",
         "on_change_lang",

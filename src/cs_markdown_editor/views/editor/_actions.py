@@ -109,6 +109,8 @@ def build_actions(ctx: ActionsEnv) -> EditorActions | None:
         handle_outward_copy=ctx.handle_outward_copy,
         clear_outward_sel=ctx.clear_outward_sel,
         select_all=ctx.select_all,
+        # 选区手势完成（Shift 松开）→ 浮条立即重算弹出（无选区时内部直接返回）
+        refresh_selection_toolbar=lambda: ctx.refresh_selection_toolbar(True),
         cut_current_line=ctx.cut_current_line,
         copy_current_line=ctx.copy_current_line,
         handle_outward_type_char=ctx.handle_outward_type_char,

@@ -201,6 +201,8 @@ def build_outward(ctx: OutwardEnv):
         ctx.set_outward_sel((a_li, a_off, target_li, target_off))
 
     def _extend_outward_step(step_fn) -> None:
+        # 键盘 Shift 扩展是新的选区手势（选区完成 = 松开 Shift）：清掉可能残留的拖选标志
+        ctx.outward_drag_ref.current = False
         current = ctx.outward_sel_ref.current
         if ctx.cursor_li is not None and current is None:
             # 从光标起始（用 _cursor_base 取 IME 实时光标，避免输入后立即
@@ -223,6 +225,7 @@ def build_outward(ctx: OutwardEnv):
         ctx.set_outward_sel((a_li, a_off, new_pos[0], new_pos[1]))
 
     def clear_outward_sel() -> None:
+        ctx.outward_drag_ref.current = False
         ctx.set_outward_sel(None)
 
     def _select_word_at(li: int, raw_off: int) -> None:
@@ -258,6 +261,7 @@ def build_outward(ctx: OutwardEnv):
                 ctx.set_focus_seq(ctx.focus_seq + 1)
             return
         start, end = bounds
+        ctx.outward_drag_ref.current = False  # 双击选词是一步到位的选区，不是拖选
         # 退出光标编辑态，设为 outward_sel
         if ctx.cursor_li is not None:
             ctx.suppress_blur.current = True
@@ -297,9 +301,22 @@ def build_outward(ctx: OutwardEnv):
         diagnostics.mark("开始拖选", 行=target_li, 偏移=target_off)
         # 抑制 on_blur：TextField 失焦时不触发副作用（on_blur 非抑制分支本就空操作，保险）
         ctx.suppress_blur.current = True
+        # 拖选进行中：悬浮工具条此时不弹出（选区「完成」= 松手，见 on_pan_end_outward）
+        ctx.outward_drag_ref.current = True
         # 只设 outward_sel：以命中点同时作为 anchor 和 target 构造零长度选区，
         # 后续 pan_update 走 _extend_outward 扩展 target 端。
         ctx.set_outward_sel((target_li, target_off, target_li, target_off))
+
+    def on_pan_end_outward() -> None:
+        """拖选结束（松手 / 手势取消）：选区完成 → 让悬浮工具条立即弹出。
+
+        拖选过程（pan_start..pan_update）中浮条隐藏（selection_toolbar_props 读
+        `outward_drag_ref`），松手才显示 —— 选区被拉长时浮条不会跟着抖动 / 遮挡。
+        """
+        if not ctx.outward_drag_ref.current:
+            return
+        ctx.outward_drag_ref.current = False
+        ctx.refresh_selection_toolbar(True)
 
     def _range_hits_fence(li_a: int, li_b: int) -> bool:
         """选区是否覆盖了围栏岛屿（代码块/表格/公式/TOC）。纯计算见 _editor_helpers。
@@ -444,6 +461,7 @@ def build_outward(ctx: OutwardEnv):
             start_li += 1
         if start_li >= last_li and _is_fence(ctx.document.lines[start_li]):
             return  # 全文档均为围栏块，无可选文本
+        ctx.outward_drag_ref.current = False  # Ctrl+A 一步到位，不是拖选
         if ctx.cursor_li is not None:
             ctx.suppress_blur.current = True
             ctx.set_cursor_li(None)
@@ -462,6 +480,7 @@ def build_outward(ctx: OutwardEnv):
         "select_word_at": _select_word_at,
         "on_extend_outward": on_extend_outward,
         "on_pan_start_outward": on_pan_start_outward,
+        "on_pan_end_outward": on_pan_end_outward,
         "clear_outward_sel": clear_outward_sel,
         "delete_raw_range": _delete_raw_range,
         "handle_outward_delete": handle_outward_delete,

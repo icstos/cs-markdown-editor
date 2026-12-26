@@ -1231,9 +1231,6 @@ def MarkdownEditor(
                             top=_tb_props.top if _tb_props is not None else 0.0,
                             width=_tb_props.width if _tb_props is not None else toolbar_width(),
                             active=_tb_props.active if _tb_props is not None else (),
-                            formats_enabled=(
-                                _tb_props.formats_enabled if _tb_props is not None else False
-                            ),
                             on_action=_tb_stable["on_action"],
                             shortcut_mgr=shortcut_mgr,
                             theme_mode=theme_mode,

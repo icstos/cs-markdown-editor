@@ -242,7 +242,7 @@ class BlocksEnv(Protocol):
 
 
 class InlineFormatEnv(Protocol):
-    """行内格式（加粗 / 斜体 / 链接） 的依赖契约（build_inline_format 实际读取的 11 个字段）。"""
+    """行内格式（加粗 / 斜体 / 链接） 的依赖契约（build_inline_format 实际读取的 12 个字段）。"""
 
     cursor_base: Callable[..., Any]
     cursor_li: int | None
@@ -250,6 +250,7 @@ class InlineFormatEnv(Protocol):
     mark_dirty: Callable[..., None]
     nav_seq: int
     outward_sel_ref: ui.Ref
+    push_history: Callable[..., Any]
     push_line_edit: Callable[..., Any]
     set_cursor: Callable[..., None]
     set_nav_seq: Callable[..., None]

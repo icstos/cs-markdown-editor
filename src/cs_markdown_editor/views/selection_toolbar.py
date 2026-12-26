@@ -9,7 +9,8 @@
 - 按钮：剪贴板三件套（剪切 / 复制 / 粘贴）+ 常用行内语法（加粗 / 斜体 / 删除线 /
   高亮 / 行内代码 / 行内公式 / 链接）。每一项是一条纯数据 `SelectionToolItem`
   （`SELECTION_TOOLBAR_ITEMS` 是唯一真源：UI 构造、总宽计算、测试共用）。
-  - 行内语法按钮带**激活态**：选区已带该格式时点亮（再点一次即取消，toggle）。
+  - 行内语法按钮带**激活态**：选区已带该格式时点亮（再点一次即取消，toggle）；
+    跨行选区同样可用，对选区内每行逐行包裹 / 取消（详见 _inline_format）。
   - tooltip = 动作名 + 当前键位（`views.toolbar.shortcut_tip` 统一口径，随改键同步）。
 - 视觉：与文档内搜索浮层同一套浮层语言 —— 主题 surface 底 + 1px 描边 +
   `Radius.XL` 圆角 + `Elevation.OVERLAY` 阴影；图标按钮复用 `_compact_btn`
@@ -157,7 +158,6 @@ def SelectionToolbar(
     top: float,
     width: int,
     active: tuple[str, ...],
-    formats_enabled: bool,
     on_action: Callable[[str], None],
     shortcut_mgr: ShortcutManager | None = None,
     theme_mode: ui.ThemeMode | None = None,
@@ -165,8 +165,6 @@ def SelectionToolbar(
     """选区悬浮工具条（纯受控组件：位置 / 可见性 / 激活态由父层算好传入）。
 
     visible=False 时整条浮层不可见（零命中）——不挡编辑区点击与滚动。
-    formats_enabled=False（呷行选区，行内语法无法统一包裹）：行内语法按钮置灰，
-    剪贴板三件套仍可用。
     """
     c = get_colors(theme_mode)
     is_dark = theme_mode == ui.ThemeMode.DARK
@@ -177,16 +175,14 @@ def SelectionToolbar(
                 ui.Container(width=TOOLBAR_DIVIDER_W, height=TOOLBAR_DIVIDER_H, bgcolor=c.border)
             )
         tip = shortcut_tip(shortcut_mgr, item.label, item.action_id)
-        disabled = item.kind == "format" and not formats_enabled
         controls.append(
             _compact_btn(
                 item.icon,
-                f"{tip}（仅支持单行选区）" if disabled else tip,
+                tip,
                 lambda e, key=item.key: on_action(key),
                 c,
                 box=TOOLBAR_BTN,
                 active=item.key in active,
-                disabled=disabled,
             )
         )
     return ui.Container(

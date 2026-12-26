@@ -14,6 +14,42 @@ AIGC:
 
 ## [未发布]
 
+### 2026-12-26 行内语法支持多行选区逐行设置（粗体 / 斜体 / 高亮等）
+
+诉求原文：「配置行内语法（粗体、斜体、高亮等）支持多行选中时多行设置（比如选中多行文本，标记为粗体，选中的文本均变为粗体）」
+
+#### 设计口径
+
+- **跨行选区逐行拆分**：首行取 `[选区起点, 行尾]`、中间行取整行内容、末行取 `[行首, 选区终点]`，
+  再由 `_selected_content_span` 收紧到实际选中的可见内容——跳过块级前缀（`# ` / `- ` / `> `）
+  与折叠的语法标记（`**` / `==` / 链接括号与 URL 等），避免把上一轮包裹留下的标记再次包进去；
+  围栏块（代码块 / 表格 / 公式 / 目录）、元数据、分隔线、空行跳过。
+- **统一 toggle 口径**：选区所有有效行区间都已带该格式 → 逐行取消；否则只给未带格式的行
+  加上（已带格式的行保持不动，不重复嵌套）；再次按下全部取消。
+- **选区与撤销**：选区端点按各行的包裹 / 取消结果平移（保持归一化方向）；多行修改合并为
+  一次全文快照（单次撤销）与一次重渲染；无实际变化不入栈。
+- **链接**：跨行逐行包裹 `[文本]()`，选区保持在文本上。
+- **工具条**：行内语法按钮不再跨行置灰（移除 `formats_enabled` 与「仅支持单行选区」提示）；
+  跨行激活态仅在选区内所有有效行都带该格式时点亮（`active_formats` 复用同一口径）。
+- **纯函数重构**：`_compute_wrap_toggle` 拆为 `_unwrap_plan` / `_wrap_plan`，新增
+  `is_format_wrapped` 与 `selection_line_ranges`，单行 / 跨行 / 工具条激活态共用一套判定。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/editor/_inline_format.py` | 新增 `selection_line_ranges` / `_selected_content_span` / `is_format_wrapped` / `_unwrap_plan` / `_wrap_plan`；`_apply_outward_wrap` 转向跨行（`_apply_multiline_wrap`：多行 toggle / 链接 / 单次快照 / 选区映射） |
+| `views/editor/_selection_toolbar.py` / `views/selection_toolbar.py` / `views/editor/__init__.py` | `active_formats` 支持跨行「全部已包裹才点亮」；移除跨行禁用逻辑（`formats_enabled` 字段 / 组件参数 / 「仅支持单行选区」tooltip） |
+| `views/editor/_contracts.py` | `InlineFormatEnv` 增加 `push_history`（多行一次全文快照） |
+| `tests/test_inline_format_multiline.py`（新，25 条） | 选区拆行 / 前缀与标记收紧 / 6 种行内语法跨行包裹 / 二次取消 / 部分已格式化 / 前缀保留 / 围栏与分隔线跳过 / 链接 / 无变化不入栈 / 组合层 / 激活态 |
+| `tests/test_selection_toolbar.py` | 跨行禁用相关 3 条改为跨行可点 + 激活态，并新增 App 级跨行加粗 - 取消回归 |
+| `README.md` / `AGENT.md` | 行内格式与悬浮工具条说明补多行选区逐行生效 |
+
+#### 验证
+
+`tests/test_inline_format_multiline.py` 25 passed；相关回归（选区工具条 / 混合格式 toggle / 契约 / 高亮 / 链接选区 / 行内代码 / 快捷键）303 passed；
+全量回归 2611 passed（跳过已知既存环境失败：`test_flat_design` / `test_plain_text_docs` / `test_git_controller` 超时 / `test_table_view_native` 缺 `uv.lock`；`test_shortcut` 缓存用例偶发时序失败）。
+
 ### 2026-12-26 选区悬浮工具条：选区完成才弹出（拖选松手 / 松开 Shift）
 
 诉求原文：「选区悬浮工具条在选区完成时才进行弹出，避免过程影响观感（比如鼠标拖选按键弹起后）」

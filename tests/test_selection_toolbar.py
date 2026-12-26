@@ -222,7 +222,6 @@ def test_props_visible_and_placed_below_near_top():
     assert props.left == EDGE_GAP  # 选区在行首：左边缘钳在视口边距
     assert props.width == toolbar_width()
     assert props.active == ()
-    assert props.formats_enabled is True
 
 
 def test_props_follow_scroll_offset():
@@ -259,12 +258,16 @@ def test_props_hidden_when_anchor_is_fence():
     assert selection_toolbar_props(_mock_props_ctx(doc, (0, 0, 0, 3))) is None
 
 
-def test_props_multiline_selection_disables_formats():
+def test_props_multiline_selection_supports_formats_and_reflects_active():
     doc = _doc_with("first\nsecond\nthird")
     props = selection_toolbar_props(_mock_props_ctx(doc, (1, 0, 2, 3)))
     assert props is not None
-    assert props.formats_enabled is False
     assert props.active == ()
+
+    bold_doc = _doc_with("**first**\n**second**\nthird")
+    props = selection_toolbar_props(_mock_props_ctx(bold_doc, (0, 2, 1, 8)))
+    assert props is not None
+    assert props.active == ("bold",)
 
 
 def test_props_single_line_active_bold_reflected():
@@ -388,7 +391,6 @@ def _render_toolbar(**overrides):
         "top": 60.0,
         "width": toolbar_width(),
         "active": ("bold",),
-        "formats_enabled": True,
         "on_action": lambda key: None,
         "shortcut_mgr": mgr,
         "theme_mode": ft.ThemeMode.LIGHT,
@@ -427,17 +429,14 @@ def test_component_highlights_active_format_button():
         harness.dispose()
 
 
-def test_component_multiline_disables_format_buttons_only():
-    harness, body = _render_toolbar(formats_enabled=False)
+def test_component_all_buttons_clickable_for_multiline_selection():
+    harness, body = _render_toolbar()
     try:
         buttons = [c for c in body.content.controls if c.tooltip]
+        assert len(buttons) == len(SELECTION_TOOLBAR_ITEMS)
         for c in buttons:
-            label = c.tooltip.split("  ")[0]
-            if label in ("剪切", "复制", "粘贴"):
-                assert c.on_click is not None, f"{label} 在跨行选区下仍应可点"
-            else:
-                assert c.on_click is None, f"{label} 在跨行选区下应置灰"
-                assert "仅支持单行选区" in c.tooltip
+            assert c.on_click is not None, f"{c.tooltip} 应可点（跨行选区同样支持行内语法）"
+            assert "仅支持单行选区" not in c.tooltip
     finally:
         harness.dispose()
 
@@ -558,7 +557,6 @@ def test_app_toolbar_shows_on_selection_and_bold_toggles(monkeypatch, tmp_path):
         assert kw["visible"] is True
         assert kw["width"] == toolbar_width()
         assert kw["active"] == ()
-        assert kw["formats_enabled"] is True
 
         harness.interact(lambda: _toolbar_action(harness, "bold"))
         _settle(harness, 3)
@@ -661,8 +659,8 @@ def test_app_toolbar_waits_for_selection_gesture_to_finish(monkeypatch, tmp_path
         harness.dispose()
 
 
-def test_app_toolbar_multiline_selection_disables_formats(monkeypatch, tmp_path):
-    harness, ctx, _doc = _app_harness(monkeypatch, tmp_path)
+def test_app_toolbar_multiline_selection_bold_applies_to_all_lines(monkeypatch, tmp_path):
+    harness, ctx, doc = _app_harness(monkeypatch, tmp_path)
     try:
         harness.interact(lambda: ctx.nav_ref.current.jump_to_line(0, 0))
         _settle(harness, 3)
@@ -671,7 +669,20 @@ def test_app_toolbar_multiline_selection_disables_formats(monkeypatch, tmp_path)
             _settle(harness, 2)
         kw = _toolbar_kwargs(harness)
         assert kw["visible"] is True
-        assert kw["formats_enabled"] is False
         assert kw["active"] == ()
+        assert ctx.nav_ref.current.outward_sel == (0, 0, 1, 3)
+
+        harness.interact(lambda: _toolbar_action(harness, "bold"))
+        _settle(harness, 3)
+        assert doc.lines[0].raw == "**hello world**"
+        assert doc.lines[1].raw == "**sec**ond line"
+        assert _toolbar_kwargs(harness)["active"] == ("bold",)
+
+        # 再点一次：全部取消（toggle），选区回到原内容区间
+        harness.interact(lambda: _toolbar_action(harness, "bold"))
+        _settle(harness, 3)
+        assert doc.lines[0].raw == "hello world"
+        assert doc.lines[1].raw == "second line"
+        assert _toolbar_kwargs(harness)["active"] == ()
     finally:
         harness.dispose()

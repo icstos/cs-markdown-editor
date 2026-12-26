@@ -19,16 +19,139 @@
 """
 
 import cs_markdown_editor.parser as parser
-from cs_markdown_editor.models.document import Line, SegType
+from cs_markdown_editor.models.document import BlockType, Line, SegType
 from cs_markdown_editor.utils import diagnostics
 from cs_markdown_editor.utils.segment_helpers import WRAP_SYNTAX
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
+from cs_markdown_editor.utils.segment_helpers import split_seg_for_display
 from cs_markdown_editor.views.editor._contracts import InlineFormatEnv
 from cs_markdown_editor.views.editor._helpers import editable_line
 
 # 高频编辑路径用原子化重解析（仅触发 1 次 observable 通知）
 _reparse_atomic = parser.reparse_line_atomic
+
+# 行内格式 fmt 名 → 段类型（唯一映射：插入 / 单行 toggle / 跨行 toggle 共用）
+_FMT_SEG_TYPE: dict[str, SegType] = {
+    "bold": SegType.STRONG,
+    "italic": SegType.EMPHASIS,
+    "highlight": SegType.HIGHLIGHT,
+    "strike": SegType.STRIKE,
+    "code": SegType.CODESPAN,
+    "inline_math": SegType.INLINE_MATH,
+}
+
+# 多行行内格式跳过的结构行：围栏岛屿之外的整块结构（元数据 / 分隔线）
+_INLINE_PROTECTED_BLOCKS: tuple[BlockType, ...] = (BlockType.FRONTMATTER, BlockType.HR)
+
+
+def _block_prefix_len(line: Line) -> int:
+    """行首块级前缀段（标题 / 列表 / 引用标记）的长度。"""
+    if line.segments and line.segments[0].seg_type in (
+        SegType.HEADING_PREFIX,
+        SegType.LIST_PREFIX,
+        SegType.QUOTE_PREFIX,
+    ):
+        return len(line.segments[0].raw)
+    return 0
+
+
+def _inline_skipped_line(line: Line) -> bool:
+    """跨行行内格式跳过的结构行：围栏岛屿 / 元数据 / 分隔线。"""
+    return _is_fence(line) or line.block_type in _INLINE_PROTECTED_BLOCKS
+
+
+def _selected_content_span(line: Line, a_off: int, b_off: int) -> tuple[int, int] | None:
+    """把行 raw 区间收紧为实际选中可见内容的首尾 raw 偏移。
+
+    基于 ``split_seg_for_display`` 的 marker / 内容划分：跳过块级前缀、行内语法
+    标记（``**`` / ``==`` / 链接括号与 URL 等），只保留落在区间内的可见内容。
+    用于跨行选区逐行取内容边界——避免把上一轮包裹留下的折叠标记（如 `**aa**`
+    行尾的 `**`）当作选中内容再次包裹，导致嵌套语法改坏。
+    选区只覆盖标记或无可见内容时返回 None。
+    """
+    raw = _line_raw(line)
+    joined = "".join(seg.raw for seg in line.segments)
+    lead = raw.find(joined) if joined else 0
+    if lead < 0:
+        lead = 0
+    acc = lead
+    first: int | None = None
+    last: int | None = None
+    for seg in line.segments:
+        for text, is_marker in split_seg_for_display(seg):
+            p_start = acc
+            p_end = acc + len(text)
+            acc = p_end
+            if is_marker or not text:
+                continue
+            lo = max(a_off, p_start)
+            hi = min(b_off, p_end)
+            if lo < hi:
+                if first is None:
+                    first = lo
+                last = hi
+    if first is None or last is None or last <= first:
+        return None
+    return first, last
+
+
+def selection_line_ranges(
+    lines: list[Line], sel: tuple[int, int, int, int] | None
+) -> list[tuple[int, int, int]]:
+    """把向外选区拆成可包裹的行内内容区间 ``[(li, start, end), ...]``（纯函数）。
+
+    - 单行选区：原样返回选区偏移（保持既有单行包裹 / toggle 行为不变）；
+    - 跨行选区：首行取 ``[a_off, 行尾]``、中间行取整行内容、末行取 ``[行首, b_off]``，
+      再用 ``_selected_content_span`` 收紧到实际选中的可见内容（跳过块级前缀与
+      折叠语法标记，避免把上一轮包裹的 ``**`` / ``==`` 再包进去）；
+    - 跳过围栏岛屿 / 元数据 / 分隔线、空区间与只覆盖标记 / 前缀的区间。
+    """
+    if sel is None:
+        return []
+    a_li, a_off, b_li, b_off = sel
+    if (a_li, a_off) > (b_li, b_off):
+        a_li, a_off, b_li, b_off = b_li, b_off, a_li, a_off
+    n = len(lines)
+    if not (0 <= a_li < n) or not (0 <= b_li < n):
+        return []
+    if a_li == b_li:
+        line = lines[a_li]
+        if _inline_skipped_line(line):
+            return []
+        raw = _line_raw(line)
+        a = max(0, min(a_off, len(raw)))
+        b = max(a, min(b_off, len(raw)))
+        return [(a_li, a, b)] if b > a else []
+    ranges: list[tuple[int, int, int]] = []
+    for li in range(a_li, b_li + 1):
+        line = lines[li]
+        if _inline_skipped_line(line):
+            continue
+        raw = _line_raw(line)
+        raw_len = len(raw)
+        content_start = min(_block_prefix_len(line), raw_len)
+        if li == a_li:
+            start = max(a_off, content_start)
+            end = raw_len
+        elif li == b_li:
+            start = content_start
+            end = min(max(b_off, 0), raw_len)
+        else:
+            start = content_start
+            end = raw_len
+        start = max(0, min(start, raw_len))
+        end = max(start, min(end, raw_len))
+        if start == content_start:
+            while start < end and raw[start] in " \t":
+                start += 1
+        if end == raw_len:
+            while end > start and raw[end - 1] in " \t":
+                end -= 1
+        span = _selected_content_span(line, start, end)
+        if span is not None:
+            ranges.append((li, span[0], span[1]))
+    return ranges
 
 
 def _find_seg_for_range(
@@ -49,6 +172,86 @@ def _find_seg_for_range(
     return None, None, None
 
 
+def is_format_wrapped(
+    line: Line, a_off: int, b_off: int, seg_type: SegType
+) -> bool:
+    """选区 [a_off, b_off] 是否落在同一已含目标格式的段内（toggle unwrap 判定）。
+
+    基于 Segment.marks 判断（避免 ``*`` 与 ``**``、``~`` 与 ``~~`` 子串误匹配）：
+    段 marks 含目标 seg_type（或段类型就是它：行内代码 / 行内公式这类单一包裹段
+    marks 为空、类型即自身）且段 raw 的前后缀结构与之匹配。工具条激活态与
+    跨行「全部已包裹才整体取消」共用这一口径。
+    """
+    seg_idx, _seg_start, _seg_end = _find_seg_for_range(line, a_off, b_off)
+    if seg_idx is None:
+        return False
+    cur_seg = line.segments[seg_idx]
+    cur_marks = (cur_seg.marks if cur_seg else None) or ()
+    if seg_type not in cur_marks and cur_seg.seg_type != seg_type:
+        return False
+    marks_list = list(cur_marks) if cur_marks else [seg_type]
+    prefix_str = "".join(WRAP_SYNTAX[m][0] for m in marks_list)
+    suffix_str = "".join(WRAP_SYNTAX[m][1] for m in reversed(marks_list))
+    seg_raw = cur_seg.raw
+    return (
+        seg_raw.startswith(prefix_str)
+        and seg_raw.endswith(suffix_str)
+        and len(seg_raw) >= len(prefix_str) + len(suffix_str)
+    )
+
+
+def _unwrap_plan(
+    line: Line, a_off: int, b_off: int, seg_type: SegType
+) -> tuple[str, int, int] | None:
+    """计算取消该格式包裹后的 ``(new_raw, new_content_start, new_content_end)``。
+
+    选区不在已包裹的同段内（或段 raw 结构与 marks 不符）返回 None。
+    段 raw 结构 = prefix(所有 marks open 拼接) + content + suffix(close 逆序)。
+    """
+    if not is_format_wrapped(line, a_off, b_off, seg_type):
+        return None
+    seg_idx, seg_start, seg_end = _find_seg_for_range(line, a_off, b_off)
+    assert seg_idx is not None
+    cur_seg = line.segments[seg_idx]
+    cur_marks = cur_seg.marks or ()
+    marks_list = list(cur_marks) if cur_marks else [seg_type]
+    mark_idx = marks_list.index(seg_type)
+    seg_raw = cur_seg.raw
+    prefix_lens = [len(WRAP_SYNTAX[m][0]) for m in marks_list]
+    prefix_total = sum(prefix_lens)
+    prefix_before = sum(prefix_lens[:mark_idx])
+    prefix_mark_len = prefix_lens[mark_idx]
+    rev_idx = len(marks_list) - 1 - mark_idx
+    suffix_lens = [len(WRAP_SYNTAX[m][1]) for m in reversed(marks_list)]
+    suffix_total = sum(suffix_lens)
+    suffix_before = sum(suffix_lens[:rev_idx])
+    suffix_mark_len = suffix_lens[rev_idx]
+
+    content = seg_raw[prefix_total:len(seg_raw) - suffix_total]
+    # 新 prefix：跳过第 mark_idx 层
+    new_prefix = (seg_raw[:prefix_before]
+                  + seg_raw[prefix_before + prefix_mark_len:prefix_total])
+    # 新 suffix：跳过第 rev_idx 层（reversed 序列中位置）
+    suffix_start = len(seg_raw) - suffix_total
+    new_suffix = (seg_raw[suffix_start:suffix_start + suffix_before]
+                  + seg_raw[suffix_start + suffix_before + suffix_mark_len:])
+    new_raw = _line_raw(line)
+    new_raw = new_raw[:seg_start] + new_prefix + content + new_suffix + new_raw[seg_end:]
+    new_content_start = seg_start + len(new_prefix)
+    return new_raw, new_content_start, new_content_start + len(content)
+
+
+def _wrap_plan(
+    line: Line, a_off: int, b_off: int, wrap_open: str, wrap_close: str
+) -> tuple[str, int, int]:
+    """计算添加包裹标记后的 ``(new_raw, new_content_start, new_content_end)``。"""
+    raw = _line_raw(line)
+    selected = raw[a_off:b_off]
+    new_raw = raw[:a_off] + wrap_open + selected + wrap_close + raw[b_off:]
+    ol = len(wrap_open)
+    return new_raw, a_off + ol, a_off + ol + len(selected)
+
+
 def _compute_wrap_toggle(
     line: Line, a_off: int, b_off: int, seg_type: SegType,
     wrap_open: str, wrap_close: str,
@@ -63,56 +266,12 @@ def _compute_wrap_toggle(
 
     返回 (new_raw, (a_li, a_off, b_li, b_off))，调用方负责 reparse 与 set_outward_sel。
     """
-    raw = _line_raw(line)
-    selected = raw[a_off:b_off]
-    ol = len(wrap_open)
     a_li = 0  # 调用方在闭包内重写为真实 a_li；此处仅占位保持元组形状
-
-    seg_idx, seg_start, seg_end = _find_seg_for_range(line, a_off, b_off)
-    cur_seg = line.segments[seg_idx] if seg_idx is not None else None
-    cur_marks = (cur_seg.marks if cur_seg else None) or ()
-    # 行内代码 `x` / 行内公式 $x$：marks 为空、seg_type 即自身 → 同样算「已包裹」的一层
-    in_marks = seg_type in cur_marks or (
-        cur_seg is not None and cur_seg.seg_type == seg_type
-    )
-
-    if cur_seg is not None and in_marks:
-        # Unwrap：段 raw 结构 = prefix(所有 marks open 拼接) + content +
-        # suffix(所有 marks close 拼接, reversed 顺序)。移除第 mark_idx 层。
-        marks_list = list(cur_marks) if cur_marks else [seg_type]
-        mark_idx = marks_list.index(seg_type)
-        prefix_str = "".join(WRAP_SYNTAX[m][0] for m in marks_list)
-        suffix_str = "".join(WRAP_SYNTAX[m][1] for m in reversed(marks_list))
-        seg_raw = cur_seg.raw
-        # 安全检查：段 raw 与 marks 一致才 unwrap，否则回退 wrap
-        if (seg_raw.startswith(prefix_str) and seg_raw.endswith(suffix_str)
-                and len(seg_raw) >= len(prefix_str) + len(suffix_str)):
-            prefix_lens = [len(WRAP_SYNTAX[m][0]) for m in marks_list]
-            prefix_total = sum(prefix_lens)
-            prefix_before = sum(prefix_lens[:mark_idx])
-            prefix_mark_len = prefix_lens[mark_idx]
-            rev_idx = len(marks_list) - 1 - mark_idx
-            suffix_lens = [len(WRAP_SYNTAX[m][1]) for m in reversed(marks_list)]
-            suffix_total = sum(suffix_lens)
-            suffix_before = sum(suffix_lens[:rev_idx])
-            suffix_mark_len = suffix_lens[rev_idx]
-
-            content = seg_raw[prefix_total:len(seg_raw) - suffix_total]
-            # 新 prefix：跳过第 mark_idx 层
-            new_prefix = (seg_raw[:prefix_before]
-                          + seg_raw[prefix_before + prefix_mark_len:prefix_total])
-            # 新 suffix：跳过第 rev_idx 层（reversed 序列中位置）
-            suffix_start = len(seg_raw) - suffix_total
-            new_suffix = (seg_raw[suffix_start:suffix_start + suffix_before]
-                          + seg_raw[suffix_start + suffix_before + suffix_mark_len:])
-            new_seg_raw = new_prefix + content + new_suffix
-            new_raw = raw[:seg_start] + new_seg_raw + raw[seg_end:]
-            new_content_start = seg_start + len(new_prefix)
-            return new_raw, (a_li, new_content_start, a_li, new_content_start + len(content))
-
-    # Wrap（含回退）：在选区外侧添加标记，选区保持在内容上
-    new_raw = raw[:a_off] + wrap_open + selected + wrap_close + raw[b_off:]
-    return new_raw, (a_li, a_off + ol, a_li, a_off + ol + len(selected))
+    plan = _unwrap_plan(line, a_off, b_off, seg_type)
+    if plan is None:
+        plan = _wrap_plan(line, a_off, b_off, wrap_open, wrap_close)
+    new_raw, new_a, new_b = plan
+    return new_raw, (a_li, new_a, a_li, new_b)
 
 
 def build_inline_format(ctx: InlineFormatEnv):
@@ -152,14 +311,7 @@ def build_inline_format(ctx: InlineFormatEnv):
             ctx.mark_dirty()
             ctx.set_cursor(li, off + 1)  # 光标落在 [ 后（text 位置）
             return
-        seg_type = {
-            "bold": SegType.STRONG,
-            "italic": SegType.EMPHASIS,
-            "highlight": SegType.HIGHLIGHT,
-            "strike": SegType.STRIKE,
-            "code": SegType.CODESPAN,
-            "inline_math": SegType.INLINE_MATH,
-        }.get(fmt)
+        seg_type = _FMT_SEG_TYPE.get(fmt)
         if seg_type is None:
             return
         wrap = WRAP_SYNTAX.get(seg_type, ("", ""))[0]
@@ -186,8 +338,66 @@ def build_inline_format(ctx: InlineFormatEnv):
         diagnostics.mark("行内格式", 格式=fmt, 模式="光标", 行=cur.li, 偏移=off)
         insert_inline_at(fmt, cur.li, off)
 
+    def _apply_multiline_wrap(fmt: str, sel: tuple[int, int, int, int]) -> None:
+        """跨行 outward 选区：对覆盖的每一行选中区间应用行内格式。
+
+        - 行内语法（bold / italic / highlight / strike / code / inline_math）
+          统一 toggle：所有目标行区间都已带该格式 → 逐行取消；否则只给未带格式的
+          行加上（已带格式的行保持不变，避免重复嵌套）；
+        - 链接：逐行包裹 ``[文本]()``，选区保持在文本上；
+        - 围栏块 / 元数据 / 分隔线 / 空区间跳过，块级前缀不参与包裹；
+        - 多行修改合并为一次快照（单次撤销）与一次重渲染，选区端点按各行的
+          包裹 / 取消结果平移（保持归一化方向）。
+        """
+        lines = ctx.document.lines
+        ranges = selection_line_ranges(lines, sel)
+        if not ranges:
+            return
+        a_li, a_off, b_li, b_off = sel
+        plans: dict[int, tuple[str, int, int]] = {}
+        if fmt == "link":
+            for li, start, end in ranges:
+                raw = _line_raw(lines[li])
+                selected = raw[start:end]
+                new_raw = raw[:start] + f"[{selected}]()" + raw[end:]
+                plans[li] = (new_raw, start + 1, start + 1 + len(selected))
+        else:
+            seg_type = _FMT_SEG_TYPE.get(fmt)
+            if seg_type is None:
+                return
+            wrap_open, wrap_close = WRAP_SYNTAX.get(seg_type, ("", ""))
+            unwrap_plans: dict[int, tuple[str, int, int]] = {}
+            for li, start, end in ranges:
+                plan = _unwrap_plan(lines[li], start, end, seg_type)
+                if plan is not None:
+                    unwrap_plans[li] = plan
+            all_wrapped = len(unwrap_plans) == len(ranges)
+            for li, start, end in ranges:
+                if all_wrapped:
+                    plans[li] = unwrap_plans[li]
+                elif li in unwrap_plans:
+                    continue  # 已带该格式的行保持不变
+                else:
+                    plans[li] = _wrap_plan(lines[li], start, end, wrap_open, wrap_close)
+        if not plans:
+            return
+        new_sel = (
+            a_li,
+            plans[a_li][1] if a_li in plans else a_off,
+            b_li,
+            plans[b_li][2] if b_li in plans else b_off,
+        )
+        ctx.push_history()
+        ctx.undo_push_pending.current = True
+        for li, (new_raw, _na, _nb) in plans.items():
+            _reparse_atomic(lines[li], new_raw, notify=False)
+        ctx.document.notify()
+        ctx.mark_dirty()
+        ctx.set_outward_sel(new_sel)
+        ctx.set_nav_seq(ctx.nav_seq + 1)
+
     def _apply_outward_wrap(fmt: str):
-        """渲染态 outward 选区 toggle 行内格式（仅同段选区）。
+        """渲染态 outward 选区 toggle 行内格式（单行 / 跨行）。
 
         Typora 式 toggle：
         - 选区已包裹同类型标记 → 取消标记（unwrap），保持选区
@@ -200,9 +410,12 @@ def build_inline_format(ctx: InlineFormatEnv):
         a_li, a_off, b_li, b_off = sel
         if (a_li, a_off) > (b_li, b_off):
             a_li, a_off, b_li, b_off = b_li, b_off, a_li, a_off
-        if a_li != b_li:
+        if not (0 <= a_li < len(ctx.document.lines)) or not (
+            0 <= b_li < len(ctx.document.lines)
+        ):
             return
-        if not (0 <= a_li < len(ctx.document.lines)):
+        if a_li != b_li:
+            _apply_multiline_wrap(fmt, (a_li, a_off, b_li, b_off))
             return
         line = ctx.document.lines[a_li]
         if _is_fence(line):
@@ -237,14 +450,7 @@ def build_inline_format(ctx: InlineFormatEnv):
             ctx.set_cursor(a_li, a_off + 3 + len(selected))
             return
 
-        seg_type = {
-            "bold": SegType.STRONG,
-            "italic": SegType.EMPHASIS,
-            "highlight": SegType.HIGHLIGHT,
-            "strike": SegType.STRIKE,
-            "code": SegType.CODESPAN,
-            "inline_math": SegType.INLINE_MATH,
-        }.get(fmt)
+        seg_type = _FMT_SEG_TYPE.get(fmt)
         if seg_type is None:
             return
         wrap_open, wrap_close = WRAP_SYNTAX.get(seg_type, ("", ""))

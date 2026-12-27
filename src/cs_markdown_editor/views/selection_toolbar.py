@@ -7,9 +7,11 @@
 - 位置：贴在选区首行上方（水平以选中区间中心对齐，并钳在视口内）；上方放不下
   时改放选区首行下方。位置只由纯函数 `place_selection_toolbar` 决定，可单测复算。
 - 按钮：剪贴板三件套（剪切 / 复制 / 粘贴）+ 常用行内语法（加粗 / 斜体 / 删除线 /
-  高亮 / 行内代码 / 行内公式 / 链接）。每一项是一条纯数据 `SelectionToolItem`
+  高亮 / 行内代码 / 行内公式 / 链接 / 左对齐 / 右对齐 / 两端对齐 / 居中对齐）。
+  每一项是一条纯数据 `SelectionToolItem`
   （`SELECTION_TOOLBAR_ITEMS` 是唯一真源：UI 构造、总宽计算、测试共用）。
-  - 行内语法按钮带**激活态**：选区已带该格式时点亮（再点一次即取消，toggle）。
+  - 行内语法按钮带**激活态**：选区已带该格式时点亮（再点一次即取消，toggle）；
+    跨行选区同样可用，对选区内每行逐行包裹 / 取消（详见 _inline_format）。
   - tooltip = 动作名 + 当前键位（`views.toolbar.shortcut_tip` 统一口径，随改键同步）。
 - 视觉：与文档内搜索浮层同一套浮层语言 —— 主题 surface 底 + 1px 描边 +
   `Radius.XL` 圆角 + `Elevation.OVERLAY` 阴影；图标按钮复用 `_compact_btn`
@@ -84,6 +86,27 @@ SELECTION_TOOLBAR_ITEMS: tuple[SelectionToolItem, ...] = (
     SelectionToolItem("code", ui.Icons.CODE, "行内代码", "format_code", "format"),
     SelectionToolItem("inline_math", ui.Icons.FUNCTIONS, "行内公式", "format_inline_math", "format"),
     SelectionToolItem("link", ui.Icons.LINK, "链接", "format_link", "format"),
+    # 块级文本对齐容器（::: center ... :::）：左 / 右 / 两端 / 居中
+    SelectionToolItem(
+        "align_left", ui.Icons.FORMAT_ALIGN_LEFT, "左对齐", "format_align_left", "format"
+    ),
+    SelectionToolItem(
+        "align_right", ui.Icons.FORMAT_ALIGN_RIGHT, "右对齐", "format_align_right", "format"
+    ),
+    SelectionToolItem(
+        "align_justify",
+        ui.Icons.FORMAT_ALIGN_JUSTIFY,
+        "两端对齐",
+        "format_align_justify",
+        "format",
+    ),
+    SelectionToolItem(
+        "align_center",
+        ui.Icons.FORMAT_ALIGN_CENTER,
+        "居中对齐",
+        "format_align_center",
+        "format",
+    ),
 )
 
 # 行内语法键（fmt 名，与 apply_inline_format 入参一致）：激活态计算只认这些
@@ -157,7 +180,6 @@ def SelectionToolbar(
     top: float,
     width: int,
     active: tuple[str, ...],
-    formats_enabled: bool,
     on_action: Callable[[str], None],
     shortcut_mgr: ShortcutManager | None = None,
     theme_mode: ui.ThemeMode | None = None,
@@ -165,8 +187,6 @@ def SelectionToolbar(
     """选区悬浮工具条（纯受控组件：位置 / 可见性 / 激活态由父层算好传入）。
 
     visible=False 时整条浮层不可见（零命中）——不挡编辑区点击与滚动。
-    formats_enabled=False（呷行选区，行内语法无法统一包裹）：行内语法按钮置灰，
-    剪贴板三件套仍可用。
     """
     c = get_colors(theme_mode)
     is_dark = theme_mode == ui.ThemeMode.DARK
@@ -177,16 +197,14 @@ def SelectionToolbar(
                 ui.Container(width=TOOLBAR_DIVIDER_W, height=TOOLBAR_DIVIDER_H, bgcolor=c.border)
             )
         tip = shortcut_tip(shortcut_mgr, item.label, item.action_id)
-        disabled = item.kind == "format" and not formats_enabled
         controls.append(
             _compact_btn(
                 item.icon,
-                f"{tip}（仅支持单行选区）" if disabled else tip,
+                tip,
                 lambda e, key=item.key: on_action(key),
                 c,
                 box=TOOLBAR_BTN,
                 active=item.key in active,
-                disabled=disabled,
             )
         )
     return ui.Container(

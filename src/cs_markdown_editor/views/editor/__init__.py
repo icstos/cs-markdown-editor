@@ -38,6 +38,7 @@ from cs_markdown_editor.core.history import EditHistory
 from cs_markdown_editor.models.document import BlockType, Document, SegType
 from cs_markdown_editor.styles import _current_colors
 from cs_markdown_editor.utils.line_index import LineIndex
+from cs_markdown_editor.views import _align_fence
 from cs_markdown_editor.views._row_cache import RowCache
 from cs_markdown_editor.views.editor._actions import build_actions
 from cs_markdown_editor.views.editor._blocks import build_blocks
@@ -264,6 +265,11 @@ def MarkdownEditor(
     # show_toolbar prop:None 时回落到 settings,False 时强制隐藏(用于右侧拆分编辑器)
     show_toolbar = show_toolbar if show_toolbar is not None else settings.get("show_toolbar", True)
     word_wrap = settings.get("word_wrap", True)
+    # 扩展语法开关签名（含文本对齐）：切换扩展语法后对齐布局变化，
+    # 需清空按旧布局算出的拖拽命中 / 行高缓存（行视图本身由 extensions_sig prop 失效）
+    _extensions_layout_sig = parser.extensions_signature(
+        parser.extensions_from_settings(settings)
+    )
 
     # ============ diff 标记的分流（块级 vs 代码行级）============
     # 纯文本文档整篇只有一个文档行（`parser.plain`）：块级 diff 染色只能把整个文件
@@ -789,8 +795,39 @@ def MarkdownEditor(
     #   line_heights_ref 仍有旧实测高度,_line_built()=True 直接聚焦,无需延迟重试。
     ui.use_effect(focus_cbs["focus_cursor_field"], [cursor_li, nav_seq, focus_seq, word_wrap, viewport_w])
 
-    # ============ use_effect:文档行数变化时清空行高缓存 ============
-    ui.use_effect(scroll_cbs["reset_line_heights"], [len(document.lines), word_wrap, viewport_w])
+    # 收起的对齐容器分隔行集合签名：分隔行在「收起（0 高、无行控件）」与「展开
+    # （光标在行上 → 正常行高）」之间切换时，行高缓存里的旧实测值 / 偏移前缀和 /
+    # LineLayoutCache 全部要作废（与行数 / 换行宽度 / 扩展语法开关变化同一路径）。
+    # 集合只在光标进出分隔行、该行出现搜索命中 / diff 标记时变化，常规光标移动
+    # （内容行之间）不触发，不付出整表重算成本。
+    _compact_fence_sig = (
+        ()
+        if effective_raw_mode
+        else _align_fence.compact_fence_indices(
+            document.lines,
+            cursor_li=cursor_li,
+            diff_marks=ctx.diff_marks,
+            search_hits=ctx.search_hits,
+            secondary_cursor_lines=[sc[0] for sc in (ctx.secondary_cursors or ())],
+            in_diff_view=(
+                ctx.diff_marks is not None
+                or ctx.diff_gaps is not None
+                or bool(ctx.diff_side)
+            ),
+        )
+    )
+
+    # ============ use_effect:文档行数 / 换行 / 对齐收起集变化时清空行高缓存 ============
+    ui.use_effect(
+        scroll_cbs["reset_line_heights"],
+        [
+            len(document.lines),
+            word_wrap,
+            viewport_w,
+            _extensions_layout_sig,
+            _compact_fence_sig,
+        ],
+    )
 
     # ============ use_effect:侧边栏拖拽结束后同步 viewport_w ============
     # 拖拽中 _on_content_resize 跳过了 set_viewport_w(page.sidebar_dragging=True,
@@ -1231,9 +1268,6 @@ def MarkdownEditor(
                             top=_tb_props.top if _tb_props is not None else 0.0,
                             width=_tb_props.width if _tb_props is not None else toolbar_width(),
                             active=_tb_props.active if _tb_props is not None else (),
-                            formats_enabled=(
-                                _tb_props.formats_enabled if _tb_props is not None else False
-                            ),
                             on_action=_tb_stable["on_action"],
                             shortcut_mgr=shortcut_mgr,
                             theme_mode=theme_mode,

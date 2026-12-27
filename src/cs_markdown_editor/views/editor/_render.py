@@ -63,11 +63,13 @@ from collections.abc import Callable
 from typing import Any
 
 from cs_markdown_editor.models.document import BlockType
+from cs_markdown_editor.parser.block import apply_text_align_context
 from cs_markdown_editor.parser.options import (
     extensions_from_settings,
     extensions_signature,
 )
 from cs_markdown_editor.services.frontmatter import presets_from_settings
+from cs_markdown_editor.views import _align_fence
 from cs_markdown_editor.views._block_frame import line_key
 from cs_markdown_editor.views._editor_helpers import _outward_eol_selected
 from cs_markdown_editor.views.editor._helpers import _build_diff_gap
@@ -217,8 +219,35 @@ def build_line_controls(
     frontmatter_presets = presets_from_settings(ctx.settings)
     # 前置元数据属性卡默认收起（settings.frontmatter_collapsed，缺省开启）
     frontmatter_collapsed = bool(ctx.settings.get("frontmatter_collapsed", True))
-    # 扩展语法失效签名（上标/下标开关）：作为 LineView/TableView 的 memo 触发 prop
-    extensions_sig = extensions_signature(extensions_from_settings(ctx.settings))
+    # 扩展语法失效签名（上标/下标/文本对齐开关）：作为 LineView/TableView 的 memo 触发 prop
+    _ext_obj = extensions_from_settings(ctx.settings)
+    extensions_sig = extensions_signature(_ext_obj)
+    # 块级文本对齐容器上下文：编辑任何行（尤其分隔行）后整篇重算，内容行的
+    # 生效对齐写入 line.text_align / 分隔行写入 block_type / align_* 字段。
+    apply_text_align_context(document.lines, extensions=_ext_obj)
+    # 对齐容器分隔行（渲染态收起判定）：收起的行不产生行控件（不占行），
+    # 对齐提示由块首内容行左侧对齐槽的轻量图标承担（见 views/_align_fence）。
+    # diff 对比视图判定：对比编辑器总是传入 diff_marks / diff_gaps 字典（可能为空）
+    # 或 diff_side；普通编辑器两者为 None。对比视图里对齐分隔行不收起（保持左右
+    # 两侧逐行对齐与差异底色可见）。
+    _in_diff_view = diff_marks is not None or diff_gaps is not None or bool(diff_side)
+    _secondary_lines = [sc[0] for sc in (secondary_cursors or [])]
+
+    def _compact_align_fence_at(li: int) -> bool:
+        if not (0 <= li < len(document.lines)):
+            return False
+        ln = document.lines[li]
+        if ln.block_type != BlockType.ALIGN_FENCE:
+            return False
+        return _align_fence.is_compact_fence(
+            ln,
+            is_active=(cursor_li == li),
+            partner_active=(getattr(ln, "align_partner", -1) == cursor_li),
+            diff_mark=(diff_marks or {}).get(li),
+            search_hits=(ctx.search_hits or {}).get(li),
+            has_secondary_cursor=(li in _secondary_lines),
+            in_diff_view=_in_diff_view,
+        )
 
     win_lo, win_hi = resolve_window(document, window)
 
@@ -239,6 +268,11 @@ def build_line_controls(
         is_act = cursor_li == i and cursor_li is not None
         # diff 行级标记：从 diff_marks 字典取当前行标记（None=普通行）
         _diff_mark = diff_marks.get(i) if diff_marks else None
+        if _compact_align_fence_at(i):
+            # 收起的对齐容器分隔行（渲染态不占行）：不产生列表项；对齐提示由对齐块
+            # 首条内容行左侧对齐槽里的轻量图标承担（下方 LineView 的 align_mark）。
+            i += 1
+            continue
         if line.block_type == BlockType.TABLE:
             table_start = i
             while (
@@ -312,6 +346,27 @@ def build_line_controls(
                 "theme_mode": theme_mode,
                 # 扩展语法失效 prop：切换上标/下标开关时重渲染（内部不读取）
                 "extensions_sig": extensions_sig,
+                # 块级文本对齐上下文签名（内容行生效对齐 / 分隔行角色）：上下文变化时让 memo 失效
+                "align_sig": (
+                    f"{line.text_align}|{line.align_role}|{line.align_kind}|"
+                    f"{line.align_colons}|{line.align_empty}|{line.align_partner}"
+                ),
+                # 配对分隔行被激活（光标在容器另一条语法行上）→ 本行也展开显示源码，
+                # 容器语法成对完整可见（line_view 防御分支 / 渲染判定用）。
+                "align_partner_current": (
+                    getattr(line, "align_partner", -1) == cursor_li
+                ),
+                # 左侧对齐槽内的对齐图标类型（对齐块首行 = 紧邻的开头分隔行声明的
+                # 对齐方式；其余为 ""）：图标只在槽顶显示，点击激活该开头分隔行。
+                "align_mark": _align_fence.gutter_mark_kind(
+                    document.lines,
+                    i,
+                    cursor_li=cursor_li,
+                    diff_marks=diff_marks,
+                    search_hits=ctx.search_hits,
+                    secondary_cursor_lines=_secondary_lines,
+                    in_diff_view=_in_diff_view,
+                ),
                 "on_cursor_change": ctx.handle_char_input if is_act else None,
                 "on_cursor_submit": ctx.on_submit if is_act else None,
                 "on_cursor_focus": ctx.on_cursor_focus if is_act else None,

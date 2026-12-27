@@ -81,6 +81,8 @@ def wrap_block(
     diff_mark: str | None = None,
     pad_v: int | None = None,
     highlight_current: bool = True,
+    gutter: ui.Control | None = None,
+    gutter_width: float = 0.0,
 ) -> ui.Control:
     """包一层块级容器：缩进、引用边框、当前行高亮、跳转脉冲高亮、diff 背景着色。
 
@@ -105,6 +107,11 @@ def wrap_block(
     highlight_current：是否绘制"当前行"整块底色。源码视图传 False —— 它整篇
         就是同一个逻辑行，光标在里面走动时 `is_current_line` 恒为真，整块会被
         罩上一层选中底色（与"当前行"语义完全对不上：当前行是本行，不是整篇）。
+    gutter / gutter_width：块级文本对齐容器的左侧「对齐槽」——`gutter` 是槽内容
+        （`views._align_fence.render_align_gutter` 产出的对齐图标或空占位），
+        槽宽固定 `gutter_width` px，位于引用强调条之外的块最左缘。槽宽与
+        `pixel_layout._block_padding` 的 left_pad 同源（`segment_helpers.align_gutter`），
+        保证换行 / 命中 / 光标 X 与渲染一致。不传（None）时布局与原先逐字相同。
     """
     if pad_v is None:
         # HR 行 padding 8+8（与 pixel_layout._block_padding HR 分支一致，保证光标 Y 对齐）
@@ -148,6 +155,19 @@ def wrap_block(
         pad_left = line.level * 20
     elif line.block_type == BlockType.QUOTE:
         content = _quote_wrappers(content, line, c)
+
+    # 块级文本对齐容器的左侧对齐槽：槽列固定宽 + 内容列自适应剩余宽度。
+    # 放在引用强调条之外（块最左缘）、当前行高亮之类包裹之内侧层之下。
+    if gutter is not None and gutter_width > 0:
+        content = ui.Row(
+            controls=[
+                ui.Container(content=gutter, width=gutter_width),
+                ui.Container(content=content, expand=True),
+            ],
+            spacing=0,
+            vertical_alignment=ui.CrossAxisAlignment.START,
+            width=float("inf"),
+        )
 
     kwargs: dict = {
         "key": line_key(line),

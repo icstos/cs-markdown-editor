@@ -11,6 +11,8 @@
 - is_fence(line: Line) -> bool：围栏块判断
 - line_raw(line: Line) -> str：整行 Markdown 源码
 - outer_whitespace_padding(line_raw, segments)：段拼接相对行源码仅缺首/尾空白时的剥离量
+- line_alignment(line) -> str：本行生效的块级文本对齐（left/center/right/justify，无则 ""）
+- align_gutter(line) -> float：本行左侧对齐槽宽度（px，0=不设槽；容器内正文流行才有）
 
 消除重复：原先 _PREFIX_SEGTYPES / _WRAP_CHAR / _WRAP_MAP / _WRAP_SYNTAX /
 _display_text / _seg_display_text / _split_seg_for_display 在 parser.py、
@@ -24,6 +26,7 @@ views/_editor_helpers 等无循环依赖复用（editor.py 反向导入）。
 from collections.abc import Sequence
 
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
+from cs_markdown_editor.text_align import ALIGN_GUTTER_W
 
 # 围栏岛屿块类型：自管理独立岛屿，不参与光标导航/合并/软换行
 # （CODE/MATH 走原生控件，TOC/TABLE 为占位单 vline；HR 走普通文本路径，可承载
@@ -249,3 +252,40 @@ def split_seg_for_display(
         return [(raw, False)]
 
     return [(raw, False)]
+
+
+def line_alignment(line: Line) -> str:
+    """本行生效的块级文本对齐方式（left / center / right / justify）；未对齐返回 ""。
+
+    值由块级容器语法（``::: center ... :::``）经 ``parser.block.apply_text_align_context``
+    整篇解析后写入 ``line.text_align``；围栏分隔行恒为 ""。
+    """
+    return getattr(line, "text_align", "") or ""
+
+
+#: 左侧对齐槽适用的行类型：正文流里参与文本对齐的行（代码块 / 公式 / 表格等
+#: 自管理岛屿不设槽，它们按整块排版、不随容器对齐）。
+ALIGN_GUTTER_BLOCK_TYPES: tuple[BlockType, ...] = (
+    BlockType.PARAGRAPH,
+    BlockType.HEADING,
+    BlockType.LIST_UO,
+    BlockType.LIST_O,
+    BlockType.QUOTE,
+    BlockType.BLANK,
+)
+
+
+def align_gutter(line: Line) -> float:
+    """本行左侧对齐槽宽度（px）：0 表示不设槽。
+
+    对齐容器内（``line.text_align`` 非空）的正文流行为整块统一留一条窄槽
+    （``ALIGN_GUTTER_W``），保证同一容器内各行文字起点一致；槽内只在对齐块
+    首行显示轻量对齐图标（渲染层另由 ``align_mark`` prop 提供），其余行为空占位。
+    测量侧（``pixel_layout._block_padding`` 的 left_pad）与渲染侧（``wrap_block``
+    的 gutter 列）共用本函数，保证换行 / 命中 / 光标口径一致。
+    """
+    if not getattr(line, "text_align", ""):
+        return 0.0
+    if line.block_type not in ALIGN_GUTTER_BLOCK_TYPES:
+        return 0.0
+    return float(ALIGN_GUTTER_W)

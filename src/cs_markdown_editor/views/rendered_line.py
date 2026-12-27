@@ -199,7 +199,10 @@ def RenderedLine(
             offsets = _line_raw_offsets_x(line, base, cursor_raw_offset=None)
         else:
             offsets = _get_offsets()
-        return hit_test_line_x_raw(offsets, x)
+        # 行级文本对齐：单视觉行时 offsets 相对文本区左缘，X 需扣除视觉行偏移
+        vlines = _get_vlayout()[1]
+        dx = vlines[0].offset_x if vlines else 0.0
+        return hit_test_line_x_raw(offsets, x - dx)
 
     def _pan_target_off(pos) -> tuple[int, int]:
         """根据 pan 坐标估算 (target_li, target_off)。跨行用 y 估算。
@@ -224,7 +227,7 @@ def RenderedLine(
             if text_h > 0 and 0 <= pos.y < len(vlines) * text_h:
                 vline_idx = min(int(pos.y // text_h), len(vlines) - 1)
                 vline = vlines[vline_idx]
-                local_x = pos.x
+                local_x = pos.x - vline.offset_x
                 if line.task and vline.vline_idx == 0 and line.segments:
                     prefix_raw = line.segments[0].raw
                     prefix_len = len(prefix_raw) if prefix_raw else 0
@@ -279,7 +282,7 @@ def RenderedLine(
                 int(pos.y // text_h) if text_h > 0 else 0, len(vlines) - 1
             ))
             vline = vlines[vline_idx]
-            local_x = pos.x
+            local_x = pos.x - vline.offset_x
             # 任务行 vline 0：前缀段在 offsets_x 占折叠宽度，pos.x 相对内容起点需加回
             if line.task and vline.vline_idx == 0 and line.segments:
                 prefix_raw = line.segments[0].raw

@@ -50,7 +50,9 @@ from cs_markdown_editor.utils.segment_helpers import (
     FENCE_BLOCK_TYPES,
     MONO_SEGTYPES,
     PREFIX_SEGTYPES,
+    align_gutter,
     display_text,
+    line_alignment,
     outer_whitespace_padding,
     split_seg_for_display,
 )
@@ -78,6 +80,12 @@ class VisualLine:
     end_raw: int  # 结束 raw 偏移（含）
     offsets_x: list[float]  # 行内 X，len = end_raw-start_raw+1，[0]=0.0
     width: float  # 行内最大 X（= offsets_x[-1]）
+    # 行级文本对齐（自定义对齐扩展语法）：本视觉行相对文本区左缘的水平偏移
+    # （居中 / 右对齐时 > 0）。偏移未写入 offsets_x，命中 / 光标 / 选区工具条
+    # 都要把 offset_x 与 offsets_x 相加；测量 / 换行仍用相对坐标。
+    offset_x: float = 0.0
+    # 两端对齐时给本视觉行所有字形追加的字距（px）；0 表示不加（默认 0.25 字距）。
+    letter_spacing_extra: float = 0.0
 
 
 @dataclass(slots=True)
@@ -123,6 +131,7 @@ class LineLayoutCache:
         line_height: float = 1.6,
         body_font_size: int = 16,
         fence_height: Callable[[int], float | None] | None = None,
+        zero_height: Callable[[int], bool] | None = None,
     ):
         """fence_height：围栏岛屿（代码块 / 表格 / 公式…）的**真实高度**提供者。
 
@@ -141,6 +150,9 @@ class LineLayoutCache:
         self._content_width = content_width
         self._body_font_size = body_font_size
         self._fence_height = fence_height
+        # zero_height：收起的对齐容器分隔行判定（渲染态不占行 → 布局高度 0）。
+        # 由持有一条同一判定的调用方（editor._scroll，与行高估算共用）传入。
+        self._zero_height = zero_height
 
     def _ensure_to(self, count: int) -> None:
         """按顺序补齐到前 count 行（已有结果复用，不重复测量）。"""
@@ -159,6 +171,24 @@ class LineLayoutCache:
         pad_top, pad_bottom, left_pad = _block_padding(line)
         is_fence = line.block_type in FENCE_BLOCK_TYPES
         wrap_width = _compute_wrap_width(cw, left_pad)
+        if self._zero_height is not None and self._zero_height(li):
+            # 收起的对齐容器分隔行：渲染态不占行（键位 0 高、无视觉行），
+            # 命中 / 滚动 / 选区 Y 坐标与「该行不存在」等价（落在相邻内容行上）。
+            layout = LineLayout(
+                li=li,
+                top=y_acc,
+                height=0.0,
+                text_top=y_acc,
+                text_height=text_h,
+                base_size=base,
+                left_pad=left_pad,
+                wrap_width=wrap_width,
+                visual_lines=[VisualLine(0, 0, 0, [0.0], 0.0)],
+                num_vlines=1,
+            )
+            self._layouts.append(layout)
+            self._y_acc = y_acc
+            return layout
         if is_fence:
             # 围栏岛屿：不参与换行，占位单 vline
             visual_lines = [VisualLine(0, 0, 0, [0.0], 0.0)]
@@ -211,7 +241,7 @@ class LineLayoutCache:
             return (0.0, 0.0, layout.text_height)
         local_off = raw_off - vline.start_raw
         local_off = max(0, min(local_off, len(vline.offsets_x) - 1))
-        x = vline.offsets_x[local_off]
+        x = vline.offsets_x[local_off] + vline.offset_x
         y = vline.vline_idx * layout.text_height
         return (x, y, layout.text_height)
 
@@ -271,7 +301,7 @@ class LineLayoutCache:
         else:
             vline_idx = max(0, min(int(local_y // text_h), layout.num_vlines - 1))
         vline = layout.visual_lines[vline_idx]
-        local_off = hit_test_line_x_raw(vline.offsets_x, local_x)
+        local_off = hit_test_line_x_raw(vline.offsets_x, local_x - vline.offset_x)
         raw_off = vline.start_raw + local_off
         return (layout.li, raw_off)
 
@@ -280,23 +310,26 @@ def _block_padding(line: Line) -> tuple[float, float, float]:
     """返回 (pad_top, pad_bottom, left_pad)，与 _wrap_block / 行渲染的实际占位一致。
 
     left_pad = 文本区左起点的总内缩（换行宽度用 content_width - left_pad）：
+    - 对齐槽：``align_gutter(line)``（对齐容器内正文行的左侧窄槽，见 segment_helpers）；
     - 列表：level * 20（_wrap_block 的 padding-left）；
     - 任务列表：再 + TASK_GUTTER（复选框列 + 列后间距，文本在 Checkbox 之后开始）；
     - 引用：每层 12(padding) + 3(强调条边框)。
-    漏算任务复选框或引用边框会让换行宽度大于真实文本区宽，行尾字符溢出被裁。
+    漏算任务复选框、引用边框或对齐槽会让换行宽度大于真实文本区宽，行尾字符溢出被裁，
+    点击 / 光标 X 也会相对渲染层偏移。
     """
+    gutter = align_gutter(line)
     if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
-        left = (line.level or 0) * _LIST_INDENT
+        left = gutter + (line.level or 0) * _LIST_INDENT
         if line.task:
             left += TASK_GUTTER
         return (_PAD_V, _PAD_V, left)
     if line.block_type == BlockType.QUOTE:
-        return (_PAD_V, _PAD_V, (line.level or 1) * _QUOTE_INDENT)
+        return (_PAD_V, _PAD_V, gutter + (line.level or 1) * _QUOTE_INDENT)
     if line.block_type == BlockType.HR:
         return (8.0, 8.0, 0.0)
     # 围栏岛屿（CODE/TABLE/MATH/TOC）：pixel_layout 用估算占位高度，
     # 实际高度由原生编辑器决定。hit_test 主要服务普通行，围栏块点击由原生控件处理。
-    return (_PAD_V, _PAD_V, 0.0)
+    return (_PAD_V, _PAD_V, gutter)
 
 
 def _compute_wrap_width(content_width: float, left_pad: float) -> float:
@@ -525,6 +558,57 @@ def _make_visual_line(vline_idx: int, start: int, end: int, offsets_x: list[floa
     return VisualLine(vline_idx, start, end, sub, sub[-1] if sub else 0.0)
 
 
+def _apply_line_alignment(
+    visual_lines: list[VisualLine], line: Line, wrap_width: float
+) -> None:
+    """把行级文本对齐（左 / 右 / 居中 / 两端）落到视觉行布局上（就地修改）。
+
+    - 左对齐：与原行为完全一致（offset_x=0）。
+    - 右对齐：每条视觉行右移 ``wrap_width - width``。
+    - 居中：每条视觉行右移一半余量。
+    - 两端对齐：非末视觉行把余量按字形均摊成额外字距（``letter_spacing_extra``，
+      渲染层给 span style 加字距，offsets_x 同步按字形累加，保证光标 / 命中一致）；
+      末行保持左对齐（CSS `text-align: justify` 语义）。
+    无限宽（不换行）或宽度未知时不做偏移。
+    """
+    align = line_alignment(line)
+    if not align or not visual_lines:
+        return
+    if wrap_width == float("inf") or wrap_width <= 0:
+        return
+    total = len(visual_lines)
+    for vline in visual_lines:
+        if align == "center":
+            vline.offset_x = max(0.0, (wrap_width - vline.width) / 2.0)
+        elif align == "right":
+            vline.offset_x = max(0.0, wrap_width - vline.width)
+        elif align == "justify":
+            if vline.vline_idx >= total - 1:
+                continue
+            extra = wrap_width - vline.width
+            if extra <= 0:
+                continue
+            glyph_count = sum(
+                1
+                for i in range(1, len(vline.offsets_x))
+                if vline.offsets_x[i] > vline.offsets_x[i - 1]
+            )
+            if glyph_count <= 0:
+                continue
+            extra_per_glyph = extra / glyph_count
+            adjusted: list[float] = [vline.offsets_x[0]]
+            seen = 0
+            for i in range(1, len(vline.offsets_x)):
+                if vline.offsets_x[i] > vline.offsets_x[i - 1]:
+                    seen += 1
+                adjusted.append(
+                    vline.offsets_x[i] + extra_per_glyph * seen
+                )
+            vline.offsets_x = adjusted
+            vline.width = adjusted[-1]
+            vline.letter_spacing_extra = extra_per_glyph
+
+
 def _line_visual_layout(
     line: Line,
     base: int,
@@ -560,8 +644,11 @@ def _line_visual_layout(
             break
     n = len(offsets_x) - 1
     if wrap_width <= 0 or wrap_width == float("inf") or n <= 0:
-        return [VisualLine(0, 0, n, list(offsets_x), offsets_x[-1] if offsets_x else 0.0)]
-    return _wrap_offsets_into_visual_lines(offsets_x, raw_text, wrap_width, min_break_off)
+        vlines = [VisualLine(0, 0, n, list(offsets_x), offsets_x[-1] if offsets_x else 0.0)]
+        return vlines
+    vlines = _wrap_offsets_into_visual_lines(offsets_x, raw_text, wrap_width, min_break_off)
+    _apply_line_alignment(vlines, line, wrap_width)
+    return vlines
 
 
 def _wrap_offsets_into_visual_lines(

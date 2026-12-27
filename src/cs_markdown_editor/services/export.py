@@ -30,6 +30,7 @@ import ui
 
 from cs_markdown_editor.parser.html import markdown_to_html
 from cs_markdown_editor.parser.options import MarkdownExtensions, active_extensions
+from cs_markdown_editor.text_align import resolve_align_states
 
 # pandoc 路径缓存（None=未检测/不可用，str=可执行路径）
 _pandoc_cache: list[str | None] = [None]
@@ -111,9 +112,42 @@ def _pandoc_extension_args(extensions: MarkdownExtensions | None = None) -> list
         disabled.append("superscript")
     if not ext.subscript:
         disabled.append("subscript")
+    if not ext.text_align:
+        # 关闭文本对齐：不启用 fenced_divs，避免 pandoc 把 ::: center 误认成容器
+        disabled.append("fenced_divs")
     if not disabled:
         return []
     return ["-f", "markdown" + "".join(f"-{name}" for name in disabled)]
+
+
+def _pandoc_aligned_markdown(
+    md_text: str, extensions: MarkdownExtensions | None = None
+) -> str:
+    """把块级文本对齐容器改写为 pandoc 可渲染的围栏 div。
+
+    自定义语法 ``::: center ... :::`` 与 pandoc 的 fenced div 同形，但 pandoc 把
+    ``center`` 当作 class（没有 text-align 样式）。这里把配对成功的开头行改写为
+    ``::: {style="text-align:center"}``（保留原冒号数量，嵌套层级不变），闭合行
+    保持原样；pandoc 输出即为带 ``text-align`` 样式的嵌套 ``<div>``。
+
+    - 关闭 ``text_align`` 开关时原样返回（由 ``_pandoc_extension_args`` 同时关闭
+      pandoc 的 fenced_divs，保持字面文本语义）；
+    - 未配对 / 非法 / 转义 / 位于代码块 / 公式 / 元数据中的行不动。
+    """
+    ext = active_extensions() if extensions is None else extensions
+    if not ext.text_align or not md_text:
+        return md_text
+    raw_lines = md_text.split("\n")
+    states = resolve_align_states(raw_lines, enabled=True)
+    out: list[str] = []
+    for raw, state in zip(raw_lines, states):
+        if state.role == "open":
+            out.append(
+                f"{':' * state.colons} {{style=\"text-align:{state.align}\"}}"
+            )
+        else:
+            out.append(raw)
+    return "\n".join(out)
 
 
 def _run_pandoc(args: list[str], tmp_md: str) -> None:
@@ -277,7 +311,7 @@ def export_to_html(md_text: str, path: str, title: str = "文档") -> None:
     pandoc 不可用 → 回退纯 Python 渲染 + build_standalone_html 封装
     """
     pandoc = detect_pandoc()
-    tmp_md = _write_temp_md(md_text)
+    tmp_md = _write_temp_md(_pandoc_aligned_markdown(md_text))
     try:
         if pandoc:
             args = [
@@ -310,7 +344,7 @@ def export_to_docx(md_text: str, path: str) -> None:
             "请安装 pandoc：https://pandoc.org/installing.html\n"
             "Windows 可用 winget install --id JohnMacFarlane.Pandoc"
         )
-    tmp_md = _write_temp_md(md_text)
+    tmp_md = _write_temp_md(_pandoc_aligned_markdown(md_text))
     try:
         _run_pandoc([*_pandoc_extension_args(), "-o", path], tmp_md)
     finally:
@@ -338,7 +372,7 @@ def export_to_pdf(md_text: str, path: str, title: str = "文档") -> None:
             "推荐安装 wkhtmltopdf：https://wkhtmltopdf.org/downloads.html\n"
             "或安装 LaTeX 发行版（如 MiKTeX / TeX Live）"
         )
-    tmp_md = _write_temp_md(md_text)
+    tmp_md = _write_temp_md(_pandoc_aligned_markdown(md_text))
     try:
         args = [
             *_pandoc_extension_args(),

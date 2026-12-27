@@ -176,7 +176,7 @@ def _vline_off_at_x(visual_lines, vline_idx: int, x: float) -> int | None:
     if vline_idx < 0 or vline_idx >= len(visual_lines):
         return None
     vline = visual_lines[vline_idx]
-    local_off = hit_test_line_x_raw(vline.offsets_x, x)
+    local_off = hit_test_line_x_raw(vline.offsets_x, x - vline.offset_x)
     return vline.start_raw + local_off
 
 

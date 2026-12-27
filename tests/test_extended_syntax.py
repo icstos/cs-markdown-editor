@@ -84,6 +84,7 @@ def test_settings_keys_are_declared_once():
     assert keys == {
         "superscript": "markdown_superscript",
         "subscript": "markdown_subscript",
+        "text_align": "markdown_text_align",
     }
     for key in keys.values():
         assert key in DEFAULT_SETTINGS
@@ -104,10 +105,12 @@ def test_extensions_from_settings_defaults_and_overrides():
 
 
 def test_extensions_signature_encodes_flags():
-    assert parser.extensions_signature(MarkdownExtensions(True, True)) == 3
-    assert parser.extensions_signature(MarkdownExtensions(False, True)) == 2
-    assert parser.extensions_signature(MarkdownExtensions(True, False)) == 1
-    assert parser.extensions_signature(MarkdownExtensions(False, False)) == 0
+    assert parser.extensions_signature(MarkdownExtensions(True, True, True)) == 7
+    assert parser.extensions_signature(MarkdownExtensions(False, True, True)) == 6
+    assert parser.extensions_signature(MarkdownExtensions(True, False, True)) == 5
+    assert parser.extensions_signature(MarkdownExtensions(False, False, True)) == 4
+    assert parser.extensions_signature(MarkdownExtensions(True, True, False)) == 3
+    assert parser.extensions_signature(MarkdownExtensions(False, False, False)) == 0
 
 
 def test_load_settings_adds_extension_defaults_for_old_file(tmp_path, monkeypatch):
@@ -121,6 +124,7 @@ def test_load_settings_adds_extension_defaults_for_old_file(tmp_path, monkeypatc
     loaded = cs.load_settings()
     assert loaded["markdown_superscript"] is True
     assert loaded["markdown_subscript"] is True
+    assert loaded["markdown_text_align"] is True
 
 
 # ---------------------------------------------------------------------------

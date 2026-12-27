@@ -199,7 +199,7 @@ def build_navigation(ctx: NavigationEnv):
             return None
         local_off = off - vline.start_raw
         local_off = max(0, min(local_off, len(vline.offsets_x) - 1))
-        current_x = vline.offsets_x[local_off]
+        current_x = vline.offsets_x[local_off] + vline.offset_x
         return (visual_lines, vline, current_x)
 
     def _request_enter_code(target_li: int, off: int) -> None:

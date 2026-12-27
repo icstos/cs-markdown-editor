@@ -41,9 +41,14 @@ import ui
 from cs_markdown_editor.models.document import Line, SegType
 from cs_markdown_editor.services.clipboard import read_smart_paste_text
 from cs_markdown_editor.styles import block_text_size
+from cs_markdown_editor.text_align import ALIGN_FORMAT_NAMES
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
+from cs_markdown_editor.utils.segment_helpers import line_alignment
 from cs_markdown_editor.views.editor._contracts import SelectionToolbarEnv
-from cs_markdown_editor.views.editor._inline_format import _find_seg_for_range
+from cs_markdown_editor.views.editor._inline_format import (
+    is_format_wrapped,
+    selection_line_ranges,
+)
 from cs_markdown_editor.views.pixel_layout import (
     VisualLine,
     _block_padding,
@@ -83,14 +88,12 @@ class SelectionToolbarProps:
     left / top：浮条左上角（与编辑区 Stack 同坐标系：相对编辑区内容顶，已扣滚动）
     width：浮条常驻宽（`toolbar_width()`，钳位时用同一把尺子）
     active：选区当前已包裹的行内格式（fmt 名），按钮据此点亮
-    formats_enabled：行内语法按钮是否可点（仅单行选区可包裹；呷行选区置灰）
     """
 
     left: float
     top: float
     width: int
     active: tuple[str, ...]
-    formats_enabled: bool
 
 
 def _normalize_sel(sel: OutwardSel) -> OutwardSel:
@@ -104,32 +107,36 @@ def _normalize_sel(sel: OutwardSel) -> OutwardSel:
 def active_formats(lines: list[Line], sel: OutwardSel | None) -> tuple[str, ...]:
     """选区当前已包裹的行内格式（fmt 名），供工具条按钮点亮激活态。
 
-    只对「单行、且整段落在**同一文本段**内」的选区给出答案：
-    - 同段 → 取该段的 marks（组合格式逐层给出，如 ``***粗斜***`` → italic + bold）；
-    - 跨段 / 跨行 / 空选区 / 围栏行 → ``()``（没有统一激活态，宁缺勿错）。
+    单行：选区整段落在**同一文本段**内 → 取该段的 marks（组合格式逐层给出，
+    如 ``***粗斜***`` → italic + bold）；跨段 → ``()``。
+    跨行：选区覆盖的每个有效行区间都已带某格式时，该格式才算激活（全有才亮，
+    部分有视为未激活，点击会给未带格式的行补上）；围栏 / 空行跳过。
     判定口径与 `_compute_wrap_toggle` 相同（点已激活的按钮 = 取消该格式）。
     """
     if sel is None:
         return ()
-    a_li, a_off, b_li, b_off = _normalize_sel(sel)
-    if a_li != b_li or a_off == b_off or not (0 <= a_li < len(lines)):
+    ranges = selection_line_ranges(lines, sel)
+    if not ranges:
         return ()
-    line = lines[a_li]
-    if _is_fence(line):
+    active: set[str] | None = None
+    for li, a_off, b_off in ranges:
+        line = lines[li]
+        line_formats = {
+            fmt
+            for seg_type, fmt in _SEG_FORMAT.items()
+            if is_format_wrapped(line, a_off, b_off, seg_type)
+        }
+        # 块级文本对齐容器：该行生效的对齐方式对应按钮点亮（再点即整块取消/切换）
+        align = line_alignment(line)
+        if align in ALIGN_FORMAT_NAMES:
+            line_formats.add(ALIGN_FORMAT_NAMES[align])
+        active = line_formats if active is None else active & line_formats
+        if not active:
+            return ()
+    if not active:
         return ()
-    raw_len = len(line.raw or "")
-    a_off = max(0, min(a_off, raw_len))
-    b_off = max(a_off, min(b_off, raw_len))
-    seg_idx, _seg_start, _seg_end = _find_seg_for_range(line, a_off, b_off)
-    if seg_idx is None:
-        return ()
-    seg = line.segments[seg_idx]
-    # 单一包裹段（行内代码 / 行内公式）marks 为空、seg_type 即自身 → 同样计入
-    marks = set(seg.marks or ())
-    marks.add(seg.seg_type)
-    got = {_SEG_FORMAT[m] for m in marks if m in _SEG_FORMAT}
     # 按工具条按钮顺序输出（元组值可直接做 props 相等比较，memo 命中稳定）
-    return tuple(fmt for fmt in FORMAT_KEYS if fmt in got)
+    return tuple(fmt for fmt in FORMAT_KEYS if fmt in active)
 
 
 def _anchor_visual_lines(ctx, line: Line) -> list[VisualLine]:
@@ -219,8 +226,6 @@ def selection_toolbar_props(ctx) -> SelectionToolbarProps | None:
         top=float(top),
         width=width,
         active=active_formats(lines, sel),
-        # 行内语法（包裹）只支持单行选区：跨行时按钮置灰，剪贴板三件套仍可用
-        formats_enabled=a_li == b_li,
     )
 
 

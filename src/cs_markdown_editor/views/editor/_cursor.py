@@ -301,7 +301,11 @@ def build_cursor(ctx: CursorEnv):
         # 常规点击编辑：用户点击的行必然已构建（可见才能点击），ensure_visible
         # 据 line_heights 缓存判定跳过滚动，避免滚动条滚动后估算偏差导致文档
         # 上下滚动调整。行未构建的兜底由 _focus_cursor_field 内部处理。
-        ctx.ensure_visible(li, only_when_offscreen=True)
+        # 对齐容器分隔行（点击左侧对齐图标激活）例外：该行渲染态不占行、没有
+        # 实测高度缓存，走滚动分支会让视口无故上下跳一下；它本来就在点击处，
+        # 激活后原地展开即可。
+        if line.block_type != BlockType.ALIGN_FENCE:
+            ctx.ensure_visible(li, only_when_offscreen=True)
 
     def _on_tap_doc_end(e) -> None:
         """正文区空白处点击：落在文档内容下方时把光标置于文档末尾（Typora 式）。

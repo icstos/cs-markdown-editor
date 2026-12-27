@@ -32,7 +32,8 @@ from cs_markdown_editor.parser._inline import (
     unescape_md,
     unikey,
 )
-from cs_markdown_editor.parser.options import MarkdownExtensions
+from cs_markdown_editor.parser.options import MarkdownExtensions, active_extensions
+from cs_markdown_editor.text_align import resolve_align_states
 from cs_markdown_editor.utils.table_helpers import is_table_separator
 
 # ---- 块级正则 ----
@@ -376,12 +377,28 @@ class _HtmlRenderer:
         return _render_inline(text, self.env, self.extensions)
 
     def render_blocks(self, lines: list[str], tight: bool = False) -> str:
-        """渲染一组块级行（tight=True 时段落不包裹 `<p>`，用于紧凑列表项）。"""
+        """渲染一组块级行（tight=True 时段落不包裹 `<p>`，用于紧凑列表项）。
+
+        块级文本对齐容器（``::: center ... :::``）在这里转成
+        ``<div style="text-align:...">`` 包裹内部块；嵌套通过冒号数量区分，
+        层级对应嵌套 div（内层 text-align 覆盖外层继承）。
+        """
         out: list[str] = []
         index = 0
         total = len(lines)
+        ext = active_extensions() if self.extensions is None else self.extensions
+        align_states = resolve_align_states(lines, enabled=bool(ext.text_align))
         while index < total:
             line = lines[index]
+            state = align_states[index]
+            if state.role == "open":
+                out.append(f'<div style="text-align:{state.align}">\n')
+                index += 1
+                continue
+            if state.role == "close":
+                out.append("</div>\n")
+                index += 1
+                continue
             if _is_blank(line):
                 index += 1
                 continue
@@ -412,7 +429,7 @@ class _HtmlRenderer:
                 continue
 
             if _BLOCKQUOTE_RE.match(line):
-                html_block, index = self._render_blockquote(lines, index)
+                html_block, index = self._render_blockquote(lines, index, align_states)
                 out.append(html_block)
                 continue
 
@@ -422,7 +439,7 @@ class _HtmlRenderer:
                 continue
 
             if _is_list_item_start(line):
-                html_block, index = self._render_list(lines, index)
+                html_block, index = self._render_list(lines, index, align_states)
                 out.append(html_block)
                 continue
 
@@ -430,7 +447,12 @@ class _HtmlRenderer:
             index += 1
             while index < total:
                 nxt = lines[index]
-                if _is_blank(nxt) or _SETEXT_RE.match(nxt) or _is_block_start(nxt):
+                if (
+                    _is_blank(nxt)
+                    or align_states[index].role
+                    or _SETEXT_RE.match(nxt)
+                    or _is_block_start(nxt)
+                ):
                     break
                 paragraph_lines.append(nxt)
                 index += 1
@@ -484,12 +506,23 @@ class _HtmlRenderer:
         code = "\n".join(code_lines)
         return f"<pre><code>{_escape_text(code)}</code></pre>\n", index
 
-    def _render_blockquote(self, lines: list[str], start: int) -> tuple[str, int]:
-        """引用块：剥离 `>` 前缀后递归渲染，支持惰性续行。"""
+    def _render_blockquote(
+        self, lines: list[str], start: int, align_states=None
+    ) -> tuple[str, int]:
+        """引用块：剥离 `>` 前缀后递归渲染，支持惰性续行。
+
+        ``align_states`` 中标记为对齐容器分隔行的行不能被当作引用惰性续行吞掉。
+        """
         quote_lines: list[str] = []
         index = start
         total = len(lines)
         while index < total:
+            if (
+                align_states is not None
+                and index < len(align_states)
+                and align_states[index].role
+            ):
+                break
             match = _BLOCKQUOTE_RE.match(lines[index])
             if match is not None:
                 quote_lines.append(match.group(1))
@@ -568,8 +601,13 @@ class _HtmlRenderer:
         )
         return table_html, index
 
-    def _render_list(self, lines: list[str], start: int) -> tuple[str, int]:
-        """渲染有序 / 无序列表（含嵌套、松散段落、任务列表）。"""
+    def _render_list(
+        self, lines: list[str], start: int, align_states=None
+    ) -> tuple[str, int]:
+        """渲染有序 / 无序列表（含嵌套、松散段落、任务列表）。
+
+        ``align_states`` 中对齐容器分隔行必须终止列表（不能作为列表项续行吞掉）。
+        """
         first = _LIST_ITEM_RE.match(lines[start])
         assert first is not None
         ordered = first.group(2)[0].isdigit()
@@ -581,6 +619,12 @@ class _HtmlRenderer:
         index = start
         total = len(lines)
         while index < total:
+            if (
+                align_states is not None
+                and index < len(align_states)
+                and align_states[index].role
+            ):
+                break
             match = _LIST_ITEM_RE.match(lines[index])
             if match is None:
                 break
@@ -607,6 +651,12 @@ class _HtmlRenderer:
             had_blank = False
             pending_blank = False
             while index < total:
+                if (
+                    align_states is not None
+                    and index < len(align_states)
+                    and align_states[index].role
+                ):
+                    break
                 raw_line = lines[index]
                 if _is_blank(raw_line):
                     item_lines.append("")

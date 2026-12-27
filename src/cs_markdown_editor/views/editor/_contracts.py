@@ -127,6 +127,9 @@ class ScrollEnv(Protocol):
     cursor_line: int
     cursor_off: int
     cursor_vline_info: Any
+    diff_gaps: dict[int, list[float]] | None
+    diff_marks: dict[int, str] | None
+    diff_side: int
     document: Document
     layout_cache_ref: ui.Ref
     line_height: float
@@ -140,6 +143,8 @@ class ScrollEnv(Protocol):
     refresh_selection_toolbar: Callable[..., None]
     request_line_window: Callable[..., None]
     scroll_offset_ref: ui.Ref
+    search_hits: dict[int, list]
+    secondary_cursors: list[tuple[int, int, int]]
     set_cursor: Callable[..., None]
     set_cursor_li: Callable[..., None]
     set_cursor_line: Callable[..., None]
@@ -242,7 +247,7 @@ class BlocksEnv(Protocol):
 
 
 class InlineFormatEnv(Protocol):
-    """行内格式（加粗 / 斜体 / 链接） 的依赖契约（build_inline_format 实际读取的 11 个字段）。"""
+    """行内格式（加粗 / 斜体 / 链接） 的依赖契约（build_inline_format 实际读取的 12 个字段）。"""
 
     cursor_base: Callable[..., Any]
     cursor_li: int | None
@@ -250,6 +255,7 @@ class InlineFormatEnv(Protocol):
     mark_dirty: Callable[..., None]
     nav_seq: int
     outward_sel_ref: ui.Ref
+    push_history: Callable[..., Any]
     push_line_edit: Callable[..., Any]
     set_cursor: Callable[..., None]
     set_nav_seq: Callable[..., None]

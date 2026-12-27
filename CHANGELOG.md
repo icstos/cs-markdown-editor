@@ -5,6 +5,188 @@
 
 ## [未发布]
 
+### 2026-12-27 修复：光标进入对齐语法行时成对完整显示容器语法（`::: center` 与 `:::` 同时可见）
+
+诉求原文：「修复效果：光标进入语法文本行时需完整显示 ::: center / ::: 源码」
+
+- **问题**：光标进入容器的开头（或闭合）分隔行时，只展开光标所在的那一条语法行，另一条仍收起 —— 屏幕上只能看到半截容器语法（只有 `::: center` 或只有 `:::`），不是完整的容器源码。
+- **修复：成对展开** —— 光标进入任一分隔行，配对的另一条分隔行也一并展开显示源码（`::: center` 与 `:::` 同时完整可见）：
+  - 光标所在语法行：正常编辑态（光标输入层 + 当前行高亮，可编辑）；
+  - 配对语法行：只读显示源码（无光标输入层、不高亮、不可编辑），光标离开容器语法行后两条一起收回，对齐槽图标恢复；
+  - 行高 / 布局 / 滚动同口径：成对展开的两行都按正常行高计入（不再 0 高）。
+- **实现（单一判据，可查可复算）**：
+  - `Line.align_partner`（`parser/block.apply_text_align_context` 写入：开头 → 闭合行下标、闭合 → 开头行下标，其余 -1）；
+  - `views/_align_fence.is_compact_fence(..., partner_active=…)`：配对行被激活也不收起；`compact_fence_indices` / `gutter_mark_kind` 同步采用；
+  - `views/editor/_render.py`：装配跳过判定传 `partner_active`，行 props 新增 `align_partner_current`；`align_sig` 纳入 `align_partner`；
+  - `views/editor/_scroll.py::_is_compact_align_fence` 同步 `partner_active`（行高估算 0 高 / `LineLayoutCache(zero_height=…)` 判定一致）；
+  - `views/line_view.py`：新增 `align_partner_current` prop（防御分支与装配判定一致）；
+  - 收起集签名 `_compact_fence_sig` 随光标进出语法行成对变化 → 自动触发 `reset_line_heights`（行高缓存 / 偏移前缀和 / 布局缓存失效）。
+
+| 位置 | 改动 |
+| --- | --- |
+| `models/document.py` / `parser/block.py` | Line 新增 `align_partner` 并在 `apply_text_align_context` 同步（含一致性快速路径与内容行重置 -1） |
+| `views/_align_fence.py` | `is_compact_fence(partner_active=…)`；`compact_fence_indices` / `gutter_mark_kind` 传入配对激活判定 |
+| `views/editor/_render.py` | `_compact_align_fence_at` 传 `partner_active`；新增 `align_partner_current` prop；`align_sig` 含 `align_partner` |
+| `views/editor/_scroll.py` | `_is_compact_align_fence` 传 `partner_active`（行高估算 / 布局缓存同口径） |
+| `views/line_view.py` | 新增 `align_partner_current` prop，收起分支按成对展开判定 |
+| `tests/test_text_align_syntax.py`（53 → 55 条） | 配对下标 / `partner_active` 收起判定 / 整篇收起行号成对变化 / 槽图标随配对展开收起 / 行高估算成对展开 / 编辑器端到端（光标在闭合行 → 两条语法行同时可见、非光标行无输入层；移到容器外一起收回）/ LineView 防御分支 |
+| `README.md` / `AGENT.md` | 成对展开说明与模块映射更新 |
+
+验证：`tests/test_text_align_syntax.py` 55 passed；关联回归（`test_selection_toolbar`、`test_line_view_render`、`test_extended_syntax`、`test_inline_format_multiline`、`test_soft_wrap`、`test_line_size_report`、`test_editor_contracts`、`test_editor_wiring`、`test_app_contracts`、`test_boot_smoke`、`test_render_memo`、`test_scroll_extent` 等）248 passed；全量 `pytest` 2770 passed, 2 skipped（仅 4 条既有环境相关失败：`test_flat_design` 既有阴影用法、`test_plain_text_docs` 代码块头部 tooltip、`test_shortcut` lnk mtime 缓存、`test_table_view_native` 缺 `uv.lock`）；并在真实运行的应用中截图确认：光标落在闭合 `:::` 行时，`::: right` 与 `:::` 两条语法行同时完整显示。
+
+### 2026-12-26 渲染态优化（其二）：对齐容器分隔行不再占行，仅对齐块首行左侧轻量显示图标；光标进入语法行时显示 `::: center` / `:::` 源码
+
+诉求原文：「进一步优化：渲染态不占据行，仅在行左侧轻量显示，保证视觉效果简洁。光标进入语法文本时显示 ::: center :::的行」
+
+（取代上一版「收起为一行轻量边界」方案：分隔行本身也不占行了。）
+
+- **用户视角**
+  - 渲染态下 `::: center` / `:::` 分隔行**不占行**：正文流里看不到这两行，也不留空白带；
+  - 对齐块（含嵌套块）的每个内容行左侧统一留 16px「对齐槽」（`text_align.ALIGN_GUTTER_W`），同块各行文字起点一致；
+  - 仅**对齐块首条内容行**的槽顶显示一枚 12–16px 对齐图标（居中 / 左 / 右 / 两端），不配文案，悬停显示「居中对齐 · 点击编辑」——即「仅在行左侧轻量显示」；
+  - 点击图标 → 激活该块开头分隔行（光标落行首），该行照常显示 `::: center` 源码可编辑；光标离开即自动收回；方向键走进任一分隔行同样显示源码；
+  - diff 对比视图 / 搜索命中 / 副光标落在分隔行时不收起（保留源码与差异 / 命中高亮）；
+  - **空容器**（`::: center` 后紧跟 `:::`、中间没有任何内容行）不收起（显示源码行），避免整块凭空消失；只有空行的容器照常收起、由首条空行承接对齐槽图标；
+  - 点击槽空白 / 内容行仍走既有行点击语义；激活分隔行时不再触发 `ensure_visible` 滚动兜底（避免视口无故跳一下）。
+
+- **实现（单一判据，可查可复算）**
+  - `views/_align_fence.py`：
+    - 纯函数 `is_compact_fence(line, *, is_active, diff_mark, search_hits, has_secondary_cursor, in_diff_view)`；
+    - `compact_fence_indices(lines, ...)`（整篇收起行号元组；装配层跳过行控件 / 行高估算 / 布局缓存 / 高度缓存失效签名共用）；
+    - `gutter_mark_kind(lines, li, ...)`（哪一行的对齐槽显示哪种图标）、`gutter_mark_icon` / `gutter_tooltip`；
+    - 组件 `render_align_gutter`（对齐图标或空占位）、`render_collapsed_fence`（零高防御占位，LineView 单独构造时用）。
+  - 装配：`views/editor/_render.py` 对收起的 `ALIGN_FENCE` 行**整行不产生控件**（不占行）；每行新增 `align_mark` prop 传给对齐槽；
+  - 布局：`utils/segment_helpers.align_gutter(line)` → `pixel_layout._block_padding` 的 `left_pad`；`wrap_block(gutter=…, gutter_width=…)` 画槽列（Row：槽列固定宽 + 内容 expand）；
+  - 高度：`views/editor/_scroll.py` 的 `_is_compact_align_fence` → `_estimate_line_height` 返回 0、`LineLayoutCache(zero_height=…)` 0 高行；`ALIGN_FENCE` 实测高度变化也作废布局缓存；`views/editor/__init__.py` 用 `_compact_fence_sig` 驱动 `reset_line_heights`（只在收起集变化时重算）。
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/_align_fence.py` | 重写：收起判定 / 整篇收起行号 / 对齐槽图标归属 / `render_align_gutter` / `render_collapsed_fence`；移除边界行组件 |
+| `text_align.py` | `ALIGN_COMPACT_LABELS` → `ALIGN_GUTTER_W = 16` |
+| `models/document.py` / `parser/block.py` | Line 新增 `align_empty`（空容器：成对分隔行紧邻）→ 空容器不收起；`align_sig` 同步 |
+| `utils/segment_helpers.py` | 新增 `ALIGN_GUTTER_BLOCK_TYPES` / `align_gutter(line)` |
+| `views/pixel_layout.py` | `_block_padding` 的 `left_pad` 含对齐槽；`LineLayoutCache(zero_height=…)` 支持 0 高行 |
+| `views/_block_frame.py` | `wrap_block(gutter, gutter_width)` 左侧对齐槽列（引用 / 列表等缩进叠加在槽之后） |
+| `views/line_view.py` | 新增 `align_mark` prop；收起的 `ALIGN_FENCE` 返回零高占位（防御路径）；正文路径传入 gutter 列 |
+| `views/editor/_render.py` | 跳过收起的分隔行（不产生控件）；新增 `align_mark` prop；diff 视图不收起 |
+| `views/editor/_scroll.py` | `_is_compact_align_fence`；`_estimate_line_height` 0 高；布局缓存 `zero_height`；`ALIGN_FENCE` 高度变化作废布局缓存；估算指纹加 `text_align` |
+| `views/editor/__init__.py` | `_compact_fence_sig` 作为 `reset_line_heights` 的依赖 |
+| `views/editor/_cursor.py` | 点击 `ALIGN_FENCE` 行跳过 `ensure_visible`（不滚动跳一下） |
+| `views/editor/_contracts.py` | `ScrollEnv` 补声明 `diff_marks / diff_gaps / diff_side / search_hits / secondary_cursors` |
+| `tests/test_text_align_syntax.py` | 新增：收起判定与整篇行号 / 空容器不收起 / 对齐槽图标归属（含嵌套）/ 图标与 tooltip / 对齐槽宽度与 `_block_padding` / 行高估算与布局缓存的 0 高 / LineView 渲染（无 `:::`、仅一枚轻量图标、点击激活开头行）/ 零高占位 / MarkdownEditor 端到端（点击图标显示源码并离开收回、方向键进入闭合行） |
+| `README.md` / `AGENT.md` | 渲染态说明与模块映射更新 |
+
+验证：`tests/test_text_align_syntax.py` 53 passed；关联回归（`test_selection_toolbar`、`test_line_view_render`、`test_extended_syntax`、`test_inline_format_multiline`、`test_soft_wrap`、`test_line_size_report`、`test_editor_contracts`、`test_editor_wiring`、`test_app_contracts`、`test_boot_smoke`、`test_render_memo`、`test_native_markdown`、`test_export` 等）全绿；全量 `pytest` 2769 passed, 2 skipped（仅 3 条与本次无关的既有环境失败：`test_flat_design` 既有阴影用法、`test_plain_text_docs` 代码块头部 tooltip、`test_table_view_native` 缺 `uv.lock`）。
+
+### 2026-12-26 彻底更改扩展语法：自定义文本对齐改为块级容器（`::: center ... :::`）
+
+诉求原文：「彻底更改扩展语法设计，采用以下语法实现自定义文本对齐（面向块级语法设计）：`::: center` … `:::`；对齐类型 left/center/right/justify；通过冒号数量区分容器层级；开头 3+ 连续英文冒号紧跟对齐类型、闭合与开头冒号数量一致整行仅冒号、外层冒号数量 > 内层、行首 `\:::` 转义原样输出」
+
+- **语法替换**：移除上一版行内标记（`:<…<:` 等四种组合 + `SegType.ALIGN_MARKER` + 行内 `align_open`/`align_close` 解析规则与相关段工具），改为块级围栏容器：
+  - 开头：`^[ \t]*(:{3,})[ \t]*(left|center|right|justify)[ \t]*$`（3+ 英文冒号 + 对齐类型，前后允许空白）
+  - 闭合：`^[ \t]*(:{3,})[ \t]*$`，冒号数量必须与开头一致
+  - 嵌套：内层冒号数必须严格小于外层（`:::: center` 内可开 `::: right`），不满足数量关系 / 未闭合 / 数量不匹配的标记按普通文本保留；未闭合外层内部合法闭合的嵌套容器仍有效
+  - 转义：行首 `\:::`（可带前导空白）不解析为容器，由行内转义机制原样显示 `:::`
+  - 保护：围栏代码块 / 块级公式 / YAML 元数据内部的行不参与容器识别
+- **上下文落地**：`text_align.resolve_align_states` 产出逐行状态（分隔行 `open`/`close` + 对齐类型 + 冒号数 + 配对 / 内容行最内层对齐 + 深度 / 归属）；`parser.block.apply_text_align_context` 整篇应用——分隔行 `BlockType.ALIGN_FENCE` + `SegType.ALIGN_FENCE` 弱化样式可编辑行，内容行写 `line.text_align`。
+- **编辑同步**：编辑器渲染前调用 `apply_text_align_context`（带行 uid/raw/开关签名缓存，未变化时零重扫）；`align_sig` 作为 LineView memo 失效 prop——改分隔行 / 改闭合数量 / 切换开关都会整篇重算上下文并即时刷新；`reparse_document` 切换开关注入重算；`extensions_sig` 仍含文本对齐位。
+- **渲染 / 布局**：沿用并按块级上下文驱动行级对齐布局（`VisualLine.offset_x` / `letter_spacing_extra`、`_apply_line_alignment`）；容器内段落 / 标题 / 列表 / 引用等块按最内层对齐方式排版，分隔行不偏移；光标层 / 选区 / 命中 / 导航 / 浮条位置均计偏移。
+- **选区工具条 / 快捷键**：四个对齐按钮改为块级动作——顶层选区（或光标所在行）→ 插入 `::: <align>` / `:::` 包裹；容器内同对齐 → 移除整块分隔行（toggle 取消）；不同对齐 → 改写开头行对齐类型；跨容器边界 / 选区含分隔行 → 安全跳过；选区端点与光标随插入 / 删除行映射平移；快捷键仍为 `Ctrl+Alt+L/R/J/E`。
+- **HTML 导出**：容器输出嵌套 `<div style="text-align:...">` 包裹内部块（内层覆盖外层继承）；列表 / 引用内层不会把闭合分隔行吞成续行；转义 / 关闭开关按字面输出。
+- **pandoc 导出**：开头行改写为 `::: {style="text-align:...}"`（保留冒号数量即嵌套层级），闭合行原样；关闭开关时同时传 `-f markdown-…-fenced_divs`，避免 pandoc 把字面 `::: center` 误认成容器。
+- **配置开关**：`markdown_text_align`（默认开启，设置 → 编辑 →「扩展语法」卡片文案更新为 `::: center … :::`）。
+
+| 位置 | 改动 |
+| --- | --- |
+| `text_align.py`（重写） | 块级容器语法：`parse_open_fence` / `parse_close_fence` / `is_escaped_align_fence` / `resolve_align_states`（含围栏代码块 / 公式 / 元数据保护、嵌套配对、`AlignLineState`）/ `align_open_line` / `align_close_line` |
+| `models/document.py` | 移除 `SegType.ALIGN_MARKER`；新增 `BlockType.ALIGN_FENCE`、`SegType.ALIGN_FENCE`；`Line` 新增 `text_align` / `align_role` / `align_kind` / `align_colons`（`compare=False`） |
+| `parser/block.py` | `parse_markdown` 末尾调用 `apply_text_align_context`；新增 `apply_text_align_context`（静默应用 + 签名缓存；分隔行 ↔ 普通块恢复） |
+| `parser/reparse.py` | `reparse_document` 末尾刷新对齐上下文 |
+| `parser/_inline.py` / `parser/inline.py` | 移除行内对齐规则 / `align` 节点转换（恢复上标/下标扩展机制） |
+| `utils/segment_helpers.py` | 移除旧行级标记辅助函数；`line_alignment(line)` 改为读取 `line.text_align` |
+| `parser/html.py` | `render_blocks` 用 `resolve_align_states` 输出嵌套 `div[style=text-align]`；段落 / 列表 / 引用不再吞掉对齐分隔行 |
+| `services/export.py` | pandoc 前处理改为改写容器开头行为 `::: {style=...}`；关闭开关追加 `-fenced_divs` 禁用 |
+| `views/editor/_render.py` | 渲染前刷新上下文；新增 `align_sig` prop（内容对齐 / 分隔行角色 / 冒号数签名） |
+| `views/editor/_inline_format.py` | 移除旧行级对齐计划函数；新增 `_apply_block_alignment`（块级包裹 / 换对齐 / 取消 / 选区光标映射） |
+| `views/editor/_selection_toolbar.py` / `views/selection_toolbar.py` | 四个对齐按钮（左 / 右 / 两端 / 居中）+ 激活态读 `line_alignment` |
+| `services/shortcuts.py` | `format_align_left/right/justify/center` 动作与默认键位（`Ctrl+Alt+L/R/J/E`） |
+| `styles.py` | `SegType.ALIGN_FENCE` 弱化样式（muted） |
+| `views/pixel_layout.py` / `_spans.py` / `cursor_layer.py` / `line_view.py` / `rendered_line.py` / `_editor_helpers.py` / `_navigation.py` / `_scroll.py` | 沿用块级上下文驱动的视觉行偏移 / 两端对齐字距 / 命中与光标对齐 |
+| `parser/serialize.py` | `strip_markdown` 跳过 `BlockType.ALIGN_FENCE` 分隔行 |
+| `views/settings_dialog.py` / `parser/options.py` | 扩展语法开关说明文案更新为块级语法 |
+| `tests/test_text_align_syntax.py`（重写，35 条） | 容器语法 / 嵌套 / 转义 / 围栏保护 / 上下文应用与编辑刷新 / 布局 / 工具条与动作 / HTML / pandoc |
+| `README.md` / `AGENT.md` / `docs/cmsite/_content.py` | 功能与模块映射同步 |
+
+验证：`tests/test_text_align_syntax.py` 35 passed；关联回归（`test_extended_syntax`、`test_selection_toolbar`、`test_inline_format_multiline`、`test_native_markdown`、`test_export`、`test_line_view_render`、`test_soft_wrap`、`test_editor_*`、`test_app_contracts` 等）全绿；全量 `pytest` 2751 passed（仅 3 条与本次无关的既有环境失败：`test_flat_design` 既有阴影用法、`test_plain_text_docs` 代码块头部 tooltip、`test_table_view_native` 缺 `uv.lock`）。
+
+### 2026-12-26 配置扩展语法：自定义文本对齐（`:<文字<:` 等四种标记组合 + 选区悬浮工具条）
+
+诉求原文：「配置支持扩展语法：自定义文本对齐……四种标记组合与对齐效果一一对应……功能添加到选区浮动工具栏」
+
+- **语法与映射**：左对齐 `:<文字<:`、右对齐 `:>文字>:`、两端对齐 `:<文字>:`、居中对齐 `:>文字<:` —— 映射表唯一真相在 `text_align.py`（解析 / 渲染 / 工具条 / HTML 导出共用）。
+- **解析**：标记对作为行内语法节点解析，内部照常递归解析全部行内 Markdown（粗体 / 斜体 / 链接 / 行内代码 / 删除线等）；反斜杠转义（`\:<` / `\<:`）不触发解析，原样输出标记字符；空内容 / 仅空白的标记对不成语法，字面保留；未闭合 / 孤立标记字面保留；行 `raw` 拼接守恒。
+- **行级对齐**：一行内容被一对对齐标记完整包裹时整行按对应方式对齐（块级前缀 `# ` / `- ` / `> ` 保留在标记外）；标记在渲染态折叠（与其它语法标记同口径），光标进入标记段时灰色可见。
+- **渲染口径**：左对齐与原来一致；右对齐 / 居中把每条视觉行右移（`VisualLine.offset_x`）；两端对齐非末视觉行按字形均摊额外字距（`VisualLine.letter_spacing_extra`，末行保持左对齐）；光标层 / 选区块 / 点击命中 / 拖选命中 / 上下导航 / 选区浮条定位都计入视觉行偏移与字距。
+- **选区悬浮工具条**：新增 左对齐 / 右对齐 / 两端对齐 / 居中对齐 四个按钮（带激活态，选区所在行已是该对齐则点亮）；单行 / 多行选区逐行整行包裹或取消（toggle）：全已是目标对齐 → 整体取消；否则已对齐的行不变，其它行替换 / 添加目标对齐标记（不嵌套）；空行 / 围栏块 / 元数据 / 分隔线跳过；选区端点按偏移映射平移；多行一次撤销。
+- **快捷键**：`Ctrl+Alt+L/R/J/E`（左 / 右 / 两端 / 居中，编辑态，可在设置中改键）。
+- **可配置开关**：`markdown_text_align`（默认开启，设置 → 编辑 →「扩展语法」卡片）；关闭后解析器不识别对齐标记，编辑区与 HTML 导出按原始文本显示，行 `raw` 不变；`extensions_signature` 第 3 位（4）编码文本对齐开关。
+- **HTML 导出**：整段对齐输出 `<p style="text-align:...">`（标题为 `<hN style=...>`），段落内联对齐输出 `span`；pandoc 可用时把行级对齐预处理为 `::: {style="text-align:..."}` 围栏 div，避免把标记原样导出到 HTML / Word / PDF。
+
+| 位置 | 改动 |
+| --- | --- |
+| `text_align.py`（新） | 对齐方式常量 / 标记组合映射 / 中文名 / 工具条 fmt 名 / `alignment_for_markers`（唯一真相） |
+| `parser/_inline.py` | 主正则新增 `align_open` / `align_close` 规则（转义优先）；`_AlignFrame` 配对、空内容不成语法、内部递归折叠强调；`text_align` 开关按配置门控规则 |
+| `parser/inline.py` | 行内语法树 `align` 节点 → `ALIGN_MARKER` 开闭标记段 + 内部子节点递归展开为常规段（嵌套语法正常渲染） |
+| `models/document.py` | `SegType.ALIGN_MARKER` |
+| `utils/segment_helpers.py` | 对齐标记段显示口径；`alignment_from_segments` / `line_alignment` / `line_alignment_span` / `line_content_bounds` |
+| `parser/options.py` / `config/settings.py` / `views/settings_dialog.py` | 新增 `text_align` 开关（`markdown_text_align`）、`extensions_signature` 第 3 位、设置面板开关 |
+| `app/__init__.py` / `views/editor/__init__.py` | 扩展语法签名含文本对齐；切换开关时清空拖拽命中 / 行高缓存 |
+| `views/pixel_layout.py` | `VisualLine.offset_x` / `letter_spacing_extra`；`_apply_line_alignment`（左 / 右 / 居中 / 两端）；命中 / 光标 / 拖拽偏移计入 |
+| `views/_spans.py` / `views/cursor_layer.py` / `views/line_view.py` / `views/rendered_line.py` / `views/editor/{_navigation,_scroll,_editor_helpers}.py` | 视觉行偏移与字距落到渲染层、光标层、选区高亮、命中与导航 |
+| `views/selection_toolbar.py` / `views/editor/_selection_toolbar.py` / `views/editor/_inline_format.py` | 四个对齐按钮 + 激活态 + 单行 / 多行 toggle 与替换 + 选区偏移映射 + 光标模式骨架 |
+| `services/shortcuts.py` | `format_align_left/right/justify/center` 动作登记与默认键位（`Ctrl+Alt+L/R/J/E`） |
+| `parser/html.py` / `services/export.py` | HTML 导出对齐样式；pandoc 导出前把行级对齐预处理为围栏 div |
+| `tests/test_text_align_syntax.py`（新） | 40 条：解析 / 开关 / 布局 / 真实 LineView 渲染 / 工具条与格式操作（含行内字面标记转义包裹）/ HTML 导出 / strip / pandoc 预处理 |
+| `tests/test_extended_syntax.py` | 设置键集合与签名测试覆盖新增 `text_align` 位 |
+
+验证：`tests/test_text_align_syntax.py` 40 passed；回归（`test_extended_syntax`、`test_selection_toolbar`、`test_inline_format_multiline`、`test_native_markdown`、`test_soft_wrap`、`test_line_view_render` 等）全绿；全量 `pytest` 仅 4 条与本次无关的既有环境失败（`test_flat_design` 既有阴影用法、`test_plain_text_docs` 代码块头部 tooltip、`test_shortcut` lnk mtime 缓存、`test_table_view_native` 缺 `uv.lock`）。
+
+### 2026-12-26 行内语法支持多行选区逐行设置（粗体 / 斜体 / 高亮等）
+
+诉求原文：「配置行内语法（粗体、斜体、高亮等）支持多行选中时多行设置（比如选中多行文本，标记为粗体，选中的文本均变为粗体）」
+
+#### 设计口径
+
+- **跨行选区逐行拆分**：首行取 `[选区起点, 行尾]`、中间行取整行内容、末行取 `[行首, 选区终点]`，
+  再由 `_selected_content_span` 收紧到实际选中的可见内容——跳过块级前缀（`# ` / `- ` / `> `）
+  与折叠的语法标记（`**` / `==` / 链接括号与 URL 等），避免把上一轮包裹留下的标记再次包进去；
+  围栏块（代码块 / 表格 / 公式 / 目录）、元数据、分隔线、空行跳过。
+- **统一 toggle 口径**：选区所有有效行区间都已带该格式 → 逐行取消；否则只给未带格式的行
+  加上（已带格式的行保持不动，不重复嵌套）；再次按下全部取消。
+- **选区与撤销**：选区端点按各行的包裹 / 取消结果平移（保持归一化方向）；多行修改合并为
+  一次全文快照（单次撤销）与一次重渲染；无实际变化不入栈。
+- **链接**：跨行逐行包裹 `[文本]()`，选区保持在文本上。
+- **工具条**：行内语法按钮不再跨行置灰（移除 `formats_enabled` 与「仅支持单行选区」提示）；
+  跨行激活态仅在选区内所有有效行都带该格式时点亮（`active_formats` 复用同一口径）。
+- **纯函数重构**：`_compute_wrap_toggle` 拆为 `_unwrap_plan` / `_wrap_plan`，新增
+  `is_format_wrapped` 与 `selection_line_ranges`，单行 / 跨行 / 工具条激活态共用一套判定。
+
+#### 改动
+
+| 位置 | 改动 |
+| --- | --- |
+| `views/editor/_inline_format.py` | 新增 `selection_line_ranges` / `_selected_content_span` / `is_format_wrapped` / `_unwrap_plan` / `_wrap_plan`；`_apply_outward_wrap` 转向跨行（`_apply_multiline_wrap`：多行 toggle / 链接 / 单次快照 / 选区映射） |
+| `views/editor/_selection_toolbar.py` / `views/selection_toolbar.py` / `views/editor/__init__.py` | `active_formats` 支持跨行「全部已包裹才点亮」；移除跨行禁用逻辑（`formats_enabled` 字段 / 组件参数 / 「仅支持单行选区」tooltip） |
+| `views/editor/_contracts.py` | `InlineFormatEnv` 增加 `push_history`（多行一次全文快照） |
+| `tests/test_inline_format_multiline.py`（新，25 条） | 选区拆行 / 前缀与标记收紧 / 6 种行内语法跨行包裹 / 二次取消 / 部分已格式化 / 前缀保留 / 围栏与分隔线跳过 / 链接 / 无变化不入栈 / 组合层 / 激活态 |
+| `tests/test_selection_toolbar.py` | 跨行禁用相关 3 条改为跨行可点 + 激活态，并新增 App 级跨行加粗 - 取消回归 |
+| `README.md` / `AGENT.md` | 行内格式与悬浮工具条说明补多行选区逐行生效 |
+
+#### 验证
+
+`tests/test_inline_format_multiline.py` 25 passed；相关回归（选区工具条 / 混合格式 toggle / 契约 / 高亮 / 链接选区 / 行内代码 / 快捷键）303 passed；
+全量回归 2611 passed（跳过已知既存环境失败：`test_flat_design` / `test_plain_text_docs` / `test_git_controller` 超时 / `test_table_view_native` 缺 `uv.lock`；`test_shortcut` 缓存用例偶发时序失败）。
+
 ### 2026-12-26 选区悬浮工具条：选区完成才弹出（拖选松手 / 松开 Shift）
 
 诉求原文：「选区悬浮工具条在选区完成时才进行弹出，避免过程影响观感（比如鼠标拖选按键弹起后）」

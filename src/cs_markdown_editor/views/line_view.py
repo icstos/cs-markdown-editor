@@ -31,8 +31,8 @@ from cs_markdown_editor.styles import (
     outline_heading_weight,
 )
 from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES
-from cs_markdown_editor.views import _block_frame, _frontmatter
+from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES, align_gutter
+from cs_markdown_editor.views import _align_fence, _block_frame, _frontmatter
 from cs_markdown_editor.views.code_block import render_code_block as _render_code_block
 from cs_markdown_editor.views.cursor_layer import cursor_text_field
 from cs_markdown_editor.views.pixel_layout import (
@@ -196,6 +196,9 @@ def _cursor_overlay(
         prefix_len = len(prefix_raw) if prefix_raw else 0
         if 0 < prefix_len < len(vline.offsets_x):
             cursor_px_x -= vline.offsets_x[prefix_len]
+    # 行级文本对齐：视觉行偏移（居中 / 右对齐）加回光标 X（相对文本区左缘）
+    if vline is not None:
+        cursor_px_x += vline.offset_x
 
     # 软换行一次性选区折叠：换行边界变化时 IME 可能因失焦/重挂载提交并选中刚输入
     # 的文本（继续输入会覆盖选区）。wrap_sel_seq > 0 时给客户端传 collapsed 选区
@@ -226,6 +229,7 @@ def _cursor_overlay(
         content_width=wrap_width,  # vline 内剩余宽度（IME 友好）
         font_family=cursor_font_family,
         font_size=cursor_font_size,
+        letter_spacing_extra=(vline.letter_spacing_extra if vline is not None else 0.0),
     )
 
 
@@ -443,6 +447,15 @@ def LineView(
     # 即使行 raw 与段数不变（如整行只有一个 `^2^`），也让 ft.memo 失效并
     # 按新语义重渲染。LineView 内部不读取此值，仅作 memo 触发用。
     extensions_sig: int = 0,
+    # 块级文本对齐上下文签名（内容行生效对齐 / 分隔行角色 / 冒号数），仅作 memo
+    # 失效触发用：LineView 内部按行字段（line.text_align / align_role）渲染。
+    align_sig: str = "",
+    # 左侧对齐槽内显示的对齐图标类型（对齐块首条内容行 = 紧邻的开头分隔行声明的
+    # 对齐方式；其余行为 ""）。图标只在槽顶显示，点击激活该开头分隔行。
+    align_mark: str = "",
+    # 本行是分隔行、且配对的另一条分隔行正处于光标激活态 → 本行也展开显示源码
+    # （容器语法成对完整可见，见 views/_align_fence.is_compact_fence）。
+    align_partner_current: bool = False,
     # 光标输入（激活行用）
     on_cursor_change: Callable[[str], None] | None = None,
     on_cursor_submit: Callable[[str], None] | None = None,
@@ -656,6 +669,22 @@ def LineView(
             _size_cb,
             diff_mark=diff_mark,
         )
+
+    # ============ 块级文本对齐容器分隔行（渲染态收起：不占行；激活态 fall through 显示源码）============
+    # 未激活的 ALIGN_FENCE 行不显示 ::: center / ::: 源码、也不占行高：装配层
+    # （views.editor._render）整行跳过这类行，对齐提示由对齐块首条内容行左侧
+    # 「对齐槽」里的轻量图标承担（见 views/_align_fence）。此处是 LineView 被
+    # 单独构造时的防御路径：返回零高占位。激活（光标进入）/ diff / 搜索命中 /
+    # 副光标在该行时不收起，由下方正文路径显示完整源码。
+    if line.block_type == BlockType.ALIGN_FENCE and _align_fence.is_compact_fence(
+        line,
+        is_active=is_active,
+        partner_active=align_partner_current,
+        diff_mark=diff_mark,
+        search_hits=search_hits,
+        has_secondary_cursor=bool(secondary_cursors),
+    ):
+        return _align_fence.render_collapsed_fence(line)
 
     # ============ 分隔线 HR（Typora 式 WYSIWYG：浏览态横线，激活态 fall through 显示源码）============
     if line.block_type == BlockType.HR and not is_active:
@@ -931,6 +960,8 @@ def LineView(
                     if 0 < prefix_len < len(pv.offsets_x):
                         psx -= pv.offsets_x[prefix_len]
                         pex -= pv.offsets_x[prefix_len]
+                psx += pv.offset_x
+                pex += pv.offset_x
                 sec_overlays.append(
                     ui.Container(
                         width=max(pex - psx, 2),
@@ -955,6 +986,7 @@ def LineView(
                 prefix_len = len(prefix_raw) if prefix_raw else 0
                 if 0 < prefix_len < len(vline.offsets_x):
                     px_x -= vline.offsets_x[prefix_len]
+            px_x += vline.offset_x
             # 选区高亮（base != extent）
             if sbase != sext:
                 sel_start_raw = min(sbase, sext)
@@ -971,6 +1003,8 @@ def LineView(
                     if 0 < prefix_len < len(vline.offsets_x):
                         sel_x_start -= vline.offsets_x[prefix_len]
                         sel_x_end -= vline.offsets_x[prefix_len]
+                sel_x_start += vline.offset_x
+                sel_x_end += vline.offset_x
                 sel_width = max(sel_x_end - sel_x_start, 2)
                 sec_overlays.append(
                     ui.Container(
@@ -1005,6 +1039,21 @@ def LineView(
     content_start_off = 0
     if line.segments and line.segments[0].seg_type in PREFIX_SEGTYPES:
         content_start_off = len(line.segments[0].raw)
+    # 块级文本对齐容器左侧「对齐槽」：槽宽固定（与 _block_padding 同源），仅对齐块
+    # 首条内容行在槽顶显示轻量对齐图标（align_mark），点击激活紧邻的开头分隔行。
+    gutter_w = align_gutter(line)
+    gutter_ctl = None
+    if gutter_w > 0:
+        gutter_ctl = _align_fence.render_align_gutter(
+            align_mark,
+            base,
+            line_height,
+            on_mark_click=(
+                (lambda e: on_tap(_li() - 1, 0))
+                if on_tap is not None and align_mark
+                else None
+            ),
+        )
     return _block_frame.wrap_block(
         inner,
         line,
@@ -1017,6 +1066,8 @@ def LineView(
                 on_tap(_li(), off) if on_tap is not None else None
             )
         ),
+        gutter=gutter_ctl,
+        gutter_width=gutter_w,
     )
 
 

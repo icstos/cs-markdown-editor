@@ -463,13 +463,14 @@ def _panel(
 def _extensions_card(
     c: Colors, settings: dict, on_update: Callable[[str, object], None]
 ) -> ui.Control:
-    """扩展语法卡片：上标 / 下标两个独立开关。
+    """扩展语法卡片：上标 / 下标 / 文本对齐三个独立开关。
 
     设置键名统一取自 `parser.options.EXTENSION_SETTING_KEYS`（与解析器唯一同源）。
     说明文案用「源语法 → 渲染结果」的形式，一眼看懂开关效果。
     """
     sup_key = EXTENSION_SETTING_KEYS["superscript"]
     sub_key = EXTENSION_SETTING_KEYS["subscript"]
+    align_key = EXTENSION_SETTING_KEYS["text_align"]
     return _card(
         c,
         title="扩展语法",
@@ -488,6 +489,13 @@ def _extensions_card(
                 bool(settings.get(sub_key, True)),
                 lambda e, key=sub_key: on_update(key, bool(e.control.value)),
                 desc="H~2~O 渲染为 H₂O",
+            ),
+            _switch_row(
+                c,
+                "文本对齐",
+                bool(settings.get(align_key, True)),
+                lambda e, key=align_key: on_update(key, bool(e.control.value)),
+                desc="::: center … ::: 渲染为居中对齐（另含左 / 右 / 两端对齐）",
             ),
         ],
     )

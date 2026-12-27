@@ -1,13 +1,4 @@
----
-AIGC:
-  Label: "1"
-  ContentProducer: 001191340100MA8QP9WJ5400000
-  ProduceID: 997d0f8a-9fa4-42d3-be20-a4ffcf6f4814:10abe9aa-12c2-43f6-9c2b-05c9b0eef8c2
-  ReservedCode1: ""
-  ContentPropagator: 001191340100MA8QP9WJ5400000
-  PropagateID: 997d0f8a-9fa4-42d3-be20-a4ffcf6f4814:10abe9aa-12c2-43f6-9c2b-05c9b0eef8c2
-  ReservedCode2: ""
----
+
 # Markdown 编辑器
 
 基于 [cs-ui](https://github.com/icstos/cs-ui)（Flet 1.2 声明式组件库）与纯 Python 标准库 Markdown 解析渲染，对标 [Typora](https://typora.io/) 的**光标级所见即所得（WYSIWYG）**编辑体验。
@@ -118,7 +109,7 @@ AIGC:
 
 | 依赖                                                         | 用途                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [cs-ui](https://github.com/icstos/cs-ui) ≥ 1.2.0，< 1.3 | **唯一 UI 依赖**，基于受版本约束的 flet 1.2.x：`@ui.component` + `use_state` / `use_effect` + `@ui.observable` / `@ui.memo`，启动 `ui.run(main)` + `page.render(App)`。未覆写的 flet 名字由 `ui` 透传；同名但语义不同的控件走 `ui.ft.X` 兼容门面；表格直接使用 `ui.DataTable` 的滚动模式（原独立表格扩展引擎已并入 flet 核心） |
+| [cs-ui](https://github.com/icstos/cs-ui) ≥ 1.2.1，< 1.3 | **唯一 UI 依赖**，基于受版本约束的 flet 1.2.x：`@ui.component` + `use_state` / `use_effect` + `@ui.observable` / `@ui.memo`，启动 `ui.run(main)` + `page.render(App)`。未覆写的 flet 名字由 `ui` 透传；同名但语义不同的控件走 `ui.ft.X` 兼容门面；表格直接使用 `ui.DataTable` 的滚动模式（原独立表格扩展引擎已并入 flet 核心） |
 | Markdown 解析与渲染（内置，零第三方依赖）                    | 纯标准库实现：`parser/_inline.py` 行内语法树解析（与编辑器共用）、`parser/html.py` 块级 / 行内 HTML 导出（含删除线 / 高亮 / 上下标 / 表格 / 脚注 / 任务列表）                                                                                                                                                                                            |
 | [Pygments](https://pygments.org/) ≥ 2.19.0                   | 代码块语法分词（`services/code_highlight.py`，惰性导入；未知语言 / 超长代码回退纯文本，仅失去上色）                                                                                                                                                                                                                                                    |
 | watchdog ≥ 4.0.0                                            | 文件树外部修改检测                                                                                                                                                                                                                                                                                                                                       |
@@ -137,13 +128,13 @@ python main.py
 或安装依赖后运行：
 
 ```bash
-pip install "cs-ui>=1.2.0,<1.3" pygments watchdog
+pip install "cs-ui>=1.2.1,<1.3" pygments watchdog
 python main.py
 ```
 
-> cs-ui 1.2.0 与项目同步开发：本地开发把 `cs-ui` 检出到与本仓库同级的目录，用
+> cs-ui 1.2.1 与项目同步开发：本地开发把 `cs-ui` 检出到与本仓库同级的目录，用
 > `uv sync`（`pyproject.toml` 已配本地可编辑源）即可复现；`pip install -e .` 则复用
-> 当前环境里已装好的 cs-ui 1.2.0。
+> 当前环境里已装好的 cs-ui 1.2.1。
 
 安装后也可通过入口命令启动：
 

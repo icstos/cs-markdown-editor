@@ -1,9 +1,9 @@
-"""flet 1.2.0 / cs-ui 1.2.0 适配护栏：不让已移除的旧 API 与弃用属性悄悄回流。
+"""flet 1.2.1 / cs-ui 1.2.1 适配护栏：不让已移除的旧 API 与弃用属性悄悄回流。
 
 三组断言：
 
-1. **依赖下限**：`pyproject.toml` 声明 `cs-ui>=1.2.0,<1.3`，与 cs-ui 的
-   `ui.version.FLET_MIN`（flet 1.2.0 正式版基线）对齐；
+1. **依赖下限**：`pyproject.toml` 声明 `cs-ui>=1.2.1,<1.3`，与 cs-ui 的
+   `ui.version.FLET_MIN`（flet 1.2.1 正式版基线）对齐；
 2. **键盘事件键名**：flet 1.2 的 `KeyboardEvent.key` 是 `ft.KeyboardKey` 枚举
    （成员与自己的字符串值相等）。项目组合键规范化必须枚举与字符串两条输入
    都得到同一结果（cs-ui 的 CodeEditor 已直接按枚举比对，旧测试用的全小写
@@ -39,14 +39,18 @@ _DEPRECATED_BORDER_KWARGS = frozenset(
     }
 )
 #: flet 1.2 起弃用的 InputBorder 旧枚举成员（改由 OutlineInputBorder 等类表达）。
-_LEGACY_INPUT_BORDER_MEMBERS = ("InputBorder.OUTLINE", "InputBorder.UNDERLINE", "InputBorder.NONE")
+_LEGACY_INPUT_BORDER_MEMBERS = (
+    "InputBorder.OUTLINE",
+    "InputBorder.UNDERLINE",
+    "InputBorder.NONE",
+)
 
 
 def test_pyproject_pins_cs_ui_v1_2_0():
-    """依赖声明使用 cs-ui 1.2.0 正式下限（不再是 1.2.0.dev0）。"""
+    """依赖声明使用 cs-ui 1.2.1 正式下限（不再是 1.2.1.dev0）。"""
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert '"cs-ui>=1.2.0,<1.3"' in pyproject
-    assert "1.2.0.dev0" not in pyproject
+    assert '"cs-ui>=1.2.1,<1.3"' in pyproject
+    assert "1.2.1.dev0" not in pyproject
 
 
 def _key_event(key: object, **mods: bool) -> types.SimpleNamespace:
@@ -129,4 +133,6 @@ def _legacy_border_offenders() -> list[str]:
 def test_no_deprecated_input_border_api_in_source():
     """输入框边框统一走 border=OutlineInputBorder(...)，不得再用弃用字段 / 旧枚举。"""
     offenders = _legacy_border_offenders()
-    assert not offenders, "仍在用 flet 1.2 弃用的输入框边框 API：\n" + "\n".join(offenders)
+    assert not offenders, "仍在用 flet 1.2 弃用的输入框边框 API：\n" + "\n".join(
+        offenders
+    )

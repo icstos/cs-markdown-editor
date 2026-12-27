@@ -101,6 +101,7 @@ METRICS: tuple[Metric, ...] = (
 # 特性卡片（icon 用 `ft.Icons` 成员名，由视图层 getattr 解析）
 # ---------------------------------------------------------------------------
 
+
 #: `summary` 是这张卡的重点句：一句话讲清「你得到什么」；
 #: `points` 只放能验证的细节，两三条即可，多了就没人读了。
 @dataclass(frozen=True, slots=True)
@@ -259,22 +260,48 @@ class Layer:
 
 ARCH_LAYERS: tuple[Layer, ...] = (
     Layer("main.py", "入口：先起日志，再装字体和主题，最后交给 App", ("ft.run",)),
-    Layer("app/", "应用层：状态容器与控制器，只有这里能操作 page",
-          ("_render", "_tab_management", "_file_io_ops", "_git_controller", "_split_editor")),
-    Layer("views/", "视图层：声明式组件，负责画面与键盘事件",
-          ("editor/", "line_view", "rendered_line", "sidebar", "table_view")),
-    Layer("core/", "核心契约：动作接口、光标状态、撤销栈",
-          ("actions", "cursor", "history")),
-    Layer("parser/", "解析层：行与段的解析、选区映射、序列化",
-          ("_engine", "inline", "block", "reparse", "serialize")),
-    Layer("models/", "数据模型：Segment / Line / Document 三级状态",
-          ("document",)),
-    Layer("services/", "服务层：快捷键、文件读写、备份、导出、Git",
-          ("shortcuts", "file_io", "backup", "git/")),
-    Layer("utils/", "工具层：文本测量、段与表格工具，不依赖项目内任何模块",
-          ("text_layout", "segment_helpers", "table_helpers")),
-    Layer("config/ + styles.py", "配置与设计 token：默认设置、配色、排版常量",
-          ("settings", "app_meta", "styles")),
+    Layer(
+        "app/",
+        "应用层：状态容器与控制器，只有这里能操作 page",
+        (
+            "_render",
+            "_tab_management",
+            "_file_io_ops",
+            "_git_controller",
+            "_split_editor",
+        ),
+    ),
+    Layer(
+        "views/",
+        "视图层：声明式组件，负责画面与键盘事件",
+        ("editor/", "line_view", "rendered_line", "sidebar", "table_view"),
+    ),
+    Layer(
+        "core/",
+        "核心契约：动作接口、光标状态、撤销栈",
+        ("actions", "cursor", "history"),
+    ),
+    Layer(
+        "parser/",
+        "解析层：行与段的解析、选区映射、序列化",
+        ("_engine", "inline", "block", "reparse", "serialize"),
+    ),
+    Layer("models/", "数据模型：Segment / Line / Document 三级状态", ("document",)),
+    Layer(
+        "services/",
+        "服务层：快捷键、文件读写、备份、导出、Git",
+        ("shortcuts", "file_io", "backup", "git/"),
+    ),
+    Layer(
+        "utils/",
+        "工具层：文本测量、段与表格工具，不依赖项目内任何模块",
+        ("text_layout", "segment_helpers", "table_helpers"),
+    ),
+    Layer(
+        "config/ + styles.py",
+        "配置与设计 token：默认设置、配色、排版常量",
+        ("settings", "app_meta", "styles"),
+    ),
 )
 
 
@@ -352,11 +379,19 @@ class TechItem:
 
 
 TECH_STACK: tuple[TechItem, ...] = (
-    TechItem("cs-ui", "1.2.0", "唯一 UI 门面：flet 1.2 声明式原语 + 公共组件"),
-    TechItem("flet", "1.2.0", "声明式 UI：@ft.component / use_state / observable / memo"),
-    TechItem("font_shaper", "内置", "原生 OpenType 整形：自己解析字体 cmap / hmtx / GSUB / GPOS，零第三方依赖"),
+    TechItem("cs-ui", "1.2.1", "唯一 UI 门面：flet 1.2 声明式原语 + 公共组件"),
+    TechItem(
+        "flet", "1.2.1", "声明式 UI：@ft.component / use_state / observable / memo"
+    ),
+    TechItem(
+        "font_shaper",
+        "内置",
+        "原生 OpenType 整形：自己解析字体 cmap / hmtx / GSUB / GPOS，零第三方依赖",
+    ),
     TechItem("Pygments", ">= 2.19", "代码分词，未知语言回退纯文本"),
-    TechItem("image_size", "内置", "原生读图片格式与尺寸：只读文件头，不解码、不依赖图像库"),
+    TechItem(
+        "image_size", "内置", "原生读图片格式与尺寸：只读文件头，不解码、不依赖图像库"
+    ),
     TechItem("watchdog", ">= 4.0", "监听原文件的外部改动"),
     TechItem("Python", ">= 3.12", "用到 StrEnum 与 PEP 695 语法"),
 )
@@ -369,7 +404,7 @@ pip install -e .
 python main.py
 
 # 方式二：只装运行时依赖
-pip install "cs-ui>=1.2.0,<1.3" pygments watchdog
+pip install "cs-ui>=1.2.1,<1.3" pygments watchdog
 python main.py"""
 
 # ---------------------------------------------------------------------------
@@ -405,17 +440,26 @@ DOCS: tuple[DocEntry, ...] = (
         "安装与运行",
         "Python 3.12 起，一条 pip 命令装完就能启动。",
         (
-            DocBlock("p", "依赖和打包配置都在 `pyproject.toml` 里，没有第二个 "
-                          "`requirements.txt` 跟着漂。"),
-            DocBlock("kv", items=(
-                ("Python", "≥ 3.12（用到 StrEnum 与 PEP 695）"),
-                ("平台", "Windows 10/11 优先，不需要编译原生扩展"),
-                ("依赖", "7 个运行时依赖，都有现成 wheel"),
-                ("入口", "`python main.py`，或装好后的 `cs-markdown-editor`"),
-            )),
+            DocBlock(
+                "p",
+                "依赖和打包配置都在 `pyproject.toml` 里，没有第二个 "
+                "`requirements.txt` 跟着漂。",
+            ),
+            DocBlock(
+                "kv",
+                items=(
+                    ("Python", "≥ 3.12（用到 StrEnum 与 PEP 695）"),
+                    ("平台", "Windows 10/11 优先，不需要编译原生扩展"),
+                    ("依赖", "7 个运行时依赖，都有现成 wheel"),
+                    ("入口", "`python main.py`，或装好后的 `cs-markdown-editor`"),
+                ),
+            ),
             DocBlock("code", INSTALL_CMD),
-            DocBlock("note", "第一次启动会打开内置示例；之后直接给空白页，"
-                             "省掉那份 298 行示例的解析时间。"),
+            DocBlock(
+                "note",
+                "第一次启动会打开内置示例；之后直接给空白页，"
+                "省掉那份 298 行示例的解析时间。",
+            ),
         ),
     ),
     DocEntry(
@@ -423,15 +467,24 @@ DOCS: tuple[DocEntry, ...] = (
         "快速上手",
         "从打开文件夹到导出，五步走完。",
         (
-            DocBlock("steps", items=(
-                ("打开文件夹", "`Ctrl+Shift+O` 选个目录当工作区，下次还记着。"),
-                ("直接写", "点任意一行就有光标；`# ` 开头是标题，`- ` 开头是列表。"),
-                ("调格式", "选中按 `Ctrl+B` / `Ctrl+I`，再按一次取消。"),
-                ("开多份", "`Ctrl+N` 新标签，`Ctrl+\\` 向右拆一组。"),
-                ("存与导出", "`Ctrl+S` 落盘；要给别人看就导出 HTML。"),
-            )),
-            DocBlock("note", "快捷键在「设置 → 快捷键」里改：点修改、按下新组合键即可，"
-                             "和已有键撞车会当场提示。"),
+            DocBlock(
+                "steps",
+                items=(
+                    ("打开文件夹", "`Ctrl+Shift+O` 选个目录当工作区，下次还记着。"),
+                    (
+                        "直接写",
+                        "点任意一行就有光标；`# ` 开头是标题，`- ` 开头是列表。",
+                    ),
+                    ("调格式", "选中按 `Ctrl+B` / `Ctrl+I`，再按一次取消。"),
+                    ("开多份", "`Ctrl+N` 新标签，`Ctrl+\\` 向右拆一组。"),
+                    ("存与导出", "`Ctrl+S` 落盘；要给别人看就导出 HTML。"),
+                ),
+            ),
+            DocBlock(
+                "note",
+                "快捷键在「设置 → 快捷键」里改：点修改、按下新组合键即可，"
+                "和已有键撞车会当场提示。",
+            ),
         ),
     ),
     DocEntry(
@@ -439,24 +492,33 @@ DOCS: tuple[DocEntry, ...] = (
         "配置项",
         "设置面板的五个分区，对应 `settings.json` 里的键。",
         (
-            DocBlock("p", "配置存在项目根的 `settings.json`。新版本加了默认键也不会让你报 "
-                          "KeyError，`load_settings()` 会和老配置深合并。"),
-            DocBlock("kv", items=(
-                ("content_max_width", "正文最大宽度（默认 1080）"),
-                ("body_font_size / line_height", "字号与行高（默认 16 / 1.6）"),
-                ("zoom", "界面缩放，`Ctrl+Shift+=` 增减"),
-                ("word_wrap", "自动换行，对应 `Alt+Z`"),
-                ("auto_save / auto_save_interval", "自动保存与间隔（分钟）"),
-                ("backup_enabled / backup_interval", "定时备份与间隔（分钟）"),
-                ("backup_retention_days", "已命名文档的备份保留天数"),
-                ("recover_untitled_days", "未命名草稿保留天数"),
-                ("detect_external_changes", "原文件被外部改动时提示重载"),
-                ("code_theme_light / _dark", "代码高亮主题"),
-                ("git_diff_mode", "差异视图默认模式：unified 或 split"),
-                ("log_level", "DEBUG / INFO / WARNING / ERROR"),
-            )),
-            DocBlock("note", "排查问题时先看两个环境变量：`CS_MD_LOG_DIR` 与 "
-                             "`CS_MD_LOG_LEVEL`，它们优先于配置文件。"),
+            DocBlock(
+                "p",
+                "配置存在项目根的 `settings.json`。新版本加了默认键也不会让你报 "
+                "KeyError，`load_settings()` 会和老配置深合并。",
+            ),
+            DocBlock(
+                "kv",
+                items=(
+                    ("content_max_width", "正文最大宽度（默认 1080）"),
+                    ("body_font_size / line_height", "字号与行高（默认 16 / 1.6）"),
+                    ("zoom", "界面缩放，`Ctrl+Shift+=` 增减"),
+                    ("word_wrap", "自动换行，对应 `Alt+Z`"),
+                    ("auto_save / auto_save_interval", "自动保存与间隔（分钟）"),
+                    ("backup_enabled / backup_interval", "定时备份与间隔（分钟）"),
+                    ("backup_retention_days", "已命名文档的备份保留天数"),
+                    ("recover_untitled_days", "未命名草稿保留天数"),
+                    ("detect_external_changes", "原文件被外部改动时提示重载"),
+                    ("code_theme_light / _dark", "代码高亮主题"),
+                    ("git_diff_mode", "差异视图默认模式：unified 或 split"),
+                    ("log_level", "DEBUG / INFO / WARNING / ERROR"),
+                ),
+            ),
+            DocBlock(
+                "note",
+                "排查问题时先看两个环境变量：`CS_MD_LOG_DIR` 与 "
+                "`CS_MD_LOG_LEVEL`，它们优先于配置文件。",
+            ),
         ),
     ),
     DocEntry(
@@ -470,7 +532,9 @@ DOCS: tuple[DocEntry, ...] = (
         "项目结构",
         "九层，越往下越不知道上层存在，也越好测。",
         (
-            DocBlock("code", """cs-markdown-editor/
+            DocBlock(
+                "code",
+                """cs-markdown-editor/
 ├── main.py                入口：日志 → 字体 → 主题 → page.render(App)
 ├── styles.py              配色、段样式、标题字阶、间距 token
 ├── app/                   应用层：状态容器 + 控制器
@@ -489,9 +553,13 @@ DOCS: tuple[DocEntry, ...] = (
 ├── services/              快捷键 / 文件 IO / 备份 / 导出 / Git
 ├── utils/                 文本测量 / 段工具 / 表格工具
 ├── config/                默认设置与元信息
-└── tests/                 1747 条测试 + 进程内渲染夹具"""),
-            DocBlock("p", "依赖只能从上往下。`utils/` 不认识项目里任何模块，"
-                          "`parser/` 和 `models/` 不知道界面存在，所以能纯函数式地做往返测试。"),
+└── tests/                 1747 条测试 + 进程内渲染夹具""",
+            ),
+            DocBlock(
+                "p",
+                "依赖只能从上往下。`utils/` 不认识项目里任何模块，"
+                "`parser/` 和 `models/` 不知道界面存在，所以能纯函数式地做往返测试。",
+            ),
         ),
     ),
     DocEntry(
@@ -499,21 +567,34 @@ DOCS: tuple[DocEntry, ...] = (
         "常见问题",
         "性能、数据、平台，几个直白的回答。",
         (
-            DocBlock("kv", items=(
-                ("大文档会卡吗？",
-                 "3000 行以上只画视口附近的行，重绘成本和总行数脱钩。"),
-                ("文件会被上传吗？",
-                 "不会。本地桌面应用，除了 Git 命令本身不发任何请求。"),
-                ("编辑时文件被改了？",
-                 "监听原文件时间戳，发现外部改动会问你要不要重载；"
-                 "定时备份独立在后台跑。"),
-                ("为什么不做成 Web 编辑器？",
-                 "像素级光标和输入法行为依赖 Flutter 的渲染管线与本机字体测量，"
-                 "浏览器里做不到同样的精度。"),
-                ("支持 macOS / Linux 吗？",
-                 "核心跑在 Flet 跨平台运行时上，但主要在 Windows 上验证；"
-                 "快捷方式解析和部分文件操作只有 Windows 有。"),
-            )),
+            DocBlock(
+                "kv",
+                items=(
+                    (
+                        "大文档会卡吗？",
+                        "3000 行以上只画视口附近的行，重绘成本和总行数脱钩。",
+                    ),
+                    (
+                        "文件会被上传吗？",
+                        "不会。本地桌面应用，除了 Git 命令本身不发任何请求。",
+                    ),
+                    (
+                        "编辑时文件被改了？",
+                        "监听原文件时间戳，发现外部改动会问你要不要重载；"
+                        "定时备份独立在后台跑。",
+                    ),
+                    (
+                        "为什么不做成 Web 编辑器？",
+                        "像素级光标和输入法行为依赖 Flutter 的渲染管线与本机字体测量，"
+                        "浏览器里做不到同样的精度。",
+                    ),
+                    (
+                        "支持 macOS / Linux 吗？",
+                        "核心跑在 Flet 跨平台运行时上，但主要在 Windows 上验证；"
+                        "快捷方式解析和部分文件操作只有 Windows 有。",
+                    ),
+                ),
+            ),
         ),
     ),
 )

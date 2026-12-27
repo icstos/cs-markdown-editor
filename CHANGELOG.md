@@ -1,13 +1,4 @@
----
-AIGC:
-  Label: "1"
-  ContentProducer: 001191340100MA8QP9WJ5400000
-  ProduceID: 997d0f8a-9fa4-42d3-be20-a4ffcf6f4814:30e1cb89-2b30-4243-9216-3a149f387128
-  ReservedCode1: ""
-  ContentPropagator: 001191340100MA8QP9WJ5400000
-  PropagateID: 997d0f8a-9fa4-42d3-be20-a4ffcf6f4814:30e1cb89-2b30-4243-9216-3a149f387128
-  ReservedCode2: ""
----
+
 # 更新日志
 
 本项目的显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
@@ -320,9 +311,9 @@ AIGC:
 - 纯逻辑独立为 `views/_tree_selection.py`（选区推导 / 收敛 / 载荷 / 路径重映射），
   批量移动落到 `services/file_ops.move_paths`；新增 `tests/test_sidebar_multi_select_drag.py` 20 条。
 
-### 2026-12-25 适配 cs-ui 1.2.0（flet 1.2.0 正式版）更新
+### 2026-12-25 适配 cs-ui 1.2.1（flet 1.2.1 正式版）更新
 
-cs-ui 今日提交至 1.2.0（flet 1.2.0 正式版基线）：清理了旧版兼容/冗余元素，
+cs-ui 今日提交至 1.2.1（flet 1.2.1 正式版基线）：清理了旧版兼容/冗余元素，
 `CodeEditor` 的键盘处理改为按 `ft.KeyboardKey` 枚举比对，并移除了应用侧
 `uses_simple_edit()` / `_PLAIN_SIMPLE_EDIT_LINES` 这类经验策略（保留
 `CodeEditor(simple_edit=True)` 通用能力）。本项目按新的公共面完成适配：
@@ -333,8 +324,8 @@ cs-ui 今日提交至 1.2.0（flet 1.2.0 正式版基线）：清理了旧版兼
 | `views/cursor_layer.py` / `views/file_dialogs.py` / `views/frontmatter_settings.py` / `views/git_branch_menu.py` / `views/git_widgets.py` | flet 1.2 弃用的 `InputBorder.OUTLINE` 与 `TextField.border_radius` 统一去掉或改为 `border=ui.OutlineInputBorder(...)`（1.3.0 会删除旧写法） |
 | `views/settings_dialog.py` | 下拉选项从旧 `ui.dropdown.Option` 改为 `ui.DropdownOption(key=..., text=...)` |
 | `tests/test_code_block_native.py` | CodeEditor 键盘事件按真实 flet 1.2 形态构造（`ft.KeyboardKey.ESCAPE` / `TAB`），不再用已不匹配的全小写字符串 |
-| `tests/test_flet12_compat.py`（新增 8 条） | 护栏：依赖下限 `cs-ui>=1.2.0,<1.3`、`KeyboardKey` 枚举键名的组合键/可打印字符归一、源码不得回流弃用的输入框边框 API（AST 扫描） |
-| `pyproject.toml` / `README.md` / `AGENT.md` / `docs/cmsite/_content.py` | 依赖下限与文档版本口径统一为 `cs-ui >= 1.2.0, < 1.3` |
+| `tests/test_flet12_compat.py`（新增 8 条） | 护栏：依赖下限 `cs-ui>=1.2.1,<1.3`、`KeyboardKey` 枚举键名的组合键/可打印字符归一、源码不得回流弃用的输入框边框 API（AST 扫描） |
+| `pyproject.toml` / `README.md` / `AGENT.md` / `docs/cmsite/_content.py` | 依赖下限与文档版本口径统一为 `cs-ui >= 1.2.1, < 1.3` |
 
 验证：
 

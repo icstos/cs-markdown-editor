@@ -20,6 +20,7 @@
 - extract_outward_text 的偏移相对于行级 raw（与 editor 的光标/选区偏移一致）。
 """
 
+from cs_markdown_editor.image_size_syntax import format_image_size_suffix
 from cs_markdown_editor.models.document import Line, Segment, SegType
 from cs_markdown_editor.parser.reparse import reparse_line
 from cs_markdown_editor.utils.segment_helpers import (
@@ -54,7 +55,8 @@ def _wrap_partial(seg: Segment, selected_text: str) -> str:
     if st == SegType.LINK:
         return f"[{selected_text}]({seg.url})"
     if st == SegType.IMAGE:
-        return f"![{selected_text}]({seg.url})"
+        suffix = format_image_size_suffix(seg.image_width, seg.image_height)
+        return f"![{selected_text}{suffix}]({seg.url})"
     if st == SegType.INLINE_MATH:
         return f"${selected_text}$"
     # 纯文本 / 前缀段：直接返回选中文本

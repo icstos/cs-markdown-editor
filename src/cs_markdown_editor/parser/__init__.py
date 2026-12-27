@@ -7,7 +7,7 @@
 - html：纯 Python Markdown → HTML 渲染器 ← _inline + utils.table_helpers
 - block：块级解析（parse_markdown）← _engine + inline + utils.table_helpers
 - plain：纯文本 / 源码装载（parse_plain_text：整篇一个代码块）← models
-- options：扩展语法开关（MarkdownExtensions / 设置映射 / 生效配置）← 标准库
+- options：扩展语法开关（上标 / 下标 / 文本对齐 / 图片大小）← 标准库
 - reparse：行重解析（reparse_line / reparse_line_atomic / reparse_document / staging_reparse）← _engine + block
 - serialize：序列化（serialize / to_html）← block + html
 - selection：选区操作（compute/delete/apply/match/extract_outward_text）← reparse + utils.segment_helpers

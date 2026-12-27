@@ -85,6 +85,7 @@ def test_settings_keys_are_declared_once():
         "superscript": "markdown_superscript",
         "subscript": "markdown_subscript",
         "text_align": "markdown_text_align",
+        "image_size": "markdown_image_size",
     }
     for key in keys.values():
         assert key in DEFAULT_SETTINGS
@@ -105,12 +106,12 @@ def test_extensions_from_settings_defaults_and_overrides():
 
 
 def test_extensions_signature_encodes_flags():
-    assert parser.extensions_signature(MarkdownExtensions(True, True, True)) == 7
-    assert parser.extensions_signature(MarkdownExtensions(False, True, True)) == 6
-    assert parser.extensions_signature(MarkdownExtensions(True, False, True)) == 5
-    assert parser.extensions_signature(MarkdownExtensions(False, False, True)) == 4
-    assert parser.extensions_signature(MarkdownExtensions(True, True, False)) == 3
-    assert parser.extensions_signature(MarkdownExtensions(False, False, False)) == 0
+    assert parser.extensions_signature(MarkdownExtensions(True, True, True, True)) == 15
+    assert parser.extensions_signature(MarkdownExtensions(False, True, True, True)) == 14
+    assert parser.extensions_signature(MarkdownExtensions(True, False, True, True)) == 13
+    assert parser.extensions_signature(MarkdownExtensions(True, True, False, True)) == 11
+    assert parser.extensions_signature(MarkdownExtensions(True, True, True, False)) == 7
+    assert parser.extensions_signature(MarkdownExtensions(False, False, False, False)) == 0
 
 
 def test_load_settings_adds_extension_defaults_for_old_file(tmp_path, monkeypatch):
@@ -125,6 +126,7 @@ def test_load_settings_adds_extension_defaults_for_old_file(tmp_path, monkeypatc
     assert loaded["markdown_superscript"] is True
     assert loaded["markdown_subscript"] is True
     assert loaded["markdown_text_align"] is True
+    assert loaded["markdown_image_size"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -316,6 +318,7 @@ def test_settings_edit_panel_has_extension_card_and_switches():
         assert "扩展语法" in texts
         assert "X^2^ 渲染为 X²" in texts
         assert "H~2~O 渲染为 H₂O" in texts
+        assert "![图|200x100](url) 按指定宽高显示（可只写宽或高）" in texts
 
         sup = _switch_in_row(tree, "上标")
         assert sup.value is True
@@ -335,11 +338,21 @@ def test_settings_edit_panel_has_extension_card_and_switches():
         )
         assert ("markdown_subscript", False) in calls
 
+        img = _switch_in_row(tree, "图片大小")
+        assert img.value is True
+        harness.interact(
+            invoke,
+            img.on_change,
+            types.SimpleNamespace(control=types.SimpleNamespace(value=False)),
+        )
+        assert ("markdown_image_size", False) in calls
+
 
 def test_settings_switches_reflect_disabled_values():
     settings = _settings()
     settings["markdown_superscript"] = False
     settings["markdown_subscript"] = False
+    settings["markdown_image_size"] = False
     calls: list = []
     mgr = ShortcutManager(settings, lambda k, v: calls.append((k, v)))
     harness = RenderHarness()
@@ -363,6 +376,7 @@ def test_settings_switches_reflect_disabled_values():
         )
         assert _switch_in_row(tree, "上标").value is False
         assert _switch_in_row(tree, "下标").value is False
+        assert _switch_in_row(tree, "图片大小").value is False
     finally:
         harness.dispose()
 

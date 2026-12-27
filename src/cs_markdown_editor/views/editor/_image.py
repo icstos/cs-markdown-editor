@@ -39,6 +39,7 @@ import urllib.request
 import ui
 
 import cs_markdown_editor.parser as parser
+from cs_markdown_editor.models.document import SegType
 from cs_markdown_editor.utils.image_size import clipboard_image
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
@@ -204,11 +205,11 @@ def build_image(ctx: ImageEnv):
         ctx.set_nav_seq(ctx.nav_seq + 1)
 
     # ============ 拷贝图片 Markdown ============
-    async def _copy_image_md(url: str, alt: str):
+    async def _copy_image_md(url: str, alt: str, raw_md: str = ""):
         clipboard = ctx.clipboard_ref.current if ctx.clipboard_ref is not None else None
         if clipboard is None:
             return
-        md = f"![{alt}]({url})"
+        md = raw_md or f"![{alt}]({url})"
         with contextlib.suppress(Exception):
             await clipboard.set(md)
 
@@ -384,7 +385,13 @@ def build_image(ctx: ImageEnv):
         if action == "delete":
             _delete_image(li, seg_idx)
         elif action == "copy_md":
-            _run(_copy_image_md, url, alt)
+            seg_raw = ""
+            line = ctx.document.lines[li]
+            if 0 <= seg_idx < len(line.segments):
+                seg = line.segments[seg_idx]
+                if seg.seg_type == SegType.IMAGE:
+                    seg_raw = seg.raw
+            _run(_copy_image_md, url, alt, seg_raw)
         elif action == "copy_image":
             _run(_copy_image, url)
         elif action == "save_as":

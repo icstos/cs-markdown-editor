@@ -87,6 +87,8 @@ class Segment:
     url：链接/图片地址
     level：heading 级别 / 列表缩进
     marks：组合格式标记（SegType 元组），如 (EMPHASIS, STRONG) 表示 ***加粗斜体***
+    image_width / image_height：图片大小扩展语法解析出的显示宽 / 高（0 = 未指定，
+        由原图尺寸或比例推算；仅 IMAGE 段使用）
     """
 
     seg_type: SegType = SegType.TEXT
@@ -95,6 +97,8 @@ class Segment:
     url: str = ""
     level: int = 0
     marks: tuple = ()
+    image_width: int = 0
+    image_height: int = 0
 
 
 # 行身份发放器：单进程内单调递增，行被删除后其 uid 也不会再被复用
@@ -204,6 +208,8 @@ def new_segment(
     url: str = "",
     level: int = 0,
     marks: tuple = (),
+    image_width: int = 0,
+    image_height: int = 0,
 ) -> Segment:
     """快速构造 Segment（跳过 observable 逐字段通知，见本节说明）。"""
     obj = Segment.__new__(Segment)
@@ -214,6 +220,8 @@ def new_segment(
     _sa(obj, "url", url)
     _sa(obj, "level", level)
     _sa(obj, "marks", marks)
+    _sa(obj, "image_width", image_width)
+    _sa(obj, "image_height", image_height)
     return obj
 
 

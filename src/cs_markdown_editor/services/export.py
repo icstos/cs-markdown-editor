@@ -22,12 +22,14 @@
 
 import contextlib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 
 import ui
 
+from cs_markdown_editor.image_size_syntax import parse_image_size_suffix
 from cs_markdown_editor.parser.html import markdown_to_html
 from cs_markdown_editor.parser.options import MarkdownExtensions, active_extensions
 from cs_markdown_editor.text_align import resolve_align_states
@@ -148,6 +150,141 @@ def _pandoc_aligned_markdown(
         else:
             out.append(raw)
     return "\n".join(out)
+
+
+# 行内图片语法：alt 末尾可带尺寸控制单元（|宽x高）。
+_INLINE_IMAGE_RE = re.compile(
+    r"(?<!\\)!\[(?P<alt>(?:\\.|[^\[\]])*)\]\((?P<dest>[^)\n]*)\)"
+)
+
+
+def _rewrite_image_size_in_text(text: str) -> str:
+    """把行内图片的尺寸控制单元改写为 pandoc link_attributes 属性。"""
+
+    def repl(match: re.Match[str]) -> str:
+        alt = match.group("alt")
+        plain_alt, spec = parse_image_size_suffix(alt)
+        if spec is None:
+            return match.group(0)
+        attrs: list[str] = []
+        if spec.width is not None:
+            attrs.append(f"width={spec.width}px")
+        if spec.height is not None:
+            attrs.append(f"height={spec.height}px")
+        return f"![{plain_alt}]({match.group('dest')}){{{' '.join(attrs)}}}"
+
+    return _INLINE_IMAGE_RE.sub(repl, text)
+
+
+def _rewrite_image_size_outside_code_spans(line: str) -> str:
+    """改写一行中不在行内代码（反引号围栏）里的图片尺寸语法。"""
+    if "![" not in line:
+        return line
+    pieces: list[str] = []
+    start = 0
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] != "`":
+            i += 1
+            continue
+        j = i
+        while j < n and line[j] == "`":
+            j += 1
+        run = j - i
+        k = j
+        close_end = -1
+        while k < n:
+            if line[k] != "`":
+                k += 1
+                continue
+            m = k
+            while m < n and line[m] == "`":
+                m += 1
+            if m - k == run:
+                close_end = m
+                break
+            k = m
+        if close_end == -1:
+            i = j
+            continue
+        if start < i:
+            pieces.append(_rewrite_image_size_in_text(line[start:i]))
+        pieces.append(line[i:close_end])
+        i = close_end
+        start = i
+    if start < n:
+        pieces.append(_rewrite_image_size_in_text(line[start:]))
+    return "".join(pieces)
+
+
+def _pandoc_image_size_markdown(
+    md_text: str, extensions: MarkdownExtensions | None = None
+) -> str:
+    """把图片大小语法改写为 pandoc 原生链接属性（``{width=… height=…}``）。
+
+    仅改写围栏代码块 / 公式块 / YAML 元数据 / 行内代码之外的 ``![alt|x](url)``；
+    开关关闭时原样返回（pandoc 输出 alt 保留字面 ``|宽x高``）。
+    """
+    ext = active_extensions() if extensions is None else extensions
+    if not ext.image_size or not md_text:
+        return md_text
+    lines = md_text.split("\n")
+    out: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    in_math = False
+    in_frontmatter = False
+    fence_open_re = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+    for index, line in enumerate(lines):
+        if index == 0 and line.rstrip() == "---":
+            in_frontmatter = True
+            out.append(line)
+            continue
+        if in_frontmatter:
+            out.append(line)
+            if line.rstrip() == "---":
+                in_frontmatter = False
+            continue
+        fence = fence_open_re.match(line)
+        if fence is not None:
+            marker = fence.group(1)
+            char = marker[0]
+            if not fence_char:
+                fence_char = char
+                fence_len = len(marker)
+            elif (
+                char == fence_char
+                and len(marker) >= fence_len
+                and not line[fence.end():].strip()
+            ):
+                fence_char = ""
+                fence_len = 0
+            out.append(line)
+            continue
+        if fence_char:
+            out.append(line)
+            continue
+        if line.strip() == "$$":
+            in_math = not in_math
+            out.append(line)
+            continue
+        if in_math:
+            out.append(line)
+            continue
+        if line.startswith(("    ", "\t")):
+            out.append(line)
+            continue
+        out.append(_rewrite_image_size_outside_code_spans(line))
+    return "\n".join(out)
+
+
+def _pandoc_preprocess_markdown(
+    md_text: str, extensions: MarkdownExtensions | None = None
+) -> str:
+    """pandoc 导出前的 Markdown 预处理（图片大小语法 + 文本对齐容器）。"""
+    sized = _pandoc_image_size_markdown(md_text, extensions)
+    return _pandoc_aligned_markdown(sized, extensions)
 
 
 def _run_pandoc(args: list[str], tmp_md: str) -> None:
@@ -311,7 +448,7 @@ def export_to_html(md_text: str, path: str, title: str = "文档") -> None:
     pandoc 不可用 → 回退纯 Python 渲染 + build_standalone_html 封装
     """
     pandoc = detect_pandoc()
-    tmp_md = _write_temp_md(_pandoc_aligned_markdown(md_text))
+    tmp_md = _write_temp_md(_pandoc_preprocess_markdown(md_text))
     try:
         if pandoc:
             args = [
@@ -344,7 +481,7 @@ def export_to_docx(md_text: str, path: str) -> None:
             "请安装 pandoc：https://pandoc.org/installing.html\n"
             "Windows 可用 winget install --id JohnMacFarlane.Pandoc"
         )
-    tmp_md = _write_temp_md(_pandoc_aligned_markdown(md_text))
+    tmp_md = _write_temp_md(_pandoc_preprocess_markdown(md_text))
     try:
         _run_pandoc([*_pandoc_extension_args(), "-o", path], tmp_md)
     finally:
@@ -372,7 +509,7 @@ def export_to_pdf(md_text: str, path: str, title: str = "文档") -> None:
             "推荐安装 wkhtmltopdf：https://wkhtmltopdf.org/downloads.html\n"
             "或安装 LaTeX 发行版（如 MiKTeX / TeX Live）"
         )
-    tmp_md = _write_temp_md(_pandoc_aligned_markdown(md_text))
+    tmp_md = _write_temp_md(_pandoc_preprocess_markdown(md_text))
     try:
         args = [
             *_pandoc_extension_args(),

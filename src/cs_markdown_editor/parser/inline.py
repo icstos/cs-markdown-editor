@@ -17,10 +17,11 @@
   行源码（规范写法：`*` / `**` / `~~` / `==` / `^` / `~`）。
 """
 
+from cs_markdown_editor.image_size_syntax import parse_image_size_suffix
 from cs_markdown_editor.models.document import Segment, SegType, new_segment
 from cs_markdown_editor.parser._engine import _INLINE_WRAPPERS, _RE_INLINE_MATH
 from cs_markdown_editor.parser._inline import InlineToken, parse_inline_tokens
-from cs_markdown_editor.parser.options import MarkdownExtensions
+from cs_markdown_editor.parser.options import MarkdownExtensions, active_extensions
 
 
 def _split_inline_math(text: str) -> list[Segment]:
@@ -112,8 +113,14 @@ def _collect_marks(tok: InlineToken) -> list[SegType]:
     return marks
 
 
-def _token_to_segments(tok: InlineToken) -> list[Segment]:
-    """把一个行内语法树节点转成 Segment 列表。"""
+def _token_to_segments(
+    tok: InlineToken, *, image_size: bool = True
+) -> list[Segment]:
+    """把一个行内语法树节点转成 Segment 列表。
+
+    ``image_size`` 为图片大小扩展语法开关：关闭时 ``|宽x高`` 留在描述文本里，
+    不写入尺寸字段（编辑器与导出都按字面文本处理）。
+    """
     kind = tok.kind
 
     match kind:
@@ -143,8 +150,25 @@ def _token_to_segments(tok: InlineToken) -> list[Segment]:
             text = _flatten_text(tok.children)
             return [new_segment(SegType.LINK, f"[{text}]({tok.url})", text, url=tok.url)]
         case "image":
-            alt = _flatten_text(tok.children)
-            return [new_segment(SegType.IMAGE, f"![{alt}]({tok.url})", alt, url=tok.url)]
+            full_alt = _flatten_text(tok.children)
+            alt = full_alt
+            image_width = 0
+            image_height = 0
+            if image_size:
+                alt, spec = parse_image_size_suffix(full_alt)
+                if spec is not None:
+                    image_width = spec.width or 0
+                    image_height = spec.height or 0
+            return [
+                new_segment(
+                    SegType.IMAGE,
+                    f"![{full_alt}]({tok.url})",
+                    alt,
+                    url=tok.url,
+                    image_width=image_width,
+                    image_height=image_height,
+                )
+            ]
 
         # 内联 HTML
         case "inline_html":
@@ -171,7 +195,8 @@ def parse_inline(
     if not stripped:
         return [new_segment(SegType.TEXT, content, content)]
     tokens = parse_inline_tokens(stripped, extensions=extensions)
+    ext = active_extensions() if extensions is None else extensions
     segs: list[Segment] = []
     for tok in tokens:
-        segs.extend(_token_to_segments(tok))
+        segs.extend(_token_to_segments(tok, image_size=bool(ext.image_size)))
     return segs or [new_segment(SegType.TEXT, content, content)]

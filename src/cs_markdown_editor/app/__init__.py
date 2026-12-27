@@ -1264,6 +1264,7 @@ def App():
         bool((settings or {}).get(parser.EXTENSION_SETTING_KEYS["superscript"], True)),
         bool((settings or {}).get(parser.EXTENSION_SETTING_KEYS["subscript"], True)),
         bool((settings or {}).get(parser.EXTENSION_SETTING_KEYS["text_align"], True)),
+        bool((settings or {}).get(parser.EXTENSION_SETTING_KEYS["image_size"], True)),
     )
     extensions_synced_ref = ui.use_ref(_extensions_sig)
 

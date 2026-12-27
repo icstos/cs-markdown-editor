@@ -28,7 +28,7 @@
 - models：BlockType / Line / SegType
 - styles：FONT_MAIN / _current_colors / block_text_size / block_weight / heading_text_color
 - utils.segment_helpers：PREFIX_SEGTYPES / display_text / split_seg_for_display
-- utils.text_layout：image_fit_size（图片尺寸测量）
+- utils.text_layout：image_display_size（图片尺寸测量）
 - views.pixel_layout：_line_raw_offsets_x / hit_test_line_x_raw / _line_visual_layout /
   _compute_wrap_width / _block_padding / VisualLine
 - views.segment_view：raw_to_visible_spans / selection_highlight_bg（段渲染）
@@ -55,7 +55,7 @@ from cs_markdown_editor.styles import (
 from cs_markdown_editor.utils.line_index import LineIndex
 from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES, display_text
 from cs_markdown_editor.utils.text_layout import (
-    image_fit_size,
+    image_display_size,
     measure_text_width,
     resolve_image_src,
 )
@@ -517,7 +517,7 @@ def RenderedLine(
             # 相对路径基于文档目录解析为绝对路径（修复 ![](assets/xxx.png) 无法
             # 显示：PIL/ft.Image 默认按 cwd 解析相对路径，而 cwd 非文档目录）
             abs_src = resolve_image_src(seg.url, file_path)
-            w, h = image_fit_size(abs_src)
+            w, h = image_display_size(abs_src, seg.image_width, seg.image_height)
             kw: dict = {
                 "src": abs_src,
                 "fit": ui.BoxFit.CONTAIN,

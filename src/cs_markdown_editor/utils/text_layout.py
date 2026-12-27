@@ -5,7 +5,9 @@
 对外接口：
 - measure_text_width(text, font_family, size) -> float：文本像素宽度
 - measure_text_offsets(text, font_family, size) -> list[float]：逐字符光标 X 偏移
-- image_fit_size(src, max_size=500) -> tuple[int|None, int|None]：图片显示尺寸
+- image_fit_size(src, max_size=500) -> tuple[int|None, int|None]：图片默认显示尺寸
+- image_display_size(src, width=0, height=0, max_size=500) -> tuple[int|None, int|None]：
+  按图片大小扩展语法（指定宽 / 高）返回显示尺寸
 - FONT_FILES：dict[str, str]，cs-ui 随包字体的「族名 → 文件」表（测量用）
 
 设计要点：
@@ -42,6 +44,10 @@ from collections import OrderedDict
 
 import ui
 
+from cs_markdown_editor.image_size_syntax import (
+    ImageSizeSpec,
+    compute_image_display_size,
+)
 from cs_markdown_editor.styles import FONT_MAIN, FONT_MONO
 from cs_markdown_editor.utils.font_shaper import OpenTypeFont, clear_shape_caches, load_font
 from cs_markdown_editor.utils.image_size import read_image_size
@@ -453,23 +459,37 @@ def _read_image_size(src: str) -> tuple[int, int] | None:
     return read_image_size(src)
 
 
+def _cached_image_size(src: str) -> tuple[int, int] | None:
+    """读取并缓存图片原始 (width, height)；缓存有上界（多文档滚动 URL 会累积）。"""
+    if src not in _img_size_cache:
+        _img_size_cache[src] = _read_image_size(src)
+        if len(_img_size_cache) > _IMG_SIZE_CACHE_MAX:
+            _img_size_cache.pop(next(iter(_img_size_cache)))
+    return _img_size_cache[src]
+
+
 def image_fit_size(src: str, max_size: int = _IMG_MAX) -> tuple[int | None, int | None]:
     """返回图片在 UI 中应使用的 (width, height)。
 
     大图等比例缩放到最大边 = max_size；小图保持原尺寸；读取失败返回 (None, None)。
     """
-    if src not in _img_size_cache:
-        _img_size_cache[src] = _read_image_size(src)
-        if len(_img_size_cache) > _IMG_SIZE_CACHE_MAX:
-            _img_size_cache.pop(next(iter(_img_size_cache)))
-    size = _img_size_cache[src]
-    if size is None:
-        return None, None
-    w, h = size
-    if w <= max_size and h <= max_size:
-        return w, h
-    if w >= h:
-        ratio = max_size / w
-        return max_size, round(h * ratio)
-    ratio = max_size / h
-    return round(w * ratio), max_size
+    return compute_image_display_size(_cached_image_size(src), None, max_size=max_size)
+
+
+def image_display_size(
+    src: str,
+    width: int = 0,
+    height: int = 0,
+    max_size: int = _IMG_MAX,
+) -> tuple[int | None, int | None]:
+    """按图片大小扩展语法（指定宽 / 高，0 = 未指定）返回显示 (width, height)。
+
+    - 都未指定：等价于 ``image_fit_size``（大图缩放到 max_size，小图原尺寸）；
+    - 只指定一边：按原图宽高比推算另一边（读取失败时另一边返回 None）；
+    - 两边都指定：以指定宽高为显示范围按原图比例等比缩放（刚好装入、不留空白区域）。
+    """
+    spec = ImageSizeSpec(
+        width=width if width and width > 0 else None,
+        height=height if height and height > 0 else None,
+    )
+    return compute_image_display_size(_cached_image_size(src), spec, max_size=max_size)

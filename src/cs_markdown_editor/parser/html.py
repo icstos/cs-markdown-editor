@@ -13,7 +13,7 @@
   声明式规则顺序逐行扫描；行内解析统一复用 `parser._inline` 的语法树，
   与编辑器内的行内解析语义完全一致（不再有两套语法实现）。
 - 支持与编辑器一致的扩展语法：删除线、高亮、上下标、任务列表、表格、
-  脚注、引用式链接、自动链接。
+  脚注、引用式链接、自动链接、图片大小（`![描述|宽x高](url)` → width / height 属性）。
 - 与旧导出行为保持兼容：转义原始 HTML（`escape=True`）、危险协议 URL
   替换为 `#harmful-link`、完整保留代码块语言类名与表格对齐样式。
 """
@@ -24,6 +24,7 @@ import html
 import re
 from urllib.parse import unquote
 
+from cs_markdown_editor.image_size_syntax import parse_image_size_suffix
 from cs_markdown_editor.parser._inline import (
     InlineEnv,
     InlineToken,
@@ -149,7 +150,7 @@ def _render_attrs(attrs: dict[str, str | None]) -> str:
 # ---- 行内语法树 → HTML ----
 
 
-def _render_token(token: InlineToken) -> str:
+def _render_token(token: InlineToken, extensions: MarkdownExtensions | None = None) -> str:
     """递归渲染单个行内语法树节点为 HTML。"""
     kind = token.kind
     if kind == "text":
@@ -159,7 +160,7 @@ def _render_token(token: InlineToken) -> str:
     if kind == "linebreak":
         return "<br />\n"
     if kind in _WRAP_TAGS:
-        inner = "".join(_render_token(child) for child in token.children)
+        inner = "".join(_render_token(child, extensions) for child in token.children)
         tag = _WRAP_TAGS[kind]
         return f"<{tag}>{inner}</{tag}>"
     if kind == "codespan":
@@ -168,13 +169,30 @@ def _render_token(token: InlineToken) -> str:
         return _escape_text(token.raw)
     if kind == "link":
         attrs = _render_attrs({"href": _sanitize_url(token.url), "title": token.title or None})
-        inner = "".join(_render_token(child) for child in token.children)
+        inner = "".join(_render_token(child, extensions) for child in token.children)
         return f"<a{attrs}>{inner}</a>"
     if kind == "image":
-        rendered = "".join(_render_token(child) for child in token.children)
+        rendered = "".join(_render_token(child, extensions) for child in token.children)
         alt = _striptags(rendered)
+        ext = active_extensions() if extensions is None else extensions
+        width_attr: str | None = None
+        height_attr: str | None = None
+        if ext.image_size:
+            plain_alt, spec = parse_image_size_suffix(alt)
+            if spec is not None:
+                alt = plain_alt
+                if spec.width is not None:
+                    width_attr = str(spec.width)
+                if spec.height is not None:
+                    height_attr = str(spec.height)
         attrs = _render_attrs(
-            {"src": _sanitize_url(token.url), "alt": alt, "title": token.title or None}
+            {
+                "src": _sanitize_url(token.url),
+                "alt": alt,
+                "title": token.title or None,
+                "width": width_attr,
+                "height": height_attr,
+            }
         )
         return f"<img{attrs} />"
     if kind == "footnote_ref":
@@ -182,7 +200,9 @@ def _render_token(token: InlineToken) -> str:
         return (
             f'<sup class="footnote-ref" id="fnref-{index}"><a href="#fn-{index}">{index}</a></sup>'
         )
-    inner = "".join(_render_token(child) for child in token.children) or _escape_text(token.raw)
+    inner = "".join(
+        _render_token(child, extensions) for child in token.children
+    ) or _escape_text(token.raw)
     return inner
 
 
@@ -191,7 +211,7 @@ def _render_inline(
 ) -> str:
     """渲染一段行内 Markdown 文本（扩展语法开关透传给解析器）。"""
     tokens = parse_inline_tokens(text, env, extensions=extensions)
-    return "".join(_render_token(token) for token in tokens)
+    return "".join(_render_token(token, extensions) for token in tokens)
 
 
 # ---- 行辅助 ----

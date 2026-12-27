@@ -5,6 +5,52 @@
 
 ## [未发布]
 
+### 2026-12-27 修复：图片大小语法比例不一致时不再占据超出图片的空白区域
+
+诉求原文：「修复BUG：图片设置为较小尺寸后，在界面中仍占据较大的显示区域」
+
+- **根因**：同时指定宽高时直接按指定宽高建控件，再以 `fit=CONTAIN` 居中绘制。原图 375×399 写 `![test|100x510](…)` 时可视图片只有 100×106，控件却仍占 100×510，上下多出近 400px 空白（`512x100` 则左右大块空白）。
+- **修复**：`compute_image_display_size` 同时指定宽高时把宽高当作**显示范围**，按原图宽高比等比缩放到刚好装入其中，控件宽高与可视图片等大（比例一致时仍精确为该宽高）；自然尺寸读不到时保留指定值。
+- **测试**：`tests/test_image_size_syntax.py` 增补比例不一致时的尺寸与控件宽高断言（渲染区域 = 可视图片区域）。
+
+### 2026-12-27 新增：图片大小扩展语法（`![描述|宽x高](地址)`）
+
+诉求原文：「配置扩展语法：图片大小语法：在图片语法里的描述区域结尾添加图片大小控制单元|宽度数字x高度数字，类似于 ![图片描述|200x100](图片地址)，如果只想指定宽度，高度按图片大小比例变化，可以写成 |宽度数字x_；如果只想指定高度，宽度按图片大小比例自动变化，可以写成 |_x高度数字」
+
+- **语法**
+  - `![图片大小使用示例|200x100](./images/xx.png)` → 宽 200、高 100；
+  - `![只指定宽度|200x_](./images/xx.png)` → 宽 200，高度按原图宽高比自动变化；
+  - `![只指定高度|_x100](./images/xx.png)` → 高 100，宽度按原图宽高比自动变化；
+  - 写法非法（两边都是 `_`、非正整数、大写 X 等）时整段保留为描述文本，不改变图片尺寸。
+- **渲染与编辑**
+  - 渲染态图片按指定尺寸显示（指定一边时用 `utils/image_size` 读原图宽高换算另一边；两边都指定时以指定宽高为显示范围、按原图比例等比装入，不留空白区域；原图不可读时交给控件按比例布局）；
+  - 尺寸控制单元从 alt / tooltip 中剔除，但在源码态与图片段 raw 中完整保留；编辑态在图片段内作为语法标记显示；
+  - 右键「拷贝图片 Markdown」优先取段 raw，保留尺寸控制单元；选区部分包裹也保留尺寸单元。
+- **导出**
+  - HTML：输出 `width` / `height` 属性（只指定一边时只出对应属性），`alt` 不含尺寸单元；
+  - pandoc（HTML / Word / PDF）：预处理改写为 pandoc 原生链接属性 `{width=200px height=100px}`（只定宽 / 高只出对应 attr），跳过围栏代码块 / 公式块 / YAML 元数据 / 行内代码。
+- **配置开关**：`markdown_image_size`（默认开启）纳入「设置 → 编辑 → 扩展语法」卡片；关闭后解析器不识别尺寸语法（`|宽x高` 留在描述文本里、图片按默认尺寸显示，HTML / pandoc 同步字面），切换开关后已打开文档即时重解析；`extensions_signature` 新增第 4 位（8=图片大小）驱动行视图 / 行高缓存失效。
+
+| 位置 | 改动 |
+| --- | --- |
+| `image_size_syntax.py`（新增） | 唯一真相：`parse_image_size_suffix` / `format_image_size_suffix` / `compute_image_display_size` |
+| `parser/options.py` | `MarkdownExtensions.image_size`、`EXTENSION_SETTING_KEYS` 加 `image_size → markdown_image_size`、签名第 4 位 |
+| `models/document.py` | Segment 新增 `image_width` / `image_height`（0=未指定）；`new_segment` 同步快速构造 |
+| `parser/inline.py` | IMAGE 段按开关解析尺寸后缀，写入尺寸字段并从 alt 剔除 |
+| `parser/html.py` | 图片输出 `width` / `height` 属性，alt 剔除尺寸单元 |
+| `parser/selection.py` | 部分选区包裹 IMAGE 时保留尺寸控制单元 |
+| `utils/segment_helpers.py` | 图片段显示拆分把 `|宽x高` 作为语法标记（仅解析成功时） |
+| `utils/text_layout.py` | 新增 `image_display_size`（指定宽 / 高按原图比例换算） |
+| `views/rendered_line.py` | 图片行渲染使用 `image_display_size` |
+| `views/editor/_image.py` | 拷贝图片 Markdown 取段 raw，保留尺寸语法 |
+| `services/export.py` | pandoc 预处理新增 `_pandoc_image_size_markdown` 并合入 `_pandoc_preprocess_markdown` |
+| `config/settings.py` / `views/settings_dialog.py` / `app/__init__.py` | 默认键、扩展语法开关行、设置变化重解析签名 |
+| `tests/test_extended_syntax.py` / `tests/test_image_size_syntax.py`（新增 19 条） | 配置映射 / 签名 / 设置开关回归；解析、开关、重解析、HTML / pandoc 导出、尺寸换算、显示拆分、渲染控件、选区保留 |
+| `README.md` / `AGENT.md` / `docs/cmsite/_content.py` | 语法说明、模块映射与站点格式表更新 |
+
+验证：`tests/test_image_size_syntax.py` + `tests/test_extended_syntax.py` 38 passed；全量 `pytest` 2789 passed, 2 skipped（同为既有 4 条环境相关失败：`test_flat_design` 既有阴影用法、`test_plain_text_docs` 代码块头部 tooltip、`test_shortcut` lnk mtime 缓存、`test_table_view_native` 缺 `uv.lock`）。
+
+
 ### 2026-12-27 修复：光标进入对齐语法行时成对完整显示容器语法（`::: center` 与 `:::` 同时可见）
 
 诉求原文：「修复效果：光标进入语法文本行时需完整显示 ::: center / ::: 源码」

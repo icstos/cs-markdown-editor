@@ -14,8 +14,8 @@
   与编辑器内的行内解析语义完全一致（不再有两套语法实现）。
 - 支持与编辑器一致的扩展语法：删除线、高亮、上下标、任务列表、表格、
   脚注、引用式链接、自动链接；HTML `<img src alt width height>` 标签按标准图片输出。
-- 与旧导出行为保持兼容：转义原始 HTML（`escape=True`）、危险协议 URL
-  替换为 `#harmful-link`、完整保留代码块语言类名与表格对齐样式。
+- 导出安全口径：转义原始 HTML（`escape=True`）、危险协议 URL 替换为
+  `#harmful-link`、完整保留代码块语言类名与表格对齐样式。
 """
 
 from __future__ import annotations

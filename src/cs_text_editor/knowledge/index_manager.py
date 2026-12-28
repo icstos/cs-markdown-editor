@@ -547,7 +547,7 @@ class IndexManager:
         for note in notes:
             if note.id is None:  # pragma: no cover
                 continue
-            if (note.kind or KIND_MARKDOWN) != KIND_MARKDOWN:
+            if note.kind != KIND_MARKDOWN:
                 continue  # 文本文件 / 指向文本的快捷方式不参与双链目标解析
             rel_key = normalize_target_key(note.relative_path)
             exact[rel_key] = note.id

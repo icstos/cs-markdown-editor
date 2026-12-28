@@ -347,16 +347,13 @@ def RenderedLine(
             on_tap(_li(), raw_off)
 
     def _on_pan_start(e: ui.DragStartEvent):
-        # pan_start 用专用 on_pan_start 回调：以命中点为 anchor（不沿用光标位置）。
-        # 回退兼容：未提供 on_pan_start 时退用 on_extend_outward（保留旧行为）。
-        cb = on_pan_start if on_pan_start is not None else on_extend_outward
-        if cb is None:
+        # 以命中点为 anchor（不沿用光标位置），与 on_extend_outward 分工不同
+        if on_pan_start is None:
             return
-        # 拖拽起始：先清除已有选区，再以当前点为新起点
         if on_clear_outward is not None:
             on_clear_outward()
         t_li, t_off = _pan_target_off(e.local_position)
-        cb(t_li, t_off)
+        on_pan_start(t_li, t_off)
 
     def _on_pan_update(e: ui.DragUpdateEvent):
         if on_extend_outward is None:

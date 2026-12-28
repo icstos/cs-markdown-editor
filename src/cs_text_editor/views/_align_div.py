@@ -79,9 +79,7 @@ def is_compact_div(
         return False  # 空容器（开头 / 闭合紧邻）：显示源码行，否则整块凭空消失
     if is_active or partner_active or has_secondary_cursor:
         return False
-    if diff_mark or search_hits or in_diff_view:
-        return False
-    return True
+    return not (diff_mark or search_hits or in_diff_view)
 
 
 def compact_div_indices(

@@ -66,18 +66,31 @@ def match_lines(
         return []
     results: list[tuple[int, list[tuple[int, int]]]] = []
     for i, line in enumerate(document.lines):
-        raw = line.raw or ""
-        if len(raw) > MAX_LINE_LEN:
-            m = pattern.search(raw)
-            if m:
-                results.append((i, [(m.start(), m.end())]))
-        else:
-            matches = [(m.start(), m.end()) for m in pattern.finditer(raw)]
-            if matches:
-                results.append((i, matches))
+        spans = _spans_in_raw(pattern, line.raw or "")
+        if spans:
+            results.append((i, spans))
         if len(results) >= limit:
             break
     return results
+
+
+def _spans_in_raw(pattern: re.Pattern, raw: str) -> list[tuple[int, int]]:
+    """单行匹配区间；超长行只取首个匹配（防 minified 文件卡 finditer）。"""
+    if len(raw) > MAX_LINE_LEN:
+        match = pattern.search(raw)
+        return [(match.start(), match.end())] if match is not None else []
+    return [(m.start(), m.end()) for m in pattern.finditer(raw)]
+
+
+def _read_search_lines(path: str) -> list[str] | None:
+    """读取可搜索文件并按 \\n 切行；超大 / 读取失败返回 None。"""
+    try:
+        if os.path.getsize(path) > MAX_FILE_SIZE:
+            return None
+        text, _eol = read_text_auto(path)
+    except (OSError, ValueError):
+        return None
+    return text.split("\n")
 
 
 def search_in_file(
@@ -96,22 +109,14 @@ def search_in_file(
     utf-8 硬读会把它们整体判为"读不出来"而漏掉。换行同样归一为 \\n，保证
     line_idx 与编辑器内的行号口径一致（CRLF 文件不会多出一堆空行）。
     """
-    try:
-        if os.path.getsize(path) > MAX_FILE_SIZE:
-            return []
-        text, _eol = read_text_auto(path)
-    except (OSError, ValueError):
+    lines = _read_search_lines(path)
+    if lines is None:
         return []
     results: list[tuple[int, list[tuple[int, int]]]] = []
-    for i, raw in enumerate(text.split("\n")):
-        if len(raw) > MAX_LINE_LEN:
-            m = pattern.search(raw)
-            if m:
-                results.append((i, [(m.start(), m.end())]))
-        else:
-            matches = [(m.start(), m.end()) for m in pattern.finditer(raw)]
-            if matches:
-                results.append((i, matches))
+    for i, raw in enumerate(lines):
+        spans = _spans_in_raw(pattern, raw)
+        if spans:
+            results.append((i, spans))
         if len(results) >= max_per_file:
             break
     return results
@@ -318,23 +323,12 @@ def search_terms_in_file(
     patterns = build_term_patterns(terms, case_sensitive, whole_word)
     if not patterns:
         return []
-    try:
-        if os.path.getsize(path) > MAX_FILE_SIZE:
-            return []
-        text, _eol = read_text_auto(path)
-    except (OSError, ValueError):
+    lines = _read_search_lines(path)
+    if lines is None:
         return []
     results: list[tuple[int, list[tuple[int, int]]]] = []
-    for line_index, raw in enumerate(text.split("\n")):
-        spans: list[tuple[int, int]] = []
-        if len(raw) > MAX_LINE_LEN:
-            for pattern in patterns:
-                match = pattern.search(raw)
-                if match is not None:
-                    spans.append((match.start(), match.end()))
-        else:
-            for pattern in patterns:
-                spans.extend((m.start(), m.end()) for m in pattern.finditer(raw))
+    for line_index, raw in enumerate(lines):
+        spans = [span for pattern in patterns for span in _spans_in_raw(pattern, raw)]
         if spans:
             results.append((line_index, _merge_spans(spans)))
             if len(results) >= max_per_file:

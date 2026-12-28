@@ -476,7 +476,7 @@ def _span_measure_width(
         family = FONT_BOLD  # cs-ui 字重钩子会把粗体落到同族 Bold 字面
     family = family or fallback_style.font_family or FONT_MAIN
     raw_size = (span_style.size if span_style is not None else None) or fallback_style.size or base
-    size = int(round(float(raw_size)))
+    size = round(float(raw_size))
     return measure_text_width(span.text or "", family, size)
 
 

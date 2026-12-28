@@ -376,9 +376,8 @@ def _wrap_drop_target(
     工作区根目录（拖拽抖动误移的根源）；占位目标把穿透挡在行内，
     悬停不高亮、松手静默忽略。
 
-    多选载荷（drag_registry 值为路径元组；兼容旧的单路径字符串）经
-    ``_drop_payload`` 过滤后整组提交：只有存在可移动项才高亮，松手调用
-    ``on_drop(targets, dst_dir)``。
+    多选载荷（drag_registry 值为路径元组）经 ``_drop_payload`` 过滤后整组提交：
+    只有存在可移动项才高亮，松手调用 ``on_drop(targets, dst_dir)``。
 
     高亮采用状态驱动：Flet 组件 render 中创建的控件构建后被冻结，
     禁止命令式 row.update()（抛 RuntimeError），故 on_will_accept/on_leave
@@ -391,12 +390,7 @@ def _wrap_drop_target(
         src = getattr(e, "src", None)
         if src is None:
             return ()
-        raw = drag_registry.get(id(src))
-        if raw is None:
-            return ()
-        if isinstance(raw, str):
-            return (raw,)
-        return tuple(raw)
+        return drag_registry.get(id(src), ())
 
     def on_will_accept(e: Any) -> None:
         targets = _drop_payload(_payload_of(e), dst_dir)

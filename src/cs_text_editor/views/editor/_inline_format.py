@@ -28,10 +28,9 @@ from cs_text_editor.text_align import (
     resolve_align_states,
 )
 from cs_text_editor.utils import diagnostics
-from cs_text_editor.utils.segment_helpers import WRAP_SYNTAX
+from cs_text_editor.utils.segment_helpers import WRAP_SYNTAX, split_seg_for_display
 from cs_text_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_text_editor.utils.segment_helpers import line_raw as _line_raw
-from cs_text_editor.utils.segment_helpers import split_seg_for_display
 from cs_text_editor.views.editor._contracts import InlineFormatEnv
 from cs_text_editor.views.editor._helpers import editable_line
 
@@ -535,13 +534,13 @@ def build_inline_format(ctx: InlineFormatEnv):
         close_line = parser.parse_markdown(close_text).lines[0]
         ctx.push_history()
         ctx.undo_push_pending.current = True
-        ctx.document.lines = (
-            lines[:first]
-            + [open_line]
-            + lines[first : last + 1]
-            + [close_line]
-            + lines[last + 1 :]
-        )
+        ctx.document.lines = [
+            *lines[:first],
+            open_line,
+            *lines[first : last + 1],
+            close_line,
+            *lines[last + 1 :],
+        ]
         apply_text_align_context(ctx.document.lines)
 
         def map_wrapped(li: int) -> int:

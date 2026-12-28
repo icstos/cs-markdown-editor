@@ -76,7 +76,7 @@ def _fetch_image_bytes(url: str) -> bytes | None:
             _, _, b64 = src.partition(",")
             return base64.b64decode(b64) if b64 else None
         # 本地路径：调用方应先用 resolve_image_src 解析为绝对路径（基于文档目录），
-        # 此处直接 open（兼容历史调用方传绝对路径或 URL）
+        # 调用方负责把文档相对路径解析为绝对路径；此处直接 open
         with open(src, "rb") as f:
             return f.read()
     except Exception:
@@ -518,7 +518,7 @@ def build_image(ctx: ImageEnv):
         found = _image_seg(li, seg_idx)
         if found is None:
             return
-        line, seg = found
+        line, _ = found
         off = sum(len(s.raw) for s in line.segments[:seg_idx])
         ctx.set_selected_image(None)
         ctx.on_tap_line(li, off)

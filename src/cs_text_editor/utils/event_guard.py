@@ -60,7 +60,7 @@ SLOW_RESOLVE_MS = 200.0
 class _GuardState:
     """单个 session 的护栏状态。挂在 session 实例上，不做模块级全局缓存。"""
 
-    __slots__ = ("calls", "hits", "missing", "live", "scan_ms", "slow", "mode")
+    __slots__ = ("calls", "hits", "live", "missing", "mode", "scan_ms", "slow")
 
     def __init__(self, mode: str) -> None:
         self.mode = mode              # "index"（索引缺失短路 + 正向缓存）/ "cache"（降级负缓存）

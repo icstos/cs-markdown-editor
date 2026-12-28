@@ -18,7 +18,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-__all__ = ["WikiPiece", "iter_wiki_pieces"]
+__all__ = [
+    "BLOCK_SUFFIX_RE",
+    "TAG_RE",
+    "WIKI_LINK_RE",
+    "WikiPiece",
+    "clean_tag_name",
+    "iter_wiki_pieces",
+    "parse_wiki_inner",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,13 +39,13 @@ class WikiPiece:
     tooltip: str = ""
 
 
-_WIKI_RE = re.compile(r"(!?)\[\[([^\[\]\n]+)\]\]")
-_TAG_RE = re.compile(r"(?<![\w/#&])#([\w\-/]+)", re.UNICODE)
-_BLOCK_SUFFIX_RE = re.compile(r"^(?P<target>.+?)\^(?P<block>[A-Za-z0-9_-]+)$")
+WIKI_LINK_RE = re.compile(r"(!?)\[\[([^\[\]\n]+)\]\]")
+TAG_RE = re.compile(r"(?<![\w/#&])#([\w\-/]+)", re.UNICODE)
+BLOCK_SUFFIX_RE = re.compile(r"^(?P<target>.+?)\^(?P<block>[A-Za-z0-9_-]+)$")
 
 
-def _clean_tag(raw: str) -> str | None:
-    """校验标签名并返回规范化名；规则与 ``knowledge.parser`` 保持一致。"""
+def clean_tag_name(raw: str) -> str | None:
+    """校验并规范化标签名；不合法返回 None（索引与渲染共用同一口径）。"""
     name = raw.strip("/")
     if not name:
         return None
@@ -51,7 +59,7 @@ def _clean_tag(raw: str) -> str | None:
     return name
 
 
-def _parse_inner(inner: str) -> tuple[str, str | None, str | None, str | None] | None:
+def parse_wiki_inner(inner: str) -> tuple[str, str | None, str | None, str | None] | None:
     """解析 ``[[...]]`` 内部文本为 (target, heading, block, alias)；无效返回 None。"""
     text = inner.strip()
     if not text:
@@ -74,7 +82,7 @@ def _parse_inner(inner: str) -> tuple[str, str | None, str | None, str | None] |
         elif rest:
             heading = rest
     else:
-        suffix = _BLOCK_SUFFIX_RE.match(text)
+        suffix = BLOCK_SUFFIX_RE.match(text)
         if suffix is not None:
             target = suffix.group("target").strip()
             block = suffix.group("block").strip() or None
@@ -90,9 +98,9 @@ def _append_plain(chunk: str, pieces: list[WikiPiece]) -> None:
     if not chunk:
         return
     pos = 0
-    for match in _TAG_RE.finditer(chunk):
+    for match in TAG_RE.finditer(chunk):
         raw_tag = match.group(1)
-        clean = _clean_tag(raw_tag)
+        clean = clean_tag_name(raw_tag)
         if clean is None:
             continue
         if match.start() > pos:
@@ -112,7 +120,7 @@ def _append_wikilink(match: re.Match[str], pieces: list[WikiPiece]) -> None:
     """把一个 ``[[...]]`` / ``![[...]]`` 匹配切分为带样式的若干片段（保留原文）。"""
     prefix = match.group(1)
     inner = match.group(2)
-    parsed = _parse_inner(inner)
+    parsed = parse_wiki_inner(inner)
     if parsed is None:
         pieces.append(WikiPiece(match.group(0), "plain"))
         return
@@ -146,7 +154,7 @@ def _append_wikilink(match: re.Match[str], pieces: list[WikiPiece]) -> None:
         if remainder:
             pieces.append(WikiPiece(remainder, "heading", tooltip=hint))
     else:
-        suffix = _BLOCK_SUFFIX_RE.match(inner)
+        suffix = BLOCK_SUFFIX_RE.match(inner)
         if suffix is not None:
             split_at = inner.rfind("^")
             pieces.append(WikiPiece(inner[:split_at], main_kind, False, tooltip=hint))
@@ -186,7 +194,7 @@ def iter_wiki_pieces(raw: str) -> list[WikiPiece]:
         return [WikiPiece(raw, "plain")]
     pieces: list[WikiPiece] = []
     pos = 0
-    for match in _WIKI_RE.finditer(raw):
+    for match in WIKI_LINK_RE.finditer(raw):
         if match.start() > pos:
             _append_plain(raw[pos : match.start()], pieces)
         _append_wikilink(match, pieces)

@@ -28,6 +28,11 @@ from typing import Any
 import ui
 
 
+async def _noop_force_save(*_args: Any) -> bool:
+    """装配未就绪时的协程默认值（page.run_task 只接受协程函数）。"""
+    return False
+
+
 @dataclass(kw_only=True)
 class AppContext:
     """应用层上下文：持有所有状态供控制器函数访问。
@@ -218,7 +223,7 @@ class AppContext:
     # 侧边栏拖拽移动文件/文件夹：(srcs, dst_dir) -> tuple[(旧路径, 新路径), ...]
     move_fs_item: Callable = field(default=lambda *a: None)
     # 强制以当前编辑器内容保存（保存失败弹窗「强制保存」）：tab_index -> bool
-    force_save_doc: Callable = field(default=lambda *a: False)
+    force_save_doc: Callable = field(default=_noop_force_save)
 
     # diff_controller 组
     get_text_for_compare: Callable = field(default=lambda *a: "")

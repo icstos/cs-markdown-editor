@@ -32,7 +32,8 @@ from cs_text_editor.styles import (
 )
 from cs_text_editor.utils.line_index import LineIndex
 from cs_text_editor.utils.segment_helpers import PREFIX_SEGTYPES, align_gutter
-from cs_text_editor.views import _align_div, _block_frame, _callout as _callout_views, _frontmatter
+from cs_text_editor.views import _align_div, _block_frame, _frontmatter
+from cs_text_editor.views import _callout as _callout_views
 from cs_text_editor.views.code_block import render_code_block as _render_code_block
 from cs_text_editor.views.cursor_layer import cursor_text_field
 from cs_text_editor.views.pixel_layout import (

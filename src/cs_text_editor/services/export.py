@@ -137,7 +137,7 @@ def _pandoc_aligned_markdown(
     raw_lines = md_text.split("\n")
     states = resolve_align_states(raw_lines, enabled=True)
     out: list[str] = []
-    for raw, state in zip(raw_lines, states):
+    for raw, state in zip(raw_lines, states, strict=True):
         if state.role == "open":
             out.append(f'::: {{style="text-align:{state.align}"}}')
         elif state.role == "close":

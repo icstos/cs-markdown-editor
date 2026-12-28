@@ -35,35 +35,17 @@ def _display_note_name(name: str) -> str:
     return name
 
 
-def _embed_chip(c: object) -> ui.Control:
-    """「嵌入」小胶囊（![[...]] 条目）。"""
-    link = c.link  # type: ignore[attr-defined]
+def _chip(label: str, color: object) -> ui.Control:
+    """列表项小胶囊（嵌入 / 待建等状态标记）。"""
     return ui.Container(
         content=ui.Text(
-            "嵌入",
+            label,
             size=9,
-            color=link,
+            color=color,  # type: ignore[arg-type]
             font_family=FONT_MAIN,
             weight=ui.FontWeight.W_600,
         ),
-        bgcolor=ui.Colors.with_opacity(0.10, link),
-        border_radius=Radius.SM,
-        padding=ui.Padding.symmetric(horizontal=4, vertical=1),
-    )
-
-
-def _unresolved_chip(c: object) -> ui.Control:
-    """「待建」小胶囊（目标笔记不存在）。"""
-    caution = c.callout_accent.get("caution", c.muted)  # type: ignore[attr-defined]
-    return ui.Container(
-        content=ui.Text(
-            "待建",
-            size=9,
-            color=caution,
-            font_family=FONT_MAIN,
-            weight=ui.FontWeight.W_600,
-        ),
-        bgcolor=ui.Colors.with_opacity(0.10, caution),
+        bgcolor=ui.Colors.with_opacity(0.10, color),
         border_radius=Radius.SM,
         padding=ui.Padding.symmetric(horizontal=4, vertical=1),
     )
@@ -109,9 +91,9 @@ def _render_link_row(
 
     badges: list[ui.Control] = []
     if item.is_embed:
-        badges.append(_embed_chip(c))
+        badges.append(_chip("嵌入", c.link))
     if unresolved:
-        badges.append(_unresolved_chip(c))
+        badges.append(_chip("待建", caution))
 
     meta_text = f"行 {item.line}" if item.line > 0 else ""
     detail = _detail_text(item)
@@ -142,31 +124,39 @@ def _render_link_row(
                             expand=True,
                         ),
                         *badges,
-                        ui.Text(
-                            meta_text,
-                            size=_META_SIZE,
-                            color=c.muted,
-                            font_family=FONT_MONO,
-                        )
-                        if meta_text
-                        else ui.Container(),
+                        *(
+                            [
+                                ui.Text(
+                                    meta_text,
+                                    size=_META_SIZE,
+                                    color=c.muted,
+                                    font_family=FONT_MONO,
+                                )
+                            ]
+                            if meta_text
+                            else []
+                        ),
                     ],
                     spacing=Spacing.SM,
                     vertical_alignment=ui.CrossAxisAlignment.CENTER,
                 ),
-                ui.Container(
-                    padding=ui.Padding.only(left=13 + Spacing.SM),
-                    content=ui.Text(
-                        detail,
-                        size=_DETAIL_SIZE,
-                        color=c.muted,
-                        font_family=FONT_MAIN,
-                        max_lines=_DETAIL_MAX_LINES,
-                        overflow=ui.TextOverflow.ELLIPSIS,
-                    ),
-                )
-                if detail
-                else ui.Container(height=0),
+                *(
+                    [
+                        ui.Container(
+                            padding=ui.Padding.only(left=13 + Spacing.SM),
+                            content=ui.Text(
+                                detail,
+                                size=_DETAIL_SIZE,
+                                color=c.muted,
+                                font_family=FONT_MAIN,
+                                max_lines=_DETAIL_MAX_LINES,
+                                overflow=ui.TextOverflow.ELLIPSIS,
+                            ),
+                        )
+                    ]
+                    if detail
+                    else []
+                ),
             ],
             spacing=Spacing.XS,
         ),
@@ -202,15 +192,19 @@ def _empty_panel(view: str, hint: str | None, c: object) -> ui.Control:
                     weight=ui.FontWeight.W_500,
                     text_align=ui.TextAlign.CENTER,
                 ),
-                ui.Text(
-                    sub_line,
-                    size=11,
-                    color=c.muted,
-                    font_family=FONT_MAIN,
-                    text_align=ui.TextAlign.CENTER,
-                )
-                if sub_line
-                else ui.Container(height=0),
+                *(
+                    [
+                        ui.Text(
+                            sub_line,
+                            size=11,
+                            color=c.muted,
+                            font_family=FONT_MAIN,
+                            text_align=ui.TextAlign.CENTER,
+                        )
+                    ]
+                    if sub_line
+                    else []
+                ),
             ],
             spacing=Spacing.SM,
             horizontal_alignment=ui.CrossAxisAlignment.CENTER,

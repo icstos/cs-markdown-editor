@@ -154,29 +154,14 @@ def test_force_save_action_dispatches_async_handler():
     assert called == [0]
 
 
-def test_force_save_action_tolerates_sync_handler():
-    """装配未就绪时 force_save_doc 的默认实现是同步 lambda：不崩溃、不白屏。"""
-    import asyncio
+def test_force_save_default_handler_is_coroutine():
+    """装配未就绪时 AppContext 默认的 force_save_doc 也必须满足 run_task 的协程约束。"""
+    import inspect
 
-    class _Page:
-        def __init__(self):
-            self.coros = []
+    from cs_text_editor.app._context import AppContext
 
-        def run_task(self, handler, *args):
-            self.coros.append(handler(*args))
-
-    page = _Page()
-    ctx = SimpleNamespace(
-        file_dialog={"mode": "confirm", "action": "force_save", "target_tab_index": 0},
-        set_file_dialog=MagicMock(),
-        page_ref=SimpleNamespace(current=page),
-        force_save_doc=lambda tab_index: False,
-    )
-    cbs = build_file_dialogs(ctx)
-    cbs["on_file_dialog_confirm"]()
-
-    assert page.coros
-    asyncio.run(page.coros[0])
+    default = AppContext.__dataclass_fields__["force_save_doc"].default
+    assert inspect.iscoroutinefunction(default)
 
 
 # ---- 对话框按钮可读性：文字与背景对比度 ----

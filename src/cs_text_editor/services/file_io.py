@@ -28,6 +28,7 @@
 """
 
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -307,7 +308,5 @@ def _write_text_atomic_locked(path: str, text: str, encoding: str) -> None:
     finally:
         # 成功时临时文件已被 replace 消费（remove 抛 FileNotFoundError 即忽略）；
         # 其余路径兜底清理临时文件，原文件要么未动、要么已完整替换/原地写入。
-        try:
+        with contextlib.suppress(OSError):
             os.remove(tmp_path)
-        except OSError:
-            pass

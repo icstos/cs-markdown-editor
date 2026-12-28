@@ -166,12 +166,12 @@ class KnowledgeService:
         from sqlmodel import Session, select
 
         from cs_text_editor.knowledge.db import Note
-        from cs_text_editor.knowledge.index_manager import normalize_target_key
+        from cs_text_editor.knowledge.index_manager import KIND_MARKDOWN, normalize_target_key
 
         with Session(manager.engine) as session:
             notes = session.exec(select(Note).order_by(Note.relative_path)).all()
 
-        markdown_notes = [n for n in notes if (n.kind or "markdown") == "markdown"]
+        markdown_notes = [n for n in notes if n.kind == KIND_MARKDOWN]
         # 重名目标（同名文件）插入相对路径更稳妥：先统计插入名出现次数
         insert_names: dict[str, str] = {}
         counts: dict[str, int] = {}
@@ -313,9 +313,8 @@ class KnowledgeService:
         with self._lock:
             self._sync_locked(max_age=None)
             manager = self._get_manager()
-            from sqlmodel import Session, select
+            from sqlmodel import Session
 
-            from cs_text_editor.knowledge.db import Note
             from cs_text_editor.knowledge.query import backlinks as q_backlinks
             from cs_text_editor.knowledge.query import outgoing_links as q_outgoing
 
@@ -324,8 +323,8 @@ class KnowledgeService:
                 if note is None or note.id is None:
                     return []
                 if view == "backlinks":
-                    return self._backlink_items_locked(session, note, q_backlinks, select, Note)
-                return self._outgoing_items_locked(session, note, q_outgoing, select, Note)
+                    return self._backlink_items_locked(session, note, q_backlinks)
+                return self._outgoing_items_locked(session, note, q_outgoing)
 
     def outgoing_from_text(self, _file_path: str | None, text: str) -> list[LinkItem]:
         """按编辑器当前正文实时解析出链（未保存的编辑也能即时呈现）。
@@ -343,38 +342,23 @@ class KnowledgeService:
 
         parsed = parse_note(text or "")
         items: list[LinkItem] = []
-        for link in parsed.links:
-            key = normalize_target_key(link.target)
-            items.append(
-                LinkItem(
-                    kind="outgoing",
-                    title=link.alias or link.target,
-                    detail=target_rels.get(key, ""),
-                    line=link.line,
-                    open_path=targets.get(key),
-                    target_name=link.target,
-                    heading=link.heading,
-                    block=link.block,
-                    alias=link.alias,
-                    is_embed=False,
+        for refs, is_embed in ((parsed.links, False), (parsed.embeds, True)):
+            for ref in refs:
+                key = normalize_target_key(ref.target)
+                items.append(
+                    LinkItem(
+                        kind="outgoing",
+                        title=ref.alias or ref.target,
+                        detail=target_rels.get(key, ""),
+                        line=ref.line,
+                        open_path=targets.get(key),
+                        target_name=ref.target,
+                        heading=ref.heading,
+                        block=ref.block,
+                        alias=ref.alias,
+                        is_embed=is_embed,
+                    )
                 )
-            )
-        for embed in parsed.embeds:
-            key = normalize_target_key(embed.target)
-            items.append(
-                LinkItem(
-                    kind="outgoing",
-                    title=embed.alias or embed.target,
-                    detail=target_rels.get(key, ""),
-                    line=embed.line,
-                    open_path=targets.get(key),
-                    target_name=embed.target,
-                    heading=embed.heading,
-                    block=embed.block,
-                    alias=embed.alias,
-                    is_embed=True,
-                )
-            )
         items.sort(key=lambda item: (item.line, item.is_embed))
         return items
 
@@ -383,16 +367,16 @@ class KnowledgeService:
         session: Any,
         note: Any,
         q_backlinks: Any,
-        select: Any,
-        note_model: Any,
     ) -> list[LinkItem]:
+        from sqlmodel import select
+
+        from cs_text_editor.knowledge.db import Note
+
         refs = q_backlinks(session, note.id, include_embeds=True)
         source_rels = {ref.source_path for ref in refs}
         sources: dict[str, Any] = {}
         if source_rels:
-            rows = session.exec(
-                select(note_model).where(note_model.relative_path.in_(source_rels))
-            ).all()
+            rows = session.exec(select(Note).where(Note.relative_path.in_(source_rels))).all()
             sources = {row.relative_path: row for row in rows}
 
         items: list[LinkItem] = []
@@ -424,16 +408,16 @@ class KnowledgeService:
         session: Any,
         note: Any,
         q_outgoing: Any,
-        select: Any,
-        note_model: Any,
     ) -> list[LinkItem]:
+        from sqlmodel import select
+
+        from cs_text_editor.knowledge.db import Note
+
         outgoing = q_outgoing(session, note.id)
         target_rels = {link.target_path for link in outgoing if link.target_path}
         targets: dict[str, Any] = {}
         if target_rels:
-            rows = session.exec(
-                select(note_model).where(note_model.relative_path.in_(target_rels))
-            ).all()
+            rows = session.exec(select(Note).where(Note.relative_path.in_(target_rels))).all()
             targets = {row.relative_path: row for row in rows}
 
         items: list[LinkItem] = []

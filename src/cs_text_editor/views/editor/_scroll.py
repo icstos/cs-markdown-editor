@@ -48,10 +48,10 @@ from cs_text_editor.models.document import BlockType
 from cs_text_editor.styles import block_text_size
 from cs_text_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_text_editor.utils.toc import compute_toc
+from cs_text_editor.views import _align_div
 from cs_text_editor.views._editor_helpers import (
     _build_highlight_map as _build_highlight_map_impl,
 )
-from cs_text_editor.views import _align_div
 from cs_text_editor.views._editor_helpers import _build_offset_prefix
 from cs_text_editor.views.editor._contracts import ScrollEnv
 from cs_text_editor.views.pixel_layout import (

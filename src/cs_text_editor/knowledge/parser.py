@@ -4,7 +4,7 @@
 
 - Wiki 链接：``[[笔记名]]``、``[[笔记名#标题]]``、``[[笔记名#^区块]]``、
   ``[[笔记名|显示别名]]``（竖线左侧为链接目标、右侧为显示别名，即 Obsidian 约定）；
-  同时兼容不写 ``#`` 的 ``[[笔记名^区块]]``。
+  区块引用也可写作 ``[[笔记名^区块]]``。
 - 内容嵌入：``![[笔记名]]``、``![[笔记名#标题]]``、``![[笔记名#^区块]]``。
 - 内联标签：``#标签``、``#父标签/子标签``（纯数字如 ``#2026`` 不算标签）。
 
@@ -26,6 +26,13 @@ from __future__ import annotations
 import re
 from bisect import bisect_right
 from dataclasses import dataclass
+
+from cs_text_editor.utils.wiki_syntax import (
+    TAG_RE,
+    WIKI_LINK_RE,
+    clean_tag_name,
+    parse_wiki_inner,
+)
 
 __all__ = [
     "Heading",
@@ -99,11 +106,8 @@ _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _LIST_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*+]|\d{1,9}[.)])[ \t]+")
 _ATX_H1_RE = re.compile(r"^ {0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 _ATX_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
-_WIKI_RE = re.compile(r"(!?)\[\[([^\[\]\n]+)\]\]")
-_TAG_RE = re.compile(r"(?<![\w/#&])#([\w\-/]+)", re.UNICODE)
 _HTML_TAG_RE = re.compile(r"</?[A-Za-z][^<>\n]*>")
 _MD_LINK_DEST_RE = re.compile(r"\]\([^()\n]*\)")
-_BLOCK_SUFFIX_RE = re.compile(r"^(?P<target>.+?)\^(?P<block>[A-Za-z0-9_-]+)$")
 
 
 # --------------------------------------------------------------------------- #
@@ -317,67 +321,6 @@ def _blank_spans(text: str, spans: list[tuple[int, int]]) -> str:
 # --------------------------------------------------------------------------- #
 # 链接 / 嵌入 / 标签语法
 # --------------------------------------------------------------------------- #
-def _parse_link_inner(inner: str) -> tuple[str, str | None, str | None, str | None] | None:
-    """解析 ``[[...]]`` 内部文本 → ``(target, heading, block, alias)``；无效返回 None。
-
-    约定：``target|alias`` 中竖线左侧是目标、右侧是显示别名（Obsidian 格式）。
-    目标后接 ``#标题`` 为标题链接；``#^区块``（或兼容写法 ``^区块``）为区块引用。
-    仅指向本文标题的 ``[[#标题]]`` 没有目标笔记，不产生链接记录。
-    """
-    inner = inner.strip()
-    if not inner:
-        return None
-
-    alias: str | None = None
-    if "|" in inner:
-        inner, alias_part = inner.split("|", 1)
-        inner = inner.strip()
-        alias = alias_part.strip() or None
-    if not inner:
-        return None
-
-    heading: str | None = None
-    block: str | None = None
-    if "#" in inner:
-        target, rest = inner.split("#", 1)
-        target = target.strip()
-        rest = rest.strip()
-        if rest.startswith("^"):
-            block = rest[1:].strip() or None
-        elif rest:
-            heading = rest
-    else:
-        suffix = _BLOCK_SUFFIX_RE.match(inner)
-        if suffix is not None:
-            target = suffix.group("target").strip()
-            block = suffix.group("block").strip()
-        else:
-            target = inner.strip()
-
-    if not target:
-        return None
-    return target, heading, block, alias
-
-
-def _clean_tag(raw: str) -> str | None:
-    """校验并规范化标签名；不合法的标签返回 None。
-
-    规则对齐 Obsidian：允许字母/数字/下划线/连字符/斜杠（斜杠表达层级），
-    去掉尾部斜杠；拒绝空段（``#a//b``）、纯数字（``#2026``）、无字母数字（``#-``）。
-    """
-    name = raw.strip("/")
-    if not name:
-        return None
-    parts = name.split("/")
-    if any(not part for part in parts):
-        return None
-    if not any(ch.isalnum() for ch in name):
-        return None
-    if all(ch.isdigit() or ch == "/" for ch in name):
-        return None
-    return name
-
-
 def _line_starts(text: str) -> list[int]:
     """每行起始字符偏移（第 0 项恒为 0）。"""
     starts = [0]
@@ -396,15 +339,18 @@ def _line_of(starts: list[int], pos: int) -> int:
 # --------------------------------------------------------------------------- #
 # 公共入口
 # --------------------------------------------------------------------------- #
+def _normalize_text(text: str) -> str:
+    """统一换行并去掉 BOM（行号与原文一一对应）。"""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    return normalized.removeprefix("\ufeff")
+
+
 def parse_note(text: str) -> ParsedNote:
     """解析一篇 Markdown 笔记，返回链接、嵌入、内联标签与首个 H1 标题。
 
     行号均为 1 起始，且与原文行号一一对应（屏蔽区域保留换行）。
     """
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    if normalized.startswith("\ufeff"):
-        normalized = normalized[1:]
-    lines = normalized.split("\n")
+    lines = _normalize_text(text).split("\n")
     masked_lines, title = _mask_block_regions(lines)
     cleaned = _mask_inline("\n".join(masked_lines))
     starts = _line_starts(cleaned)
@@ -413,8 +359,8 @@ def parse_note(text: str) -> ParsedNote:
     embeds: list[WikiEmbed] = []
     wiki_spans: list[tuple[int, int]] = []
 
-    for match in _WIKI_RE.finditer(cleaned):
-        parsed = _parse_link_inner(match.group(2))
+    for match in WIKI_LINK_RE.finditer(cleaned):
+        parsed = parse_wiki_inner(match.group(2))
         if parsed is None:
             continue
         target, heading, block, alias = parsed
@@ -435,8 +381,8 @@ def parse_note(text: str) -> ParsedNote:
     tag_source = _MD_LINK_DEST_RE.sub(lambda m: " " * len(m.group(0)), tag_source)
 
     tags: list[TagRef] = []
-    for match in _TAG_RE.finditer(tag_source):
-        name = _clean_tag(match.group(1))
+    for match in TAG_RE.finditer(tag_source):
+        name = clean_tag_name(match.group(1))
         if name is None:
             continue
         tags.append(TagRef(name=name, line=_line_of(starts, match.start())))
@@ -451,10 +397,7 @@ def parse_note(text: str) -> ParsedNote:
 
 def extract_headings(text: str) -> tuple[Heading, ...]:
     """提取正文中的全部 ATX 标题（按行序返回，已排除代码块 / frontmatter 里的伪标题）。"""
-    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    if normalized.startswith("\ufeff"):
-        normalized = normalized[1:]
-    masked_lines, _title = _mask_block_regions(normalized.split("\n"))
+    masked_lines, _title = _mask_block_regions(_normalize_text(text).split("\n"))
     headings: list[Heading] = []
     for index, line in enumerate(masked_lines, start=1):
         match = _ATX_HEADING_RE.match(line)

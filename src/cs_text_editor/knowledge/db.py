@@ -212,27 +212,10 @@ def create_db_engine(db_path: str | Path | None = None) -> Engine:
 
 
 def init_db(engine: Engine) -> None:
-    """创建 SQLModel 表与 FTS5 虚拟表（幂等），并为旧库补齐新增列。"""
+    """创建 SQLModel 表与 FTS5 虚拟表（幂等）。"""
     SQLModel.metadata.create_all(engine)
-    _ensure_note_columns(engine)
     try:
         with engine.begin() as connection:
             connection.execute(text(_FTS_DDL))
     except OperationalError as exc:
         raise RuntimeError("当前 SQLite 不支持 FTS5，无法启用知识库全文检索") from exc
-
-
-#: 旧索引库缺失的 note 列（可删库重建，但开发期旧库平滑升级更友好）
-_NOTE_MIGRATIONS: tuple[tuple[str, str], ...] = (
-    ("source_path", "TEXT NOT NULL DEFAULT ''"),
-    ("kind", "TEXT NOT NULL DEFAULT 'markdown'"),
-)
-
-
-def _ensure_note_columns(engine: Engine) -> None:
-    """为既有旧库 ALTER TABLE 补列（幂等；新库 create_all 已含全部列）。"""
-    with engine.begin() as connection:
-        columns = {str(row[1]) for row in connection.execute(text("PRAGMA table_info(note)")).all()}
-        for name, ddl in _NOTE_MIGRATIONS:
-            if name not in columns:
-                connection.execute(text(f"ALTER TABLE note ADD COLUMN {name} {ddl}"))

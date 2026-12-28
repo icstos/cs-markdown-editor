@@ -17,6 +17,11 @@
 - 代码块 / 数学块围栏 / 表格作为编辑单元合并，保留分隔行（对齐信息持久化）。
 """
 
+from cs_text_editor.callout import (
+    CALLOUT_KINDS,
+    CalloutHeader,
+    parse_callout_header,
+)
 from cs_text_editor.models.document import (
     BlockType,
     Document,
@@ -44,11 +49,6 @@ from cs_text_editor.parser.inline import parse_inline
 from cs_text_editor.parser.options import (
     MarkdownExtensions,
     active_extensions,
-)
-from cs_text_editor.callout import (
-    CALLOUT_KINDS,
-    CalloutHeader,
-    parse_callout_header,
 )
 from cs_text_editor.text_align import resolve_align_states
 from cs_text_editor.utils.table_helpers import is_table_separator
@@ -377,7 +377,7 @@ def apply_text_align_context(
         raws = list(sig[1])
         states = resolve_align_states(raws, enabled=enabled)
     sa = object.__setattr__
-    for i, (line, state) in enumerate(zip(lines, states)):
+    for i, (line, state) in enumerate(zip(lines, states, strict=True)):
         raw = line.raw
         if state.role:
             # 空容器：成对的开头 / 闭合标签行紧邻（中间没有任何内容行）→ 渲染态
@@ -574,9 +574,9 @@ def apply_callout_context(
             _CALLOUT_APPLY_CACHE.clear()
         _CALLOUT_APPLY_CACHE[cache_key] = (sig, records)
     sa = object.__setattr__
-    for line, record in zip(lines, records):
+    for line, record in zip(lines, records, strict=True):
         current = tuple(getattr(line, name) for name in _CALLOUT_FIELDS)
         if current == record:
             continue
-        for name, value in zip(_CALLOUT_FIELDS, record):
+        for name, value in zip(_CALLOUT_FIELDS, record, strict=True):
             sa(line, name, value)

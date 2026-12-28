@@ -76,7 +76,7 @@ def set_active_extensions(extensions: MarkdownExtensions) -> None:
 def extensions_from_settings(settings: Mapping[str, object] | None) -> MarkdownExtensions:
     """把 settings 字典映射为扩展语法配置。
 
-    缺键 / 非布尔值按默认开启处理（兼容老 settings.json 与手写损坏值）。
+    缺键 / 非布尔值按默认开启处理（容忍手写损坏的配置值）。
     """
     source: Mapping[str, object] = settings or {}
 

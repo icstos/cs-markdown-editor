@@ -52,9 +52,9 @@ from cs_text_editor.views.editor._inline_format import (
 from cs_text_editor.views.pixel_layout import (
     VisualLine,
     _block_padding,
-    _line_wrap_width,
     _find_vline_for_raw,
     _line_visual_layout,
+    _line_wrap_width,
 )
 from cs_text_editor.views.selection_toolbar import (
     FORMAT_KEYS,

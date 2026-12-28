@@ -307,7 +307,7 @@ def search_notes(
                 line=line,
                 snippet=snippet,
                 source_path=note.source_path or "",
-                kind=note.kind or "markdown",
+                kind=note.kind,
             )
         )
     return hits

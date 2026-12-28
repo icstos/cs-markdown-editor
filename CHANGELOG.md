@@ -5,6 +5,13 @@
 
 ## [未发布]
 
+### 2026-12-28 重构：清理旧版本兼容代码与重复实现（面向开发阶段）
+
+- **移除历史兼容层**：删除旧索引库 `ALTER TABLE` 补列迁移（`knowledge/db.py`）；移除旧版快捷键迁移 `_migrate_shortcuts` / `shortcuts_schema`（`config/settings.py`，同步删除 `tests/test_shortcuts_migration.py`）；移除 `RenderedLine._on_pan_start` 的旧回调回退、侧边栏拖拽载荷的旧单路径字符串兼容、`force_save_doc` 的同步 handler 兼容包层（默认实现改为协程 no-op，`page.run_task` 直接调度）；清理 `Note.kind` 的空值兜底。
+- **复用 Wiki 语法原语**：`utils/wiki_syntax.py` 提升为唯一解析原语（`WIKI_LINK_RE` / `TAG_RE` / `BLOCK_SUFFIX_RE` / `parse_wiki_inner` / `clean_tag_name`），`knowledge/parser.py` 删除重复正则与解析函数；统一换行/BOM 归一化。
+- **收拢重复逻辑**：`services/search.py` 抽取 `_spans_in_raw` / `_read_search_lines`，消除当前文档 / 单文件 / 索引多词行匹配的三份重复；`services/knowledge_service.py` 合并出链构造循环、去掉内部 helper 的多余参数传递；`views/link_panel.py` 合并嵌入/待建胶囊为 `_chip`，并修正空 `Container` 占 `Row/Column` 间距槽的布局问题。
+- **代码规范**：源码层 `ruff check src` 全绿（补齐 `zip(strict=True)`、`contextlib.suppress`、集合解包、排序 `__all__` / import 等）。
+
 ### 2026-12-28 修复：有 `[toc]` 目录时 `[[` 候选弹层位置偏（少算目录高度）
 
 - **根因**：弹层纵向锚点 = `content_padding_top + estimate_line_offset(cursor_li) - scroll`，行偏移来自 `line_heights_ref`（实测高度缓存，目录卡片走 `on_size_change` 上报）。换行宽度 / 行数 / 折叠集变化时 `reset_line_heights()` 会把整张缓存清空，而 Flutter 的 `on_size_change` 只在尺寸**变化**时才再上报 —— 尺寸只由内容决定的目录卡片清空后再也收不到上报，估算退回「单行占位高」（~29.6px，实际卡片 ~200px+），它下方所有行的偏移都少算了一整个目录高度。

@@ -379,4 +379,4 @@ def ImageView(
     )
 
 
-__all__ = ["ImageView", "MAX_IMAGE_SIZE", "MIN_IMAGE_SIZE"]
+__all__ = ["MAX_IMAGE_SIZE", "MIN_IMAGE_SIZE", "ImageView"]

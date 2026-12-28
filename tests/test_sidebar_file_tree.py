@@ -528,7 +528,7 @@ def test_wrap_drop_target_none_never_invokes_drop(tmp_path):
     src_path.write_text("x")
     registry: dict = {}
     src = ft.Draggable(group="filetree", content=ft.Container())
-    registry[id(src)] = str(src_path)
+    registry[id(src)] = (str(src_path),)
     drops: list = []
     hl: list = []
     dt = _wrap_drop_target(
@@ -551,7 +551,7 @@ def test_wrap_drop_target_folder_accepts(tmp_path):
     src_path.write_text("x")
     registry: dict = {}
     src = ft.Draggable(group="filetree", content=ft.Container())
-    registry[id(src)] = str(src_path)
+    registry[id(src)] = (str(src_path),)
     drops: list = []
     hl: list = []
     dt = _wrap_drop_target(

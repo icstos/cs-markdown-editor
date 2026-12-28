@@ -34,12 +34,12 @@ from dataclasses import dataclass
 
 import ui
 
-from cs_text_editor.models.document import BlockType, Line, Segment, SegType
 from cs_text_editor.callout import (
     CALLOUT_INDENT,
     CALLOUT_PAD_RIGHT,
     callout_total_padding,
 )
+from cs_text_editor.models.document import BlockType, Line, Segment, SegType
 from cs_text_editor.styles import (
     FONT_BOLD,
     FONT_MAIN,

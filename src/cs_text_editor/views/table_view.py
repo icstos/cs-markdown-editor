@@ -58,7 +58,7 @@ from cs_text_editor.styles import (
 from cs_text_editor.utils.table_helpers import ALIGN_RE, split_row
 from cs_text_editor.views import _line_helpers
 from cs_text_editor.views._menu_items import menu_item, menu_separator
-from cs_text_editor.views.segment_view import segment_to_span
+from cs_text_editor.views.segment_view import decorate_date_spans, segment_to_span
 
 # ---------------------------------------------------------------------------
 # 几何常量（单元格三态共用，禁止各处另写数字）
@@ -195,7 +195,9 @@ def _render_cell_spans(
             # 所以「普通左键进编辑」也要由这个回调显式做）
             span.on_click = link_click_handler(seg.url)
         spans.append(span)
-    return spans or [ui.TextSpan(text=text, style=ui.TextStyle(size=base_size))]
+    if not spans:
+        return [ui.TextSpan(text=text, style=ui.TextStyle(size=base_size))]
+    return decorate_date_spans(spans)
 
 
 def _cell_tooltip(spans: list[ui.TextSpan]) -> str | None:

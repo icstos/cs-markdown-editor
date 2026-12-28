@@ -28,6 +28,7 @@ from cs_text_editor.views.segment_view import (
     SCRIPT_SPAN_KINDS,
     SCRIPT_SPAN_SUBSCRIPT,
     SCRIPT_SPAN_SUPERSCRIPT,
+    decorate_date_spans,
     raw_to_visible_spans,
     selection_highlight_bg,
 )
@@ -205,7 +206,7 @@ def spans_with_selection(
                 keep_markers=bool(keep),
             ))
         raw_offset = seg_end
-    return spans
+    return decorate_date_spans(spans)
 
 
 def gray_marker_spans(seg, base: int, heading_level: int) -> list[ui.TextSpan]:

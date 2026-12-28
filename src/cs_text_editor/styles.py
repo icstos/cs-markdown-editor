@@ -83,6 +83,7 @@ class Colors:
     active_bg: str  # 正在编辑的段淡黄底
     toolbar_bg: str
     border: str
+    date_bg: str  # 日期 / 日期时间行内背景（浅蓝，与常规文本轻度区分）
     # 输入框填充底（侧边栏搜索 / 替换 / 过滤框）：比 surface 略深一档，
     # 让"可输入"这块在自己的面板里立起来；不能直接用 bg —— 亮色下 #FAFBFC
     # 与侧栏的 #FFFFFF 几乎同色，输入框会显得"虚"，只剩一圈淡边框。
@@ -153,6 +154,7 @@ _LIGHT = Colors(
     active_bg="#FFFBEA",     # 淡黄激活态
     toolbar_bg="#F1F3F7",    # 工具栏底，与 bg 明显分层
     border="#E5E8ED",        # 偏冷边框灰
+    date_bg="#E8F2FE",       # 日期 / 日期时间浅蓝底（柔和但可辨，不抢正文）
     search_active_bg="#FFB300",  # 激活匹配：饱和橙黄（普通匹配 #FFE082 之上更醒目）
     heading_colors={
         1: "#1A4480",  # 深海军蓝 - 最高层级，权威
@@ -218,6 +220,7 @@ _DARK = Colors(
     active_bg="#3A2F1A",     # 暗琥珀激活态
     toolbar_bg="#1A1D22",    # 工具栏底
     border="#2F353D",        # 偏暖边框
+    date_bg="#1B2A3E",       # 日期 / 日期时间暗蓝底（暗底上低亮度浅蓝，柔和不刺眼）
     input_bg="#22262E",      # 输入框填充底（略亮于 surface，暗底上才看得出）
     muted_strong="#B0B8C1",  # 次级按钮文字（暗底上比 muted 略亮，对比度充足）
     search_active_bg="#A67B12",  # 激活匹配：暗底上的琥珀橙黄（比普通匹配 #5D4E1A 醒目）

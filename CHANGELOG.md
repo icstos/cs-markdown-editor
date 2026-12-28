@@ -5,6 +5,14 @@
 
 ## [未发布]
 
+### 2026-12-28 新增：日期 / 日期时间浅蓝底色
+
+- **识别口径**：新增纯函数模块 `utils/date_syntax.py`（`DATE_TIME_RE` / `iter_date_runs`），识别 `YYYY-MM-DD` 与 `YYYY-MM-DD HH:MM:SS`（兼容 ISO `T` 分隔），约束月/日/时分秒范围与数字边界，输出长度守恒的 `(片段, 是否日期)` 序列。
+- **主题 token**：`styles.py::Colors` 新增 `date_bg`（亮色 `#E8F2FE` / 暗色 `#1B2A3E`），亮/暗主题随主题切换。
+- **纯装饰渲染**：`views/segment_view.py` 新增 `decorate_date_spans`（保留 `data` / `on_click` / `tooltip`，幂等），接入 `raw_to_visible_spans`、`views/_spans.py::spans_with_selection` 与 `views/table_view.py::_render_cell_spans`；不改文本内容与长度，像素测量 / 光标偏移不受影响；已有底色（行内代码 / 公式 / `==高亮==` / 选区 / 搜索命中）优先级更高，不被覆盖。
+- **类型注解**：`_wiki_piece_style` 的 `colors` 由 `object` 收紧为 `Colors` 并移除 `type: ignore`；`_click_activate` 事件参数明确标注。
+- **测试**：新增 `tests/test_date_highlight.py`（识别边界 / 浏览态与激活态 / 粗体 / 既有底色优先 / 选区 / 幂等 / 亮暗 token / 表格单元格）；`ruff check` 通过，全量 `3013 passed, 2 skipped`。
+
 ### 2026-12-28 测试清理：移除冗余样板与失效断言，复用测试辅助
 
 - **共用夹具辅助**：`tests/harness.py` 新增 `Ref` 与 `texts()`，替换 8 个测试文件中重复的 `_Ref` 桩类与 7 个文件中的 `_texts()` 文本提取函数。

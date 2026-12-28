@@ -17,6 +17,7 @@
 - segment_to_span(...)：单段 → TextSpan（含点击激活）
 - segment_to_spans_partial(...)：段内字符级高亮拆分（向外选区）
 - raw_to_visible_spans(...)：整行 → Typora 式可见 TextSpan 列表
+- decorate_date_spans(...)：给日期 / 日期时间文本叠加浅蓝底色（纯装饰）
 - selection_highlight_bg()：向外选区高亮背景色
 """
 
@@ -28,6 +29,7 @@ import ui
 from cs_text_editor.models.document import BlockType, Line, Segment, SegType
 from cs_text_editor.services import url_ops
 from cs_text_editor.styles import (
+    Colors,
     _current_colors,
     block_weight,
     heading_text_color,
@@ -35,6 +37,7 @@ from cs_text_editor.styles import (
     prefix_style,
     segment_style,
 )
+from cs_text_editor.utils.date_syntax import iter_date_runs
 from cs_text_editor.utils.segment_helpers import (
     PREFIX_SEGTYPES,
     display_text,
@@ -63,10 +66,12 @@ def _open_link_url(url: str) -> None:
     url_ops.open_url(url)
 
 
-def _click_activate(on_activate: Callable[[int], None], seg_idx: int) -> Callable[[object], None]:
+def _click_activate(
+    on_activate: Callable[[int], None], seg_idx: int
+) -> Callable[[ui.ft.ControlEvent], None]:
     """返回「点击激活该段」的回调（段下标显式绑定）。"""
 
-    def handler(e) -> None:
+    def handler(e: ui.ft.ControlEvent) -> None:
         on_activate(seg_idx)
 
     return handler
@@ -386,7 +391,7 @@ def segment_to_spans_partial(
 def _wiki_piece_style(
     piece: WikiPiece,
     base_style: ui.TextStyle,
-    colors: object,
+    colors: Colors,
     *,
     active: bool,
 ) -> ui.TextStyle:
@@ -396,32 +401,74 @@ def _wiki_piece_style(
         return ui.TextStyle(
             size=base_style.size,
             weight=base_style.weight,
-            color=colors.muted,  # type: ignore[attr-defined]
+            color=colors.muted,
             italic=base_style.italic,
             font_family=base_style.font_family,
             font_family_fallback=base_style.font_family_fallback,
         )
     if kind in ("link", "alias"):
-        return replace(base_style, color=colors.link)  # type: ignore[attr-defined]
+        return replace(base_style, color=colors.link)
     if kind in ("embed", "embed_alias"):
         return replace(
             base_style,
-            color=colors.link,  # type: ignore[attr-defined]
-            bgcolor=ui.Colors.with_opacity(0.10, colors.link),  # type: ignore[attr-defined]
+            color=colors.link,
+            bgcolor=ui.Colors.with_opacity(0.10, colors.link),
             weight=ui.FontWeight.W_500,
         )
     if kind == "heading":
-        return replace(base_style, color=colors.link)  # type: ignore[attr-defined]
+        return replace(base_style, color=colors.link)
     if kind in ("sep", "tag_hash"):
-        return replace(base_style, color=colors.muted)  # type: ignore[attr-defined]
+        return replace(base_style, color=colors.muted)
     if kind == "tag_name":
         return replace(
             base_style,
-            color=colors.link,  # type: ignore[attr-defined]
-            bgcolor=ui.Colors.with_opacity(0.08, colors.link),  # type: ignore[attr-defined]
+            color=colors.link,
+            bgcolor=ui.Colors.with_opacity(0.08, colors.link),
             weight=ui.FontWeight.W_500,
         )
     return base_style
+
+
+def _copy_span(span: ui.TextSpan, text: str, style: ui.TextStyle) -> ui.TextSpan:
+    """复制 span 的附加属性（data / on_click / tooltip）并替换文本与样式。"""
+    kwargs: dict[str, object] = {"text": text, "style": style}
+    for attr in ("data", "on_click", "tooltip"):
+        value = getattr(span, attr, None)
+        if value is not None:
+            kwargs[attr] = value
+    return ui.TextSpan(**kwargs)
+
+
+def decorate_date_spans(
+    spans: list[ui.TextSpan],
+    colors: Colors | None = None,
+) -> list[ui.TextSpan]:
+    """给日期 / 日期时间文本叠加浅蓝底色（纯装饰层：不改文本内容与长度）。
+
+    - 仅处理尚无背景色的 span：行内代码 / 公式 / ==高亮== / 选区 / 搜索命中
+      自带底色，优先级更高，不被日期底色覆盖；
+    - 拆分保留 data / on_click / tooltip；样式除 bgcolor 外不变，因此像素测量、
+      换行与光标偏移口径完全不受影响；
+    - 幂等：日期 span 已带 bgcolor，再次调用不会重复拆分。
+    """
+    c = _current_colors() if colors is None else colors
+    result: list[ui.TextSpan] = []
+    for span in spans:
+        text = span.text or ""
+        style = span.style
+        if style is None or style.bgcolor is not None or "-" not in text:
+            result.append(span)
+            continue
+        runs = iter_date_runs(text)
+        if not any(is_date for _part, is_date in runs):
+            result.append(span)
+            continue
+        date_style = replace(style, bgcolor=c.date_bg)
+        result.extend(
+            _copy_span(span, part, date_style if is_date else style)
+            for part, is_date in runs
+        )
+    return result
 
 
 def raw_to_visible_spans(
@@ -599,4 +646,4 @@ def raw_to_visible_spans(
 
         raw_offset = seg_end
 
-    return spans
+    return decorate_date_spans(spans, c)

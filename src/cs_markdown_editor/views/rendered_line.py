@@ -61,6 +61,7 @@ from cs_markdown_editor.utils.text_layout import (
 )
 from cs_markdown_editor.views import _line_helpers, _spans
 from cs_markdown_editor.views._menu_items import menu_item, menu_separator
+from cs_markdown_editor.views.image_view import ImageView
 from cs_markdown_editor.views.pixel_layout import (
     TASK_CHECKBOX_W,
     VisualLine,
@@ -106,6 +107,13 @@ def RenderedLine(
     # 图片右键菜单操作：(action, 当前行号, seg_idx, url, alt)
     # action ∈ {"copy_md","copy_image","save_as","delete"}，由 editor 分发
     on_image_action: Callable[[str, int, int, str, str], None] | None = None,
+    # 图片交互（悬停按钮 / 选中缩放 / 预览）：选中段下标（-1=本行无选中图片）
+    image_selected_seg: int = -1,
+    on_image_select: Callable[[int, int], None] | None = None,
+    on_image_edit: Callable[[int, int], None] | None = None,
+    on_image_zoom: Callable[[int, int], None] | None = None,
+    on_image_resize: Callable[[int, int, int, int], None] | None = None,
+    theme_mode: ui.ThemeMode = ui.ThemeMode.LIGHT,
     # 文档路径：用于解析相对路径图片（assets/xxx.png → 文档目录/assets/xxx.png）。
     # None（未保存文档）时相对路径保持原样，此时本地图片可能无法显示
     file_path: str | None = None,
@@ -508,49 +516,54 @@ def RenderedLine(
         )
 
     # ============ 图片行 ============
-    # 浏览态：ft.Image 列表；左键进入图片 Markdown 编辑，右键弹出上下文菜单。
-    # 激活态（cursor_overlay 非 None）跳过此分支，走普通文本渲染显示 ![alt](url) 源码。
+    # 浏览态（非激活行）：ImageView 渲染图片 + 悬停按钮 / 选中缩放 / 预览；
+    # 激活态（cursor_overlay 非 None，即光标移动到图片左右 / 进入源码编辑）
+    # 跳过此分支，走普通文本渲染显示 ![alt](url) 或 <img …> 源码。
     if (img_idxs := _line_helpers._image_seg_indices(line)) and cursor_overlay is None:
         img_controls: list[ui.Control] = []
         for seg_idx in img_idxs:
             seg = line.segments[seg_idx]
-            # 相对路径基于文档目录解析为绝对路径（修复 ![](assets/xxx.png) 无法
-            # 显示：PIL/ft.Image 默认按 cwd 解析相对路径，而 cwd 非文档目录）
+            # 相对路径基于文档目录解析为绝对路径（ft.Image 默认按 cwd 解析相对路径）
             abs_src = resolve_image_src(seg.url, file_path)
             w, h = image_display_size(abs_src, seg.image_width, seg.image_height)
-            kw: dict = {
-                "src": abs_src,
-                "fit": ui.BoxFit.CONTAIN,
-                "tooltip": seg.text,
-                "error_content": ui.Container(
-                    content=ui.Row(
-                        controls=[
-                            ui.Icon(ui.Icons.IMAGE_NOT_SUPPORTED_OUTLINED, color=c.muted, size=20),
-                            ui.Text(value=seg.text or seg.url or "图片", color=c.muted,
-                                    size=base - 1, font_family=FONT_MAIN),
-                        ],
-                        spacing=Spacing.LG, alignment=ui.MainAxisAlignment.CENTER,
-                    ),
-                    padding=ui.Padding.symmetric(horizontal=Spacing.XXL, vertical=Spacing.XL),
-                    bgcolor=c.code_block_bg, border_radius=Radius.MD,
-                    alignment=ui.Alignment.CENTER,
-                ),
-            }
-            if w is not None:
-                kw["width"] = w
-            if h is not None:
-                kw["height"] = h
-            img = ui.ft.Image(**kw)
+            # 图片无法读取原尺寸且未指定宽高时给一个稳定的占位盒，保证图片控件
+            # 与浮层手柄有可布局的尺寸。
+            disp_w = float(w) if w is not None else 240.0
+            disp_h = float(h) if h is not None else 160.0
+            is_selected = seg_idx == image_selected_seg
 
-            # 图片段起始 raw 偏移：左键点击定位光标到此处，触发激活行渲染源码
-            seg_raw_off = sum(len(s.raw) for s in line.segments[:seg_idx])
-
-            def _on_img_tap(e: ui.TapEvent, off=seg_raw_off):
-                # 清除既有向外选区，再定位光标到图片段（与普通行点击一致）
+            def _select(li: Callable[[], int] = _li, si: int = seg_idx) -> None:
                 if outward_range is not None and on_clear_outward is not None:
                     on_clear_outward()
-                if on_tap is not None:
-                    on_tap(_li(), off)
+                if on_image_select is not None:
+                    on_image_select(li(), si)
+
+            def _edit(li: Callable[[], int] = _li, si: int = seg_idx) -> None:
+                if on_image_edit is not None:
+                    on_image_edit(li(), si)
+
+            def _zoom(li: Callable[[], int] = _li, si: int = seg_idx) -> None:
+                if on_image_zoom is not None:
+                    on_image_zoom(li(), si)
+
+            def _resize(nw: int, nh: int, li: Callable[[], int] = _li, si: int = seg_idx) -> None:
+                if on_image_resize is not None:
+                    on_image_resize(li(), si, nw, nh)
+
+            view = ImageView(
+                src=abs_src,
+                alt=seg.text or "",
+                width=disp_w,
+                height=disp_h,
+                fill=bool(seg.image_width and seg.image_height),
+                centered=True,
+                selected=is_selected,
+                theme_mode=theme_mode,
+                on_select=_select,
+                on_edit=_edit,
+                on_zoom=_zoom,
+                on_resize=_resize,
+            )
 
             # 右键上下文菜单（Typora 式）：拷贝 Markdown / 拷贝图片 / 另存为 / 删除
             # url_text/alt_text/si 均通过默认参数绑定，避免闭包捕获循环变量末值
@@ -579,20 +592,9 @@ def RenderedLine(
                             on_image_action("delete", _li(), idx, url, alt),
                     ),
                 ]
-                wrapped = ui.ContextMenu(
-                    content=ui.GestureDetector(
-                        content=ui.Container(content=img, ink=True),
-                        on_tap=_on_img_tap,
-                        mouse_cursor=ui.MouseCursor.TEXT,
-                    ),
-                    secondary_items=menu_items,
-                )
+                wrapped = ui.ContextMenu(content=view, secondary_items=menu_items)
             else:
-                wrapped = ui.GestureDetector(
-                    content=ui.Container(content=img, ink=True),
-                    on_tap=_on_img_tap,
-                    mouse_cursor=ui.MouseCursor.TEXT,
-                )
+                wrapped = view
             img_controls.append(wrapped)
         return ui.Column(
             controls=img_controls, spacing=Spacing.SM,

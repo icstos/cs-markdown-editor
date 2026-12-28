@@ -503,6 +503,12 @@ def LineView(
     # 图片右键菜单操作：(action, line_idx, seg_idx, url, alt)，透传至 RenderedLine
     # （line_idx 由 RenderedLine 在事件时刻用 line_index 现查，不进 prop）
     on_image_action: Callable[[str, int, int, str, str], None] | None = None,
+    # 图片交互：本行选中图片段下标（-1=未选中）+ 选择/编辑/预览/缩放回调
+    image_selected_seg: int = -1,
+    on_image_select: Callable[[int, int], None] | None = None,
+    on_image_edit: Callable[[int, int], None] | None = None,
+    on_image_zoom: Callable[[int, int], None] | None = None,
+    on_image_resize: Callable[[int, int, int, int], None] | None = None,
     # 文档路径：透传至 RenderedLine，用于解析相对路径图片（assets/xxx.png）
     file_path: str | None = None,
     # 文档头预置值（settings.frontmatter_presets）：属性卡的类型/标签/系列多选选项。
@@ -904,6 +910,12 @@ def LineView(
         on_hit_test_xy=on_hit_test_xy,
         on_double_tap=on_double_tap,
         on_image_action=on_image_action,
+        image_selected_seg=image_selected_seg,
+        on_image_select=on_image_select,
+        on_image_edit=on_image_edit,
+        on_image_zoom=on_image_zoom,
+        on_image_resize=on_image_resize,
+        theme_mode=theme_mode,
         file_path=file_path,
         search_hits=search_hits,
     )

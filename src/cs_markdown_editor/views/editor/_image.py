@@ -1,8 +1,9 @@
 """图片操作工厂：渲染态图片右键菜单 + Ctrl+V 图片粘贴。
 
 参考 Typora 图片交互：
-- 左键点击图片 → 进入图片 Markdown 编辑（由 rendered_line 的 on_tap 接入，
-  定位光标到图片段 raw 偏移，激活行渲染源码 ![alt](url)）
+- 单击图片 → 选中态（可拖拽边角缩放，松手把源码改写为 HTML 尺寸格式）
+- 悬停按钮 / 双击 / 选中后再单击 → 弹出预览弹窗；「编辑源码」→ 定位到图片段
+  进入源码显示
 - 右键图片 → 上下文菜单：拷贝 Markdown / 拷贝图片 / 另存为 / 删除
 - Ctrl+V 粘贴图片（Typora 式无感落盘）：
   * 剪贴板含本地图片文件（资源管理器复制）→ 复制文件到 ./assets/，插入 ![](assets/xxx)
@@ -39,7 +40,9 @@ import urllib.request
 import ui
 
 import cs_markdown_editor.parser as parser
-from cs_markdown_editor.models.document import SegType
+from cs_markdown_editor.html_image import format_html_image
+from cs_markdown_editor.models.document import Line, Segment, SegType
+from cs_markdown_editor.styles import FONT_MAIN, Radius, Spacing, _current_colors
 from cs_markdown_editor.utils.image_size import clipboard_image
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.utils.segment_helpers import line_raw as _line_raw
@@ -96,6 +99,88 @@ def _sanitize_filename(name: str) -> str:
     cleaned = "".join(c for c in (name or "") if c not in '\\/:*?"<>|\t\r\n')
     cleaned = cleaned.strip().strip(".")[:40]
     return cleaned or "image"
+
+
+def build_preview_dialog(src: str, alt: str, page: ui.Page) -> ui.Control:
+    """构造图片放大预览弹窗（AlertDialog，点关闭按钮收起）。"""
+    c = _current_colors()
+    page_w = float(getattr(page, "width", None) or 1280)
+    page_h = float(getattr(page, "height", None) or 800)
+    box_w = max(320, min(1280, int(page_w * 0.78)))
+    box_h = max(200, min(860, int(page_h * 0.66)))
+
+    def _close(_e: object) -> None:
+        page.pop_dialog()
+
+    close_button = ui.Container(
+        height=30,
+        padding=ui.Padding.symmetric(horizontal=Spacing.XL),
+        border_radius=Radius.MD,
+        bgcolor=c.input_bg,
+        ink=True,
+        alignment=ui.Alignment.CENTER,
+        on_click=_close,
+        content=ui.Text("关闭", size=13, color=c.text, font_family=FONT_MAIN),
+    )
+    header = ui.Row(
+        controls=[
+            ui.Icon(ui.Icons.ZOOM_IN, size=18, color=c.link),
+            ui.Text(
+                "图片预览",
+                size=15,
+                weight=ui.FontWeight.W_600,
+                color=c.text,
+                font_family=FONT_MAIN,
+            ),
+        ],
+        spacing=Spacing.LG,
+        vertical_alignment=ui.CrossAxisAlignment.CENTER,
+    )
+    body_controls: list[ui.Control] = [
+        ui.Container(
+            width=box_w,
+            height=box_h,
+            alignment=ui.Alignment.CENTER,
+            bgcolor=c.bg,
+            border_radius=Radius.LG,
+            clip_behavior=ui.ClipBehavior.ANTI_ALIAS,
+            content=ui.ft.Image(
+                src=src,
+                width=box_w,
+                height=box_h,
+                fit=ui.BoxFit.CONTAIN,
+                tooltip=alt or None,
+            ),
+        )
+    ]
+    if alt:
+        body_controls.append(
+            ui.Text(
+                alt,
+                size=12,
+                color=c.muted_strong,
+                font_family=FONT_MAIN,
+                max_lines=2,
+                overflow=ui.TextOverflow.ELLIPSIS,
+            )
+        )
+    content = ui.Column(
+        controls=body_controls,
+        spacing=Spacing.LG,
+        tight=True,
+        horizontal_alignment=ui.CrossAxisAlignment.CENTER,
+    )
+    return ui.ft.AlertDialog(
+        modal=True,
+        bgcolor=c.surface,
+        shape=ui.RoundedRectangleBorder(radius=Radius.XXXL),
+        inset_padding=ui.Padding.symmetric(horizontal=Spacing.XXL, vertical=Spacing.XL),
+        title=header,
+        content=ui.Container(content=content, width=box_w),
+        actions=[close_button],
+        actions_alignment=ui.MainAxisAlignment.END,
+    )
+
 
 
 # ============ 图片粘贴：assets 目录与文件名策略 ============
@@ -163,6 +248,9 @@ def build_image(ctx: ImageEnv):
     返回 dict[str, Callable]：
     - on_image_action(action, line_idx, seg_idx, url, alt) -> None（同步签名）
       action ∈ {"copy_md", "copy_image", "save_as", "delete"}
+    - on_image_select / on_image_edit / on_image_zoom(li, seg_idx) -> None
+    - on_image_resize(li, seg_idx, width, height) -> None
+    - clear_image_selection() -> None
     - paste_image_from_clipboard() -> bool（async：True 已处理图片，False 无图片）
     """
 
@@ -397,7 +485,81 @@ def build_image(ctx: ImageEnv):
         elif action == "save_as":
             _run(_save_image_as, url, alt)
 
+    # ============ 图片选择 / 源码编辑 / 预览 / 缩放 ============
+    def _image_seg(li: int, seg_idx: int) -> tuple[Line, Segment] | None:
+        """返回 (line, segment)；越界或非图片段返回 None。"""
+        if not (0 <= li < len(ctx.document.lines)):
+            return None
+        line = ctx.document.lines[li]
+        if not (0 <= seg_idx < len(line.segments)):
+            return None
+        seg = line.segments[seg_idx]
+        return (line, seg) if seg.seg_type == SegType.IMAGE else None
+
+    def select_image(li: int, seg_idx: int) -> None:
+        """单击图片：激活选中态（退出文本编辑 / 向外选区，选中键按行身份记录）。"""
+        found = _image_seg(li, seg_idx)
+        if found is None:
+            return
+        if ctx.outward_sel_ref.current is not None:
+            ctx.set_outward_sel(None)
+        if ctx.cursor_li is not None:
+            ctx.set_cursor(None, 0)
+        line, _seg = found
+        ctx.set_selected_image((line.uid, seg_idx))
+
+    def clear_image_selection() -> None:
+        """清除图片选中态（点击正文 / 光标进入其它行时调用，幂等）。"""
+        if ctx.selected_image is not None:
+            ctx.set_selected_image(None)
+
+    def edit_image(li: int, seg_idx: int) -> None:
+        """「编辑」按钮 / 进入源码：清除选中态，把光标定位到图片段并激活行。"""
+        found = _image_seg(li, seg_idx)
+        if found is None:
+            return
+        line, seg = found
+        off = sum(len(s.raw) for s in line.segments[:seg_idx])
+        ctx.set_selected_image(None)
+        ctx.on_tap_line(li, off)
+
+    def zoom_image(li: int, seg_idx: int) -> None:
+        """放大预览：弹出模态弹窗显示图片（双击 / 按钮 / 选中后再点）。"""
+        found = _image_seg(li, seg_idx)
+        if found is None:
+            return
+        _line, seg = found
+        src = _resolve_image_src(seg.url, ctx.file_path)
+        try:
+            page = ui.context.page
+        except RuntimeError:
+            page = None
+        if page is None:
+            return
+        page.show_dialog(build_preview_dialog(src, seg.text or "", page))
+
+    def resize_image(li: int, seg_idx: int, width: int, height: int) -> None:
+        """拖拽结束提交尺寸：把图片段源码改写为 HTML ``<img>`` 形式。"""
+        found = _image_seg(li, seg_idx)
+        if found is None:
+            return
+        line, seg = found
+        new_raw = format_html_image(seg.url, seg.text or "", width, height)
+        if new_raw == seg.raw:
+            return
+        off = sum(len(s.raw) for s in line.segments[:seg_idx])
+        new_line_raw = line.raw[:off] + new_raw + line.raw[off + len(seg.raw):]
+        ctx.push_history()
+        ctx.undo_push_pending.current = True
+        _reparse_atomic(line, new_line_raw)
+        ctx.mark_dirty()
+
     return {
         "on_image_action": on_image_action,
         "paste_image_from_clipboard": paste_image_from_clipboard,
+        "on_image_select": select_image,
+        "on_image_edit": edit_image,
+        "on_image_zoom": zoom_image,
+        "on_image_resize": resize_image,
+        "clear_image_selection": clear_image_selection,
     }

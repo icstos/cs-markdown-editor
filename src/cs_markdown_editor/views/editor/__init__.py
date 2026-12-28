@@ -448,6 +448,8 @@ def MarkdownEditor(
     # 版本号:每次 _sync 递增,传给 LineView 强制 ft.memo 失效
     # (ft.memo 对 list 走身份比较,版本号 int 走 == 比较,确保选区变化时所有行刷新)
     secondary_cursors_version, set_secondary_cursors_version = ui.use_state(0)
+    # 图片选中态：(行身份 uid, 段下标) | None；跨图片互斥，点击正文 / 光标激活行时清除
+    selected_image, set_selected_image = ui.use_state(None)
     # Alt 键状态(用于点击分发:Alt+Click 切换副光标)
     alt_pressed_ref = ui.use_ref(False)
     # 粘贴进行中标志:Ctrl+V 时 KeyDispatcher 置 True,handle_char_input 检测到
@@ -557,6 +559,7 @@ def MarkdownEditor(
         math_focus_li=math_focus_li,
         secondary_cursors=secondary_cursors,
         secondary_cursors_version=secondary_cursors_version,
+        selected_image=selected_image,
         # 代码块外部进入请求 (目标行, 序号, 初始光标偏移) | None
         code_enter_state=code_enter_state,
         # 选区悬浮工具条：重定位信号（见 _selection_toolbar 模块 docstring）
@@ -582,6 +585,7 @@ def MarkdownEditor(
         set_math_focus_li=set_math_focus_li,
         set_secondary_cursors=set_secondary_cursors,
         set_secondary_cursors_version=set_secondary_cursors_version,
+        set_selected_image=set_selected_image,
         set_code_enter=_request_code_enter,
         set_selection_toolbar_tick=set_selection_toolbar_tick,
         # Refs
@@ -749,6 +753,15 @@ def MarkdownEditor(
     _highlight_map = ui.use_memo(
         scroll_cbs["build_highlight_map"], [outward_sel, len(document.lines)]
     )
+
+    # ============ use_effect:光标进入编辑行 → 清除图片选中态 ============
+    # 点击正文 / 键盘移动使 cursor_li 非空时，图片不再是当前操作对象；清除选中
+    # 让缩放边框与手柄及时消失（点击图片本身时 cursor_li 为 None，不会误清）。
+    def _clear_image_on_text_edit():
+        if cursor_li is not None and selected_image is not None:
+            set_selected_image(None)
+
+    ui.use_effect(_clear_image_on_text_edit, [cursor_li, selected_image])
 
     # ============ use_effect:软换行选区折叠序号复位（一次性）============
     # 换行边界变化时 _refocus_on_wrap_change 递增 wrap_sel_seq，渲染层给 cursor
@@ -981,9 +994,14 @@ def MarkdownEditor(
     # ============ 回调稳定化:LineView 共享回调 ============
     # editor 每次重渲染时闭包重建,若直接传给 LineView 会导致 ft.memo 浅比较
     # 误判所有行变化并重渲染。此处用 ref 持有最新闭包,use_memo([]) 产出稳定引用。
+    def _on_tap_clearing_image(li: int, raw_off: int) -> None:
+        """行点击：先清除图片选中态，再走原有光标定位（避免图片保持选中）。"""
+        image_cbs["clear_image_selection"]()
+        cursor_cbs["on_tap_line"](li, raw_off)
+
     _cb_ref = ui.use_ref({})
     _cb_ref.current = {
-        "on_tap": cursor_cbs["on_tap_line"],
+        "on_tap": _on_tap_clearing_image,
         # pan_start 用专用闭包:以命中点为 anchor(不沿用光标位置),
         # 避免"有光标时拖拽把光标处作为选区起点"BUG。
         # pan_update 仍用 on_extend_outward:已有选区时仅更新 target 端。
@@ -1010,6 +1028,10 @@ def MarkdownEditor(
         "on_hit_test_xy": scroll_cbs["hit_test_xy"],
         "on_double_tap": outward_cbs["select_word_at"],
         "on_image_action": image_cbs["on_image_action"],
+        "on_image_select": image_cbs["on_image_select"],
+        "on_image_edit": image_cbs["on_image_edit"],
+        "on_image_zoom": image_cbs["on_image_zoom"],
+        "on_image_resize": image_cbs["on_image_resize"],
     }
     _STABLE_CB_KEYS = (
         "on_tap", "on_pan_start", "on_pan_update", "on_pan_end", "on_toggle_task",
@@ -1019,6 +1041,7 @@ def MarkdownEditor(
         "on_change_math", "on_math_focus", "on_math_blur", "on_jump_to",
         "on_line_size_change", "on_extend_outward", "on_clear_outward",
         "on_hit_test_x", "on_hit_test_xy", "on_double_tap", "on_image_action",
+        "on_image_select", "on_image_edit", "on_image_zoom", "on_image_resize",
     )
     _stable_cbs = ui.use_memo(
         lambda: {k: _make_stable_cb(_cb_ref, k) for k in _STABLE_CB_KEYS},

@@ -201,6 +201,7 @@ def build_line_controls(
     ctrl_pressed_ref = ctx.ctrl_pressed_ref
     alt_pressed_ref = ctx.alt_pressed_ref
     secondary_cursors = ctx.secondary_cursors
+    selected_image = ctx.selected_image
     theme_mode = ctx.theme_mode
     cursor_line = ctx.cursor_line
     table_focus_li = ctx.table_focus_li
@@ -416,6 +417,16 @@ def build_line_controls(
                 # 版本号：强制 ft.memo 在副光标内容变化时刷新所有行
                 "secondary_cursors_version": ctx.secondary_cursors_version,
                 "on_image_action": stable_cbs["on_image_action"],
+                # 图片交互：仅被选中的那一行拿到段下标（其余行恒 -1，不击穿 memo）
+                "image_selected_seg": (
+                    selected_image[1]
+                    if selected_image is not None and selected_image[0] == line.uid
+                    else -1
+                ),
+                "on_image_select": stable_cbs["on_image_select"],
+                "on_image_edit": stable_cbs["on_image_edit"],
+                "on_image_zoom": stable_cbs["on_image_zoom"],
+                "on_image_resize": stable_cbs["on_image_resize"],
                 "file_path": ctx.file_path,
                 "frontmatter_presets": frontmatter_presets,
                 "frontmatter_collapsed": frontmatter_collapsed,

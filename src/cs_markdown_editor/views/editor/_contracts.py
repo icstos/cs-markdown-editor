@@ -371,7 +371,7 @@ class KeyEnv(Protocol):
 
 
 class ImageEnv(Protocol):
-    """图片交互 的依赖契约（build_image 实际读取的 14 个字段）。"""
+    """图片交互 的依赖契约（build_image 实际读取的 19 个字段）。"""
 
     clipboard_ref: ui.Ref
     cursor_base: Callable[..., Any]
@@ -381,11 +381,16 @@ class ImageEnv(Protocol):
     file_path: str | None
     mark_dirty: Callable[..., None]
     nav_seq: int
+    on_tap_line: Callable[..., Any]
+    outward_sel_ref: ui.Ref
     picker_ref: ui.Ref
     push_history: Callable[..., Any]
+    selected_image: tuple[int, int] | None
     set_cursor: Callable[..., None]
     set_cursor_line: Callable[..., None]
     set_nav_seq: Callable[..., None]
+    set_outward_sel: Callable[..., None]
+    set_selected_image: Callable[..., None]
     undo_push_pending: Any
 
 

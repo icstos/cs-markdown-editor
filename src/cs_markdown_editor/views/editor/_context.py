@@ -117,6 +117,8 @@ class EditorContext:
     secondary_cursors: list[tuple[int, int, int]]
     # 多光标版本号：每次 _sync 递增，传给 LineView 强制 ft.memo 失效
     secondary_cursors_version: int
+    # 图片选中态：(行身份 uid, 段下标) | None；跨图片互斥，点击正文 / 光标进入行时清除
+    selected_image: tuple[int, int] | None
     # 代码块"外部请求进入编辑态"：(目标行, 序号, 初始光标偏移) | None。
     # 方向键在代码块相邻行按到边界时由 _navigation 写入，LineView 透传给 code_block，
     # 组件按"序号变化即新请求"消费一次。
@@ -143,6 +145,7 @@ class EditorContext:
     set_math_focus_li: Callable[[int | None], None]
     set_secondary_cursors: Callable[[list[tuple[int, int, int]]], None]
     set_secondary_cursors_version: Callable[[int], None]
+    set_selected_image: Callable[[tuple[int, int] | None], None]
     # 请求 li 行的代码块进入编辑态并把光标放在 off（方向键跨界进入）
     set_code_enter: Callable[[int, int], None]
     set_selection_toolbar_tick: Callable[[int], None]
@@ -374,8 +377,13 @@ class EditorContext:
     replace_match_in_doc: Callable = field(default=lambda *a: None)
     replace_all_in_doc: Callable = field(default=lambda *a: 0)
 
-    # image 组（图片右键菜单操作分发 + Ctrl+V 图片粘贴，由 build_image 装配）
+    # image 组（图片右键菜单 / 选择 / 编辑 / 预览 / 缩放 + Ctrl+V 图片粘贴）
     on_image_action: Callable[[str, int, int, str, str], None] = field(default=lambda *a: None)
+    on_image_select: Callable[[int, int], None] = field(default=lambda *a: None)
+    on_image_edit: Callable[[int, int], None] = field(default=lambda *a: None)
+    on_image_zoom: Callable[[int, int], None] = field(default=lambda *a: None)
+    on_image_resize: Callable[[int, int, int, int], None] = field(default=lambda *a: None)
+    clear_image_selection: Callable[[], None] = field(default=lambda: None)
     # async：True 已处理图片粘贴（调用方跳过文本粘贴），False 剪贴板无图片
     paste_image_from_clipboard: Callable[..., Awaitable[bool]] = field(
         default=_noop_awaitable
@@ -488,6 +496,8 @@ _WIRING_SLOTS: frozenset[str] = frozenset({
     "replace_match_in_doc", "replace_all_in_doc",
     # image 组
     "on_image_action", "paste_image_from_clipboard",
+    "on_image_select", "on_image_edit", "on_image_zoom", "on_image_resize",
+    "clear_image_selection",
     # selection toolbar 组
     "run_selection_toolbar_action", "refresh_selection_toolbar",
     # multi_cursor 组

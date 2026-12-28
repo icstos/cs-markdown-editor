@@ -5,7 +5,8 @@
 支持转换的 HTML 标签：
 - 行内格式：<b>/<strong> → **, <i>/<em> → *, <del>/<s> → ~~, <code> → `
 - 链接：<a href="url">text</a> → [text](url)
-- 图片：<img src="url" alt="alt"> → ![alt](url)
+- 图片：<img src="url" alt="alt"> → ![alt](url)；
+  带 width / height 属性时保留为 HTML <img src alt width height>
 - 标题：<h1>~<h6> → #~######
 - 段落/换行：<p>, <br>, <div>（空块 / <br> 产出空行，块之间只换行不加空行）
 - 列表：<ul>/<ol>/<li>（支持嵌套）
@@ -25,6 +26,8 @@
 
 import re
 from html.parser import HTMLParser
+
+from cs_markdown_editor.html_image import format_html_image
 
 # 行内格式标签 → Markdown 包裹符
 _INLINE_FORMAT = {
@@ -200,14 +203,24 @@ class HTMLToMarkdown(HTMLParser):
         # 图片
         if tag == "img":
             src = alt = ""
+            width = height = 0
             for k, v in attrs:
                 if k == "src" and v:
                     src = v
                 elif k == "alt" and v:
                     alt = v
+                elif k == "width" and v and v.strip().isdigit():
+                    width = int(v.strip())
+                elif k == "height" and v and v.strip().isdigit():
+                    height = int(v.strip())
             if src:
                 self._ensure_block_prefix()
-                self._out.append(f"![{alt}]({src})")
+                if width > 0 or height > 0:
+                    self._out.append(
+                        format_html_image(src, alt, width or None, height or None)
+                    )
+                else:
+                    self._out.append(f"![{alt}]({src})")
                 self._prefix_line = False
                 self._mark_inline()
             return

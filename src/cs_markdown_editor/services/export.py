@@ -29,7 +29,7 @@ import tempfile
 
 import ui
 
-from cs_markdown_editor.image_size_syntax import parse_image_size_suffix
+from cs_markdown_editor.html_image import parse_html_image
 from cs_markdown_editor.parser.html import markdown_to_html
 from cs_markdown_editor.parser.options import MarkdownExtensions, active_extensions
 from cs_markdown_editor.text_align import resolve_align_states
@@ -152,33 +152,32 @@ def _pandoc_aligned_markdown(
     return "\n".join(out)
 
 
-# 行内图片语法：alt 末尾可带尺寸控制单元（|宽x高）。
-_INLINE_IMAGE_RE = re.compile(
-    r"(?<!\\)!\[(?P<alt>(?:\\.|[^\[\]])*)\]\((?P<dest>[^)\n]*)\)"
-)
+# 行内 HTML 图片标签：<img src="…" alt="…" width="…" height="…">
+_HTML_IMAGE_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 
 
-def _rewrite_image_size_in_text(text: str) -> str:
-    """把行内图片的尺寸控制单元改写为 pandoc link_attributes 属性。"""
+def _rewrite_html_image_in_text(text: str) -> str:
+    """把行内 HTML 图片标签改写为 pandoc 原生链接属性（``{width=… height=…}``）。"""
 
     def repl(match: re.Match[str]) -> str:
-        alt = match.group("alt")
-        plain_alt, spec = parse_image_size_suffix(alt)
+        raw = match.group(0)
+        spec = parse_html_image(raw)
         if spec is None:
-            return match.group(0)
+            return raw
         attrs: list[str] = []
         if spec.width is not None:
             attrs.append(f"width={spec.width}px")
         if spec.height is not None:
             attrs.append(f"height={spec.height}px")
-        return f"![{plain_alt}]({match.group('dest')}){{{' '.join(attrs)}}}"
+        suffix = f"{{{' '.join(attrs)}}}" if attrs else ""
+        return f"![{spec.alt}]({spec.src}){suffix}"
 
-    return _INLINE_IMAGE_RE.sub(repl, text)
+    return _HTML_IMAGE_RE.sub(repl, text)
 
 
-def _rewrite_image_size_outside_code_spans(line: str) -> str:
-    """改写一行中不在行内代码（反引号围栏）里的图片尺寸语法。"""
-    if "![" not in line:
+def _rewrite_html_image_outside_code_spans(line: str) -> str:
+    """改写一行中不在行内代码（反引号围栏）里的 HTML 图片标签。"""
+    if "<img" not in line.lower():
         return line
     pieces: list[str] = []
     start = 0
@@ -209,25 +208,23 @@ def _rewrite_image_size_outside_code_spans(line: str) -> str:
             i = j
             continue
         if start < i:
-            pieces.append(_rewrite_image_size_in_text(line[start:i]))
+            pieces.append(_rewrite_html_image_in_text(line[start:i]))
         pieces.append(line[i:close_end])
         i = close_end
         start = i
     if start < n:
-        pieces.append(_rewrite_image_size_in_text(line[start:]))
+        pieces.append(_rewrite_html_image_in_text(line[start:]))
     return "".join(pieces)
 
 
-def _pandoc_image_size_markdown(
-    md_text: str, extensions: MarkdownExtensions | None = None
-) -> str:
-    """把图片大小语法改写为 pandoc 原生链接属性（``{width=… height=…}``）。
+def _pandoc_html_image_markdown(md_text: str) -> str:
+    """把 HTML 图片标签改写为 pandoc 原生图片语法 + 链接属性。
 
-    仅改写围栏代码块 / 公式块 / YAML 元数据 / 行内代码之外的 ``![alt|x](url)``；
-    开关关闭时原样返回（pandoc 输出 alt 保留字面 ``|宽x高``）。
+    仅改写围栏代码块 / 公式块 / YAML 元数据 / 行内代码之外的 ``<img …>``；
+    Markdown 原生图片 ``![alt](url)`` 保持原样。HTML 标签在 docx / PDF 导出中
+    会被 pandoc 当作原始 HTML 丢弃，改写成原生图片才能进入 Word / PDF。
     """
-    ext = active_extensions() if extensions is None else extensions
-    if not ext.image_size or not md_text:
+    if not md_text or "<img" not in md_text.lower():
         return md_text
     lines = md_text.split("\n")
     out: list[str] = []
@@ -275,15 +272,15 @@ def _pandoc_image_size_markdown(
         if line.startswith(("    ", "\t")):
             out.append(line)
             continue
-        out.append(_rewrite_image_size_outside_code_spans(line))
+        out.append(_rewrite_html_image_outside_code_spans(line))
     return "\n".join(out)
 
 
 def _pandoc_preprocess_markdown(
     md_text: str, extensions: MarkdownExtensions | None = None
 ) -> str:
-    """pandoc 导出前的 Markdown 预处理（图片大小语法 + 文本对齐容器）。"""
-    sized = _pandoc_image_size_markdown(md_text, extensions)
+    """pandoc 导出前的 Markdown 预处理（HTML 图片 + 文本对齐容器）。"""
+    sized = _pandoc_html_image_markdown(md_text)
     return _pandoc_aligned_markdown(sized, extensions)
 
 

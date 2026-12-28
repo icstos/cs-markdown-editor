@@ -5,6 +5,16 @@
 
 ## [未发布]
 
+### 2026-12-28 重构：图片尺寸改用 HTML `<img>` 格式 + 完整图片交互
+
+诉求原文：「彻底重构图片扩展语法的支持，采用HTML的格式（完全去除现有的 ![图片大小使用示例|200x100](./images/xx.png)）语法相关的内容与解析逻辑，面向开发阶段的代码设计，去除所有为旧版本的兼容、冗余元素。」
+
+- **语法**：图片源码支持原生 Markdown `![alt](url)` 与 HTML `<img src="…" alt="…" width="…" height="…">`；移除旧 `![描述|宽x高](url)` 解析、`image_size_syntax.py` 与 `markdown_image_size` 扩展开关（扩展签名收回 3 位）。
+- **解析 / 导出**：`html_image.py` 是 HTML 图片解析、格式化与显示尺寸换算的唯一真相；行内 `<img>` → IMAGE 段（width/height 写入 `image_width`/`image_height`）；HTML 导出规范化 `<img … />`；pandoc 预处理把 HTML 图片改写为 `![alt](src){width=… height=…}`；粘贴 HTML 图片保留宽高。
+- **交互**：新增 `views/image_view.py`（`ImageView` 组件）——悬停右上角「放大 / 编辑源码」按钮；单击激活选中态（2px 边框 + 8 个缩放手柄 + 尺寸标签）；四边手柄单方向改宽/高、四角手柄双向改宽高；松手通过 `on_image_resize` 提交一次，把 Markdown 图片改写为 HTML `<img … width="…" height="…">`，已 HTML 图片原地更新；再次单击图片内部 / 双击弹出预览弹窗；光标进入图片所在行（移动到图片左右）显示源码；「编辑源码」按钮进入源码显示。
+- **编辑器状态**：`selected_image = (行身份 uid, 段下标)` 跨图片互斥，点击正文 / 光标进入编辑行时清除；悬停 / 拖拽中间态留在组件局部 state，拖拽过程只重渲染图片、不逐帧重解析文档。
+- **测试**：新增 `tests/test_html_image.py` 覆盖解析 / 格式化 / 尺寸换算 / 拆分 / 导出 / pandoc / 渲染 / 交互组件 / 工厂提交；`tests/test_extended_syntax.py` 同步移除图片大小扩展开关断言。
+
 ### 2026-12-27 修复：图片大小语法比例不一致时不再占据超出图片的空白区域
 
 诉求原文：「修复BUG：图片设置为较小尺寸后，在界面中仍占据较大的显示区域」

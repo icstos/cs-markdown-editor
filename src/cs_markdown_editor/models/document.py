@@ -39,7 +39,7 @@ class SegType(StrEnum):
     EMPHASIS = "emphasis"  # *斜体*
     CODESPAN = "codespan"  # `行内代码`
     LINK = "link"  # [文本](url)
-    IMAGE = "image"  # ![alt](url)
+    IMAGE = "image"  # ![alt](url) / <img src alt width height>
     STRIKE = "strikethrough"  # ~~删除线~~
     HIGHLIGHT = "highlight"  # ==高亮==
     SUPERSCRIPT = "superscript"  # ^上标^
@@ -87,7 +87,7 @@ class Segment:
     url：链接/图片地址
     level：heading 级别 / 列表缩进
     marks：组合格式标记（SegType 元组），如 (EMPHASIS, STRONG) 表示 ***加粗斜体***
-    image_width / image_height：图片大小扩展语法解析出的显示宽 / 高（0 = 未指定，
+    image_width / image_height：HTML <img> 的 width / height 属性（0 = 未指定，
         由原图尺寸或比例推算；仅 IMAGE 段使用）
     """
 

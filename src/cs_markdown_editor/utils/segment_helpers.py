@@ -25,7 +25,7 @@ views/_editor_helpers 等无循环依赖复用（editor.py 反向导入）。
 
 from collections.abc import Sequence
 
-from cs_markdown_editor.image_size_syntax import parse_image_size_suffix
+from cs_markdown_editor.html_image import split_html_image_display
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
 from cs_markdown_editor.text_align import ALIGN_GUTTER_W
 
@@ -123,7 +123,7 @@ def display_text(seg: Segment) -> str:
     规则：
     - HEADING_PREFIX / QUOTE_PREFIX：渲染态透明（返回 ""），由颜色/边框区分
     - LIST_PREFIX：无序标记渲染为圆点 "•  "；有序保留 "N. "；任务项返回 ""
-    - IMAGE：返回 alt 文本或占位符
+    - IMAGE：返回 alt 文本或占位符（Markdown / HTML 图片一致）
     - LINK：返回链接文本或 url 或占位符
     - 其余：返回 seg.text
 
@@ -234,22 +234,15 @@ def split_seg_for_display(
         return [(raw, False)]
 
     if t == SegType.IMAGE:
+        if raw.startswith("<"):
+            pieces = split_html_image_display(raw)
+            if pieces is not None:
+                return pieces
+            return [(raw, True)]
         if raw.startswith("![") and raw.endswith(")") and "](" in raw:
             idx = raw.index("](")
             alt_part = raw[2:idx]
             url_part = raw[idx + 2:-1]
-            if seg.image_width or seg.image_height:
-                plain_alt, spec = parse_image_size_suffix(alt_part)
-                if spec is not None:
-                    suffix = alt_part[len(plain_alt):]
-                    return [
-                        ("![", True),
-                        (plain_alt, False),
-                        (suffix, True),
-                        ("](", True),
-                        (url_part, True),
-                        (")", True),
-                    ]
             return [("![", True), (alt_part, False), ("](", True), (url_part, True), (")", True)]
         return [(raw, False)]
 

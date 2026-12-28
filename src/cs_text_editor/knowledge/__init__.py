@@ -38,11 +38,13 @@ from cs_text_editor.knowledge.index_manager import (
     normalize_target_key,
 )
 from cs_text_editor.knowledge.parser import (
+    Heading,
     ParsedNote,
     TagRef,
     WikiEmbed,
     WikiLink,
     decode_text,
+    extract_headings,
     parse_note,
 )
 from cs_text_editor.knowledge.query import (
@@ -73,6 +75,7 @@ __all__ = [
     "FTS_TABLE",
     "Backlink",
     "Embed",
+    "Heading",
     "IndexManager",
     "IndexStats",
     "KnowledgeStats",
@@ -94,6 +97,7 @@ __all__ = [
     "create_db_engine",
     "decode_text",
     "default_db_path",
+    "extract_headings",
     "get_note",
     "get_note_by_path",
     "init_db",

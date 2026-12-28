@@ -258,9 +258,7 @@ def test_dialogs_keep_their_shadow():
     harness = RenderHarness()
     try:
         harness.render(_Probe)
-        shadowed = [
-            c for c in harness.find(lambda n: isinstance(n, ft.Container)) if _shadows(c)
-        ]
+        shadowed = [c for c in harness.find(lambda n: isinstance(n, ft.Container)) if _shadows(c)]
         assert shadowed, "设置对话框失去了阴影（浮层与正文就没有层级差）"
     finally:
         harness.dispose()
@@ -280,10 +278,12 @@ def test_content_flow_views_never_pass_shadow():
     views = Path(__file__).resolve().parent.parent / "src/cs_text_editor/views"
     overlay_files = {
         "_menu_items.py",
+        "completion_popup.py",
         "file_dialogs.py",
         "floating_search.py",
         "git_branch_menu.py",
         "recovery_dialog.py",
+        "selection_toolbar.py",
         "settings_dialog.py",
         "tab_bar.py",
     }
@@ -293,7 +293,12 @@ def test_content_flow_views_never_pass_shadow():
             continue
         for no, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             code = text.split("#", 1)[0]
-            if "shadow=" in code and "focus_shadow" not in code and "shadow_color" not in code:
+            if (
+                "shadow=" in code
+                and "shadow=None" not in code
+                and "focus_shadow" not in code
+                and "shadow_color" not in code
+            ):
                 offenders.append(f"{path.name}:{no}: {code.strip()}")
     assert not offenders, "正文区出现了阴影参数：\n" + "\n".join(offenders)
 
@@ -341,9 +346,10 @@ def test_scrollbar_hidden_when_idle_visible_on_hover_or_scroll():
         assert t.thumb_color.startswith("#") or isinstance(t.thumb_color, str)
         assert t.track_color == c.border
         # 两套主题的拇指不透明度不同（暗底需要更亮才看得见）
-    assert scrollbar_theme(ft.ThemeMode.LIGHT).thumb_color != scrollbar_theme(
-        ft.ThemeMode.DARK
-    ).thumb_color
+    assert (
+        scrollbar_theme(ft.ThemeMode.LIGHT).thumb_color
+        != scrollbar_theme(ft.ThemeMode.DARK).thumb_color
+    )
 
 
 def test_scrollbar_theme_is_shared_by_all_scrollables():

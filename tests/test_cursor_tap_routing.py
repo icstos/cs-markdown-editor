@@ -60,6 +60,7 @@ def _make_ctx(calls: list, **overrides):
         alt_pressed_ref=FakeRef(False),
         shift_pressed_ref=FakeRef(False),
         suppress_blur=FakeRef(False),
+        cursor_focused_ref=FakeRef(True),
         # 记录型槽位
         set_cursor=lambda li, off: calls.append(("set_cursor", li, off)),
         set_cursor_li=lambda li: calls.append(("set_cursor_li", li)),

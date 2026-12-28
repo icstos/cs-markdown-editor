@@ -28,24 +28,34 @@
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import Awaitable, Callable
 
 import ui
 
 import cs_text_editor.parser as parser
+from cs_text_editor.callout import collapse_view
 from cs_text_editor.core.cursor import CursorState
 from cs_text_editor.core.history import EditHistory
+from cs_text_editor.knowledge.completion import detect_completion, filter_choices
 from cs_text_editor.models.document import BlockType, Document, SegType
+from cs_text_editor.parser.block import apply_callout_context
+from cs_text_editor.services.knowledge_service import get_knowledge_service, resolve_vault_root
 from cs_text_editor.styles import _current_colors
 from cs_text_editor.utils.line_index import LineIndex
 from cs_text_editor.views import _align_div
 from cs_text_editor.views._row_cache import RowCache
-from cs_text_editor.callout import collapse_view
-from cs_text_editor.parser.block import apply_callout_context
+from cs_text_editor.views.completion_popup import CompletionPopup
 from cs_text_editor.views.editor._actions import build_actions
 from cs_text_editor.views.editor._blocks import build_blocks
 from cs_text_editor.views.editor._callout import build_callout
 from cs_text_editor.views.editor._clipboard import build_clipboard
+from cs_text_editor.views.editor._completion import (
+    CompletionState,
+    build_completion,
+    completion_popup_props,
+    live_cursor_offset,
+)
 from cs_text_editor.views.editor._context import EditorContext
 from cs_text_editor.views.editor._cursor import build_cursor
 from cs_text_editor.views.editor._fence import build_fence
@@ -75,6 +85,8 @@ from cs_text_editor.views.editor._selection_toolbar import (
 from cs_text_editor.views.raw_editor import RawEditor
 from cs_text_editor.views.selection_toolbar import SelectionToolbar, toolbar_width
 from cs_text_editor.views.tool_area import ToolArea
+
+log = logging.getLogger(__name__)
 
 # 大文件阈值:超过此行数自动切换到源码模式(RawEditor),避免 build_line_controls
 # 为每行构造 LineView 控件对象(含光标层/格式段/围栏岛屿等十几个子控件)导致
@@ -122,10 +134,10 @@ _PLAIN_SOURCE_MAX_LINES = 1500
 # 为什么不沿用固定的 160 行：切标签 / 打开文件都要**重新挂载**一个编辑器，
 # 挂载成本 ∝ 首屏构造的控件数（160 行 ≈ 1500 个控件，flet 差分 + 构造实测
 # 占切换耗时的一半以上）。按需给窗口后，常见窗口的首屏与切换成本都跟着降。
-_WINDOW_ACTIVATE = 200   # 行数超过此值才启用窗口化（小文档全量构造）
-_WINDOW_INITIAL = 64     # 首屏构造行数（约 2 屏；更高的视口由 on_content_resize 补窗）
-_WINDOW_MARGIN = 24      # 视口外上下各预留的行数（滚动时提前物化）
-_WINDOW_CHUNK = 64       # 每次外扩的最少行数（迟滞：避免逐行跨越边界时频繁重渲染）
+_WINDOW_ACTIVATE = 200  # 行数超过此值才启用窗口化（小文档全量构造）
+_WINDOW_INITIAL = 64  # 首屏构造行数（约 2 屏；更高的视口由 on_content_resize 补窗）
+_WINDOW_MARGIN = 24  # 视口外上下各预留的行数（滚动时提前物化）
+_WINDOW_CHUNK = 64  # 每次外扩的最少行数（迟滞：避免逐行跨越边界时频繁重渲染）
 # 工具栏与正文之间的呼吸位（flet Column 的默认 spacing 就是 10，此处显式化：
 # 它必须是**可关闭**的，见 root_spacing 的说明）
 _TOOLBAR_GAP = 10
@@ -261,18 +273,14 @@ def MarkdownEditor(
     body_font_size = max(8, round(body_font_size * _zoom))
     # 页面级留白（源码视图归零，见 page_padding 的说明）
     _is_plain_doc = bool(getattr(document, "plain", False))
-    content_padding, content_padding_top = page_padding(
-        settings, _zoom, is_plain=_is_plain_doc
-    )
+    content_padding, content_padding_top = page_padding(settings, _zoom, is_plain=_is_plain_doc)
     line_height = settings.get("line_height", 1.6)
     # show_toolbar prop:None 时回落到 settings,False 时强制隐藏(用于右侧拆分编辑器)
     show_toolbar = show_toolbar if show_toolbar is not None else settings.get("show_toolbar", True)
     word_wrap = settings.get("word_wrap", True)
     # 扩展语法开关签名（含文本对齐）：切换扩展语法后对齐布局变化，
     # 需清空按旧布局算出的拖拽命中 / 行高缓存（行视图本身由 extensions_sig prop 失效）
-    _extensions_layout_sig = parser.extensions_signature(
-        parser.extensions_from_settings(settings)
-    )
+    _extensions_layout_sig = parser.extensions_signature(parser.extensions_from_settings(settings))
 
     # ============ diff 标记的分流（块级 vs 代码行级）============
     # 纯文本文档整篇只有一个文档行（`parser.plain`）：块级 diff 染色只能把整个文件
@@ -455,6 +463,16 @@ def MarkdownEditor(
     selected_image, set_selected_image = ui.use_state(None)
     # 提示卡折叠状态：{首行 uid: (记录时的 fold_default, collapsed)}（纯阅读状态）
     callout_flips, set_callout_flips = ui.use_state({})
+    # 语法补全弹层状态：CompletionState | None（None = 不显示）
+    completion_state, set_completion_state = ui.use_state(None)
+    # 补全弹层重定位信号（滚动时递增）+ 节流时间戳 + 可见状态快照（见 _completion）
+    completion_tick, set_completion_tick = ui.use_state(0)
+    completion_visible_ref = ui.use_ref(False)
+    completion_ref = ui.use_ref(None)
+    completion_dismissed_ref = ui.use_ref(None)
+    # 光标输入框是否聚焦（ref）：失焦置 False（补全随之关闭且不再自动弹回），
+    # 聚焦 / 输入置 True。默认 True：尚未收到任何失焦事件时按「在编辑」对待
+    cursor_focused_ref = ui.use_ref(True)
     # Alt 键状态(用于点击分发:Alt+Click 切换副光标)
     alt_pressed_ref = ui.use_ref(False)
     # 粘贴进行中标志:Ctrl+V 时 KeyDispatcher 置 True,handle_char_input 检测到
@@ -595,6 +613,7 @@ def MarkdownEditor(
         set_callout_flips=set_callout_flips,
         set_code_enter=_request_code_enter,
         set_selection_toolbar_tick=set_selection_toolbar_tick,
+        set_completion_tick=set_completion_tick,
         # Refs
         cursor_field_ref=cursor_field_ref,
         input_session_ref=input_session_ref,
@@ -619,6 +638,11 @@ def MarkdownEditor(
         undo_push_pending=undo_push_pending,
         outward_sel_ref=outward_sel_ref,
         selection_toolbar_sync_ref=selection_toolbar_sync_ref,
+        completion_tick=completion_tick,
+        completion_visible_ref=completion_visible_ref,
+        completion_ref=completion_ref,
+        completion_dismissed_ref=completion_dismissed_ref,
+        cursor_focused_ref=cursor_focused_ref,
         outward_drag_ref=outward_drag_ref,
         shift_pressed_ref=shift_pressed_ref,
         ctrl_pressed_ref=ctrl_pressed_ref,
@@ -636,6 +660,14 @@ def MarkdownEditor(
         alt_pressed_ref=alt_pressed_ref,
         paste_in_progress_ref=paste_in_progress_ref,
     )
+
+    # 语法补全状态快照 / setter（工厂调用时读取）
+    ctx.completion = completion_state
+    ctx.set_completion = set_completion_state
+    if completion_state is not None:
+        # 只记住「最后一次可见」的状态：失焦/选区取消掉补全后，候选项的按下事件
+        # 仍能拿到要插入的那一项（见 _completion.completion_pick）
+        completion_ref.current = completion_state
 
     # ============ 工厂调用(无 hook,可任意顺序;闭包在调用时读 ctx)============
     cursor_cbs = build_cursor(ctx)
@@ -657,6 +689,7 @@ def MarkdownEditor(
     multi_cursor_cbs = build_multi_cursor(ctx)
     replace_cbs = build_replace(ctx)
     selection_toolbar_cbs = build_selection_toolbar(ctx)
+    completion_cbs = build_completion(ctx)
 
     # ============ 装配槽填充(跨工厂调用通过 ctx 属性)============
     # 共享
@@ -684,6 +717,7 @@ def MarkdownEditor(
         key_cbs,
         image_cbs,
         callout_cbs,
+        completion_cbs,
         multi_cursor_cbs,
         replace_cbs,
         selection_toolbar_cbs,
@@ -815,7 +849,9 @@ def MarkdownEditor(
     #   所在行视觉行数变化,cursor_px_y 从 0 变 vline_idx*text_h 或反向,TextField
     #   属性大幅更新触发失焦)。此 effect 在 reset_line_heights(下方)之前执行,
     #   line_heights_ref 仍有旧实测高度,_line_built()=True 直接聚焦,无需延迟重试。
-    ui.use_effect(focus_cbs["focus_cursor_field"], [cursor_li, nav_seq, focus_seq, word_wrap, viewport_w])
+    ui.use_effect(
+        focus_cbs["focus_cursor_field"], [cursor_li, nav_seq, focus_seq, word_wrap, viewport_w]
+    )
 
     # 收起的对齐容器标签行集合签名：标签行在「收起（0 高、无行控件）」与「展开
     # （光标在行上 → 正常行高）」之间切换时，行高缓存里的旧实测值 / 偏移前缀和 /
@@ -837,9 +873,7 @@ def MarkdownEditor(
             flips=callout_flips,
             search_hits=ctx.search_hits,
             in_diff_view=(
-                ctx.diff_marks is not None
-                or ctx.diff_gaps is not None
-                or bool(ctx.diff_side)
+                ctx.diff_marks is not None or ctx.diff_gaps is not None or bool(ctx.diff_side)
             ),
         )
 
@@ -853,9 +887,7 @@ def MarkdownEditor(
             search_hits=ctx.search_hits,
             secondary_cursor_lines=[sc[0] for sc in (ctx.secondary_cursors or ())],
             in_diff_view=(
-                ctx.diff_marks is not None
-                or ctx.diff_gaps is not None
-                or bool(ctx.diff_side)
+                ctx.diff_marks is not None or ctx.diff_gaps is not None or bool(ctx.diff_side)
             ),
         )
     )
@@ -890,7 +922,7 @@ def MarkdownEditor(
 
     # ============ use_effect:状态栏/大纲的光标位置上报 ============
     # 依赖 cursor_li/cursor_off/cursor_line/nav_seq:覆盖所有光标状态变化路径
-    #(含围栏块 set_cursor_line、undo/redo nav_seq 递增、IME 会话结束 set_cursor_off),
+    # (含围栏块 set_cursor_line、undo/redo nav_seq 递增、IME 会话结束 set_cursor_off),
     # 无需 instrument _set_cursor 的 15+ 散点。use_effect 在 commit 后触发,状态栏
     # 更新比光标渲染晚一帧(~16ms,人眼不可察)。on_cursor_move 由 App 路由到
     # 焦点视口的状态栏(拆分/对比模式下非焦点视口上报被丢弃)。
@@ -908,9 +940,7 @@ def MarkdownEditor(
         if res is not None:
             await res
 
-    ui.use_effect(
-        _report_cursor, [cursor_li, cursor_off, cursor_line, nav_seq, on_cursor_move]
-    )
+    ui.use_effect(_report_cursor, [cursor_li, cursor_off, cursor_line, nav_seq, on_cursor_move])
 
     # ============ use_effect:状态栏源码模式开关上报 ============
     # 依赖 effective_raw_mode（手动切换 / 撤销重做 / 大文件强制）与回调身份
@@ -982,14 +1012,118 @@ def MarkdownEditor(
             top_offset = float(anchor[1]) if anchor is not None else 0.0
         await asyncio.sleep(0.08)  # 等首帧布局（新 ListView 挂载 / 视口宽度回报）
         with contextlib.suppress(Exception):
-            await scroll_cbs["safe_scroll_to"](
-                target_line, to_top=True, top_offset=top_offset
-            )
+            await scroll_cbs["safe_scroll_to"](target_line, to_top=True, top_offset=top_offset)
 
     ui.use_effect(_restore_view_after_raw, [raw_exit_seq])
 
     # ============ use_effect:聚焦公式 TextField ============
     ui.use_effect(focus_cbs["focus_math_field"], [math_focus_li])
+
+    # ============ 语法补全：输入 / 光标变化 → 检测触发点并刷新候选弹层 ============
+    _workspace_folder = (settings or {}).get("workspace_folder")
+    _active_line_raw = ""
+    if cursor_li is not None and 0 <= cursor_li < len(document.lines):
+        _active_line_raw = document.lines[cursor_li].raw or ""
+    # IME / 连续键入期间 cursor_off state 滞后，补全检测与弹层定位统一读实时光标偏移
+    _completion_cursor_off = live_cursor_offset(ctx)
+    _COMPLETION_SKIP_BLOCKS = (
+        BlockType.CODE,
+        BlockType.TABLE,
+        BlockType.MATH,
+        BlockType.TOC,
+        BlockType.FRONTMATTER,
+    )
+
+    def _refresh_completion() -> None:
+        """根据当前行 / 光标偏移刷新补全候选；不在触发点或候选为空时关闭弹层。
+
+        选中文本（向外选区）时不触发也不保留：选区操作优先，弹层让位。
+        """
+        if (
+            cursor_li is None
+            or raw_mode
+            or outward_sel is not None
+            or not cursor_focused_ref.current
+            or getattr(document, "plain", False)
+            or not (0 <= cursor_li < len(document.lines))
+        ):
+            if completion_state is not None:
+                set_completion_state(None)
+            return
+        line = document.lines[cursor_li]
+        if line.block_type in _COMPLETION_SKIP_BLOCKS:
+            if completion_state is not None:
+                set_completion_state(None)
+            return
+        context = detect_completion(line.raw or "", _completion_cursor_off)
+        if context is None:
+            if completion_state is not None:
+                set_completion_state(None)
+            return
+        if completion_dismissed_ref.current == (line.uid, context):
+            # 这个触发点刚被 Esc / 失焦关掉：在触发内容变化（前缀 / 区间变了）之前
+            # 不再自动弹出，否则输入法取消组合态等引起的 on_change 会把弹层弹回来
+            if completion_state is not None:
+                set_completion_state(None)
+            return
+        root = resolve_vault_root(_workspace_folder, file_path)
+        service = get_knowledge_service(root)
+        if service is None:
+            if completion_state is not None:
+                set_completion_state(None)
+            return
+        try:
+            if context.kind == "note":
+                raw_choices = [(c.label, c.insert, c.detail) for c in service.note_choices()]
+            elif context.kind == "tag":
+                raw_choices = [(c.label, c.insert, c.detail) for c in service.tag_choices()]
+            else:
+                raw_choices = [
+                    (c.label, c.insert, c.detail)
+                    for c in service.heading_choices(context.note_name)
+                ]
+        except Exception:
+            # 候选来源（索引服务）出错时不能让 effect 带着异常中断：Flet 的 effect
+            # 异常只发给客户端、不写日志，弹层会停在上一次的状态里关不掉。
+            log.warning("补全候选读取失败，已关闭弹层", exc_info=True)
+            if completion_state is not None:
+                set_completion_state(None)
+            return
+        items = tuple(filter_choices(raw_choices, context.prefix, kind=context.kind, limit=8))
+        if not items:
+            if completion_state is not None:
+                set_completion_state(None)
+            return
+        prev = completion_state
+        index = 0
+        if prev is not None and prev.items == items and prev.context == context:
+            index = min(prev.index, len(items) - 1)
+        new_state = CompletionState(
+            context=context, items=items, index=index, line_uid=line.uid, line=line
+        )
+        if new_state != prev:
+            log.debug(
+                "补全候选刷新：kind=%s prefix=%r 共 %d 项（第 %d 行）",
+                context.kind,
+                context.prefix,
+                len(items),
+                cursor_li + 1,
+            )
+            set_completion_state(new_state)
+
+    ui.use_effect(
+        _refresh_completion,
+        [
+            cursor_li,
+            _completion_cursor_off,
+            _active_line_raw,
+            cursor_field_value,
+            raw_mode,
+            outward_sel,
+            file_path,
+            _workspace_folder,
+        ],
+    )
 
     # ============ EditorActions 上报 ============
     build_actions(ctx)
@@ -1066,14 +1200,32 @@ def MarkdownEditor(
         "on_callout_toggle": callout_cbs["on_callout_toggle"],
     }
     _STABLE_CB_KEYS = (
-        "on_tap", "on_pan_start", "on_pan_update", "on_pan_end", "on_toggle_task",
-        "on_change_code", "on_code_focus", "on_code_blur", "on_code_selection",
+        "on_tap",
+        "on_pan_start",
+        "on_pan_update",
+        "on_pan_end",
+        "on_toggle_task",
+        "on_change_code",
+        "on_code_focus",
+        "on_code_blur",
+        "on_code_selection",
         "code_enter_consumed",
         "on_change_lang",
-        "on_change_math", "on_math_focus", "on_math_blur", "on_jump_to",
-        "on_line_size_change", "on_extend_outward", "on_clear_outward",
-        "on_hit_test_x", "on_hit_test_xy", "on_double_tap", "on_image_action",
-        "on_image_select", "on_image_edit", "on_image_zoom", "on_image_resize",
+        "on_change_math",
+        "on_math_focus",
+        "on_math_blur",
+        "on_jump_to",
+        "on_line_size_change",
+        "on_extend_outward",
+        "on_clear_outward",
+        "on_hit_test_x",
+        "on_hit_test_xy",
+        "on_double_tap",
+        "on_image_action",
+        "on_image_select",
+        "on_image_edit",
+        "on_image_zoom",
+        "on_image_resize",
         "on_callout_toggle",
     )
     _stable_cbs = ui.use_memo(
@@ -1134,11 +1286,22 @@ def MarkdownEditor(
         "on_raw_selection": _on_raw_selection,
     }
     _TOOL_CB_KEYS = (
-        "on_new", "on_open", "on_open_folder", "on_save", "on_open_settings",
-        "set_block", "apply_inline_format", "toggle_raw",
-        "on_export", "on_export_html", "on_export_docx", "on_export_pdf",
-        "toggle_focus_mode", "on_toggle_theme",
-        "on_raw_change", "on_raw_selection",
+        "on_new",
+        "on_open",
+        "on_open_folder",
+        "on_save",
+        "on_open_settings",
+        "set_block",
+        "apply_inline_format",
+        "toggle_raw",
+        "on_export",
+        "on_export_html",
+        "on_export_docx",
+        "on_export_pdf",
+        "toggle_focus_mode",
+        "on_toggle_theme",
+        "on_raw_change",
+        "on_raw_selection",
     )
     _tool_stable = ui.use_memo(
         lambda: {k: _make_stable_cb(_tool_cb_ref, k) for k in _TOOL_CB_KEYS},
@@ -1157,6 +1320,14 @@ def MarkdownEditor(
         [],
     )
 
+    # ============ 回调稳定化:语法补全弹层 ============
+    _comp_cb_ref = ui.use_ref({})
+    _comp_cb_ref.current = {"on_pick": ctx.completion_pick}
+    _comp_stable = ui.use_memo(
+        lambda: {"on_pick": _make_stable_cb(_comp_cb_ref, "on_pick")},
+        [],
+    )
+
     # ============ 行视图列表 ============
     # 大文件(is_large_doc)跳过 build_line_controls:避免为每行构造 LineView
     # 控件树(数万行 → 数十万控件对象)导致渲染阶段卡死。改用 RawEditor
@@ -1172,16 +1343,16 @@ def MarkdownEditor(
     _pad_top = _pad_bottom = 0.0
     if not effective_raw_mode:
         _win = None
-        if (
-            _doc_line_count > _WINDOW_ACTIVATE
-            and not diff_marks
-            and not diff_gaps
-        ):
+        if _doc_line_count > _WINDOW_ACTIVATE and not diff_marks and not diff_gaps:
             _win_hi = min(window_hi or _WINDOW_INITIAL, _doc_line_count)
             if _win_hi < _doc_line_count:
                 _win = (0, _win_hi)
         line_controls = build_line_controls(
-            ctx, _stable_cbs, _table_stable, toc_entries, _highlight_map,
+            ctx,
+            _stable_cbs,
+            _table_stable,
+            toc_entries,
+            _highlight_map,
             window=_win,
         )
         # 窗口 + 留白 == 文档总高（同一份行偏移前缀和）。padding 是常量，
@@ -1211,6 +1382,10 @@ def MarkdownEditor(
     # 位置 / 激活态都从当前渲染快照 + ref 现算（见 _selection_toolbar.selection_toolbar_props）；
     # 无选区 / 源码模式 → None（浮层 visible=False，零命中不挡编辑区）。
     _tb_props = selection_toolbar_props(ctx) if not effective_raw_mode else None
+    # 语法补全弹层 props（位置跟随光标；与选区浮条共用 Stack 坐标系）
+    _completion_props = completion_popup_props(ctx) if not effective_raw_mode else None
+    # 记下「弹层此刻是否可见」：滚动回调据此决定要不要触发位置重算（不可见时零开销）
+    completion_visible_ref.current = _completion_props is not None
 
     # ============ 渲染树 ============
     return ui.KeyboardListener(
@@ -1326,6 +1501,20 @@ def MarkdownEditor(
                             active=_tb_props.active if _tb_props is not None else (),
                             on_action=_tb_stable["on_action"],
                             shortcut_mgr=shortcut_mgr,
+                            theme_mode=theme_mode,
+                        ),
+                        CompletionPopup(
+                            visible=_completion_props is not None,
+                            left=_completion_props.left if _completion_props is not None else 0.0,
+                            top=_completion_props.top if _completion_props is not None else 0.0,
+                            width=_completion_props.width if _completion_props is not None else 300,
+                            height=_completion_props.height if _completion_props is not None else 0,
+                            items=_completion_props.items if _completion_props is not None else (),
+                            active=_completion_props.active if _completion_props is not None else 0,
+                            kind=_completion_props.kind
+                            if _completion_props is not None
+                            else "note",
+                            on_pick=_comp_stable["on_pick"],
                             theme_mode=theme_mode,
                         ),
                     ],

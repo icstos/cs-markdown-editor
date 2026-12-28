@@ -51,6 +51,7 @@ def _make_ctx(doc, cursor_li, base):
         input_session_ref=FakeRef({'li': -1, 'start_off': -1, 'last_value': ''}),
         outward_sel_ref=FakeRef(None), preferred_col_ref=FakeRef(None),
         cursor_pulse_ref=FakeRef(0.0), suppress_blur=FakeRef(False),
+        cursor_focused_ref=FakeRef(True),
         push_line_edit=lambda li, raw: calls.append(('push_line_edit', li, raw)),
         mark_dirty=lambda: calls.append('mark_dirty'),
         set_cursor_field_value=lambda v: calls.append(('set_cursor_field_value', v)),

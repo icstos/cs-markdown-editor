@@ -42,7 +42,7 @@ from cs_text_editor.parser import parse_markdown
 from cs_text_editor.styles import block_text_size
 from cs_text_editor.views.editor import _WINDOW_ACTIVATE, MarkdownEditor
 from cs_text_editor.views.editor._render import line_padding, window_extent
-from cs_text_editor.views.editor._scroll import _HEIGHT_MEMO, build_scroll
+from cs_text_editor.views.editor._scroll import _HEIGHT_MEMO, _ISLAND_HEIGHT_MEMO, build_scroll
 from cs_text_editor.views.pixel_layout import _line_visual_layout
 from cs_text_editor.views.table_view import _DATA_ROW_H, _HEAD_ROW_H, _TB_H
 from tests.harness import RenderHarness, walk
@@ -59,12 +59,13 @@ CONTENT_W = 900.0
 def _clear_height_memo():
     """行高估算 memo 是模块级缓存：跨用例必须清空，否则上一个用例的估算值串进来。"""
     _HEIGHT_MEMO.clear()
+    _ISLAND_HEIGHT_MEMO.clear()
     yield
     _HEIGHT_MEMO.clear()
+    _ISLAND_HEIGHT_MEMO.clear()
 
 
-def _ctx(doc, *, content_width=CONTENT_W, line_height=LINE_H, heights=None,
-         body_font_size=BODY):
+def _ctx(doc, *, content_width=CONTENT_W, line_height=LINE_H, heights=None, body_font_size=BODY):
     """构造 `build_scroll` 需要的最小 ctx（照 tests/test_code_block_selection.py 的手法）。
 
     闭包组要**装回 ctx**（真代码里 `setattr(ctx, slot, fn)`）：`line_padding` /
@@ -212,9 +213,11 @@ def test_table_estimate_grows_with_data_rows():
     """数据行越多，整组越高（估算随内容走，不是常数）。"""
     two = parse_markdown("| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n")
     three = parse_markdown("| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |\n")
-    assert sum(_estimate(two, li) for li, ln in enumerate(two.lines)
-               if ln.block_type == BlockType.TABLE) < sum(
-        _estimate(three, li) for li, ln in enumerate(three.lines)
+    assert sum(
+        _estimate(two, li) for li, ln in enumerate(two.lines) if ln.block_type == BlockType.TABLE
+    ) < sum(
+        _estimate(three, li)
+        for li, ln in enumerate(three.lines)
         if ln.block_type == BlockType.TABLE
     )
 
@@ -240,10 +243,7 @@ def test_scroll_extent_does_not_depend_on_window():
             "$$\nE = mc^2\n$$",
         ]
         # 文档要够长才会触发窗口化（_WINDOW_ACTIVATE = 200），且要含各类块
-        + [
-            f"段落 {i}：第 {i} 段普通中文正文，用来把文档撑到窗口化阈值以上。"
-            for i in range(300)
-        ]
+        + [f"段落 {i}：第 {i} 段普通中文正文，用来把文档撑到窗口化阈值以上。" for i in range(300)]
     )
     doc = parse_markdown(md)
     n = len(doc.lines)
@@ -359,3 +359,47 @@ def test_small_doc_list_view_cache_extent_covers_content(monkeypatch):
         assert lv.cache_extent * 2 >= prefix[n] - 1e-6
     finally:
         harness.dispose()
+
+
+# ---------------------------------------------------------------------------
+# 7. 目录（TOC）卡片：实测高度的「记忆」不在 reset_line_heights 里丢失
+# ---------------------------------------------------------------------------
+
+
+def test_toc_measured_height_survives_line_heights_reset():
+    """实测过的 TOC 卡片高度在 `reset_line_heights` 之后仍是估算依据。
+
+    回归：候选弹层位置 = content_padding_top + 行偏移 - 滚动，行偏移来自
+    `estimate_line_offset`（依赖 `line_heights_ref`）。`reset_line_heights`
+    （换行宽度 / 行数变化时触发）会把整张实测缓存清空，而 Flutter 只在尺寸
+    **变化**时才发 on_size_change —— TOC 卡片的尺寸只由内容决定，清空后再也
+    不会收到上报，估算退回「单行占位高」，它下方所有行的坐标都少算整个目录高度。
+    """
+    doc = parse_markdown("[toc]\n\n## 章节一\n\n## 章节二\n\n段落\n")
+    ctx = _ctx(doc)
+    cbs = build_scroll(ctx)
+    toc_li = 0
+    # 实测上报：目录卡片比单行占位高得多
+    cbs["on_line_size_change"](toc_li, 260.0)
+    assert cbs["estimate_line_height"](toc_li) == pytest.approx(260.0)
+
+    cbs["reset_line_heights"]()  # 视口宽度 / 行数变化 → 清空行高缓存
+    assert cbs["estimate_line_height"](toc_li) == pytest.approx(260.0)
+    # 下方行偏移要把这 260 算进去
+    assert cbs["estimate_line_offset"](toc_li + 1) == pytest.approx(260.0)
+
+
+def test_toc_height_key_tracks_entry_count():
+    """TOC 的实测高度按（条目数, 字号）记忆：标题增删后签名失效，不沿用旧值。"""
+    doc = parse_markdown("[toc]\n\n## 只有一节\n")
+    ctx = _ctx(doc)
+    cbs = build_scroll(ctx)
+    cbs["on_line_size_change"](0, 120.0)
+    assert cbs["estimate_line_height"](0) == pytest.approx(120.0)
+
+    # 新增一个标题：TOC 条目数变了（渲染高度也会变），旧实测不再适用
+    doc.lines.extend(parse_markdown("## 新的一节\n").lines)
+    cbs["reset_line_heights"]()
+    placeholder = BODY * LINE_H + 4
+    assert cbs["estimate_line_height"](0) != pytest.approx(120.0)
+    assert cbs["estimate_line_height"](0) == pytest.approx(placeholder)

@@ -28,11 +28,13 @@ from bisect import bisect_right
 from dataclasses import dataclass
 
 __all__ = [
+    "Heading",
     "ParsedNote",
     "TagRef",
     "WikiEmbed",
     "WikiLink",
     "decode_text",
+    "extract_headings",
     "parse_note",
 ]
 
@@ -71,6 +73,15 @@ class TagRef:
 
 
 @dataclass(frozen=True, slots=True)
+class Heading:
+    """笔记标题（ATX 语法 ``# 标题``，已排除代码块 / frontmatter 内的伪标题）。"""
+
+    level: int
+    text: str
+    line: int
+
+
+@dataclass(frozen=True, slots=True)
 class ParsedNote:
     """一篇笔记的解析结果（元组不可变，可直接落库/缓存）。"""
 
@@ -87,6 +98,7 @@ class ParsedNote:
 _FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _LIST_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*+]|\d{1,9}[.)])[ \t]+")
 _ATX_H1_RE = re.compile(r"^ {0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
+_ATX_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 _WIKI_RE = re.compile(r"(!?)\[\[([^\[\]\n]+)\]\]")
 _TAG_RE = re.compile(r"(?<![\w/#&])#([\w\-/]+)", re.UNICODE)
 _HTML_TAG_RE = re.compile(r"</?[A-Za-z][^<>\n]*>")
@@ -435,3 +447,20 @@ def parse_note(text: str) -> ParsedNote:
         tags=tuple(tags),
         title=title,
     )
+
+
+def extract_headings(text: str) -> tuple[Heading, ...]:
+    """提取正文中的全部 ATX 标题（按行序返回，已排除代码块 / frontmatter 里的伪标题）。"""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    if normalized.startswith("\ufeff"):
+        normalized = normalized[1:]
+    masked_lines, _title = _mask_block_regions(normalized.split("\n"))
+    headings: list[Heading] = []
+    for index, line in enumerate(masked_lines, start=1):
+        match = _ATX_HEADING_RE.match(line)
+        if match is None:
+            continue
+        heading_text = match.group(2).strip()
+        if heading_text:
+            headings.append(Heading(level=len(match.group(1)), text=heading_text, line=index))
+    return tuple(headings)

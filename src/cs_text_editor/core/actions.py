@@ -116,6 +116,12 @@ class EditorActions:
     # ---- 向外选区（Shift+Click / Shift+Arrow / 拖拽 起始的跨行选区）----
     # outward_sel = (anchor_li, anchor_off, active_li, active_off) | None
     outward_sel: OutwardSel = None
+    # ---- 语法补全（[[笔记 / [[笔记#标题 / #标签）----
+    completion_active: bool = False
+    completion_move: Callable[[int], None] | None = None
+    completion_pick: Callable[[int], None] | None = None
+    completion_accept: Callable[[], None] | None = None
+    completion_cancel: Callable[[], None] | None = None
     # ---- 块级公式（点击进入编辑态的独立岛屿）----
     math_focus_ref: ui.Ref | None = None
     shift_pressed_ref: ui.Ref | None = None  # Shift 键状态（editor 内部跟踪）

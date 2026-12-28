@@ -64,9 +64,7 @@ def build_raw_mode(ctx: RawModeEnv):
             ctx.selection_text_ref.current = ""
             # 光标不变：所见即所得里的 (行, 行内偏移) → 整篇源码文本的同一偏移，
             # 作为源码 TextField 的一次性光标种子（selection + 聚焦滚动到光标）
-            seed = raw_offset_at(
-                ctx.document.lines, ctx.cursor_li, ctx.cursor_off
-            )
+            seed = raw_offset_at(ctx.document.lines, ctx.cursor_li, ctx.cursor_off)
             ctx.raw_caret_ref.current = seed
             # 视图不变：记住视图锚点，退出时恢复（见 _view_anchor）
             ctx.raw_view_anchor_ref.current = _view_anchor()
@@ -112,9 +110,15 @@ def build_raw_mode(ctx: RawModeEnv):
         # 否则焦点回来时（切回窗口 / 点回编辑区）cursor TextField 里还留着刚输入的
         # value，Flutter 聚焦会把整段 value 选中 → 「先异常选中刚才编辑的内容」。
         ctx.end_input_session(rebuild=False)
+        # 失焦 → 补全弹层让位（去点侧边栏 / 切标签 / 点另一窗口时弹层不该悬在原处）。
+        # 先记下「未聚焦」：end_input_session 清空 cursor_field_value 会再触发一次
+        # 补全刷新 effect，没有这道闸就会立刻把弹层重新弹回来。
+        ctx.cursor_focused_ref.current = False
+        ctx.completion_cancel()
 
     def on_cursor_focus():
         """cursor TextField 聚焦：通知父组件当前编辑器获得焦点（拆分视口跟踪 active pane）。"""
+        ctx.cursor_focused_ref.current = True
         if ctx.on_editor_focus is not None:
             ctx.on_editor_focus()
 

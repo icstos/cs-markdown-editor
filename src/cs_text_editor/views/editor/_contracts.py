@@ -33,6 +33,7 @@ class CursorEnv(Protocol):
     clear_secondary_cursors: Callable[..., Any]
     content_padding_top: int
     cursor_field_ref: ui.Ref
+    cursor_focused_ref: ui.Ref
     cursor_li: int | None
     cursor_off: int
     cursor_pulse_ref: ui.Ref
@@ -141,6 +142,7 @@ class ScrollEnv(Protocol):
     offset_prefix_ref: ui.Ref
     on_scroll_change: Callable[..., Any]
     outward_sel: tuple[int, int, int, int] | None
+    refresh_completion_position: Callable[..., None]
     refresh_selection_toolbar: Callable[..., None]
     request_line_window: Callable[..., None]
     scroll_offset_ref: ui.Ref
@@ -321,6 +323,8 @@ class RawModeEnv(Protocol):
     cursor_li: int | None
     cursor_off: int
     document: Document
+    completion_cancel: Callable[..., Any]
+    cursor_focused_ref: ui.Ref
     end_input_session: Callable[..., Any]
     estimate_line_offset: Callable[..., Any]
     get_top_line: Callable[..., Any]
@@ -358,11 +362,13 @@ class FocusEnv(Protocol):
 
 
 class KeyEnv(Protocol):
-    """组件级键盘事件 的依赖契约（build_key 实际读取的 9 个字段）。"""
+    """组件级键盘事件 的依赖契约（build_key 实际读取的字段）。"""
 
     alt_pressed_ref: ui.Ref
     arrow_repeat_ref: ui.Ref
     clear_secondary_cursors: Callable[..., Any]
+    completion: Any
+    completion_cancel: Callable[..., Any]
     ctrl_pressed_ref: ui.Ref
     nav_ref: ui.Ref
     secondary_cursors_ref: ui.Ref
@@ -447,9 +453,14 @@ class ReplaceEnv(Protocol):
 
 
 class ActionsEnv(Protocol):
-    """EditorActions 装配（对外动作契约） 的依赖契约（build_actions 实际读取的 83 个字段）。"""
+    """EditorActions 装配（对外动作契约） 的依赖契约（build_actions 实际读取的字段）。"""
 
     alt_pressed_ref: ui.Ref
+    completion: Any
+    completion_accept: Callable[..., Any]
+    completion_cancel: Callable[..., Any]
+    completion_move: Callable[..., Any]
+    completion_pick: Callable[..., Any]
     apply_inline_format: Callable[..., Any]
     apply_inline_format_to_selection: Callable[..., Any]
     backspace_core: Callable[..., None]
@@ -536,6 +547,24 @@ class ActionsEnv(Protocol):
     toggle_raw: Callable[..., None]
     toggle_task_at_cursor: Callable[..., Any]
     undo: Callable[..., None]
+
+
+class CompletionEnv(Protocol):
+    """语法补全工厂（build_completion）的依赖契约。"""
+
+    completion: Any
+    completion_dismissed_ref: ui.Ref
+    completion_ref: ui.Ref
+    completion_tick: int
+    completion_visible_ref: ui.Ref
+    document: Document
+    line_index: Any
+    mark_dirty: Callable[..., Any]
+    push_line_edit: Callable[..., Any]
+    set_completion: Callable[..., Any]
+    set_completion_tick: Callable[..., Any]
+    set_cursor: Callable[..., Any]
+    undo_push_pending: ui.Ref
 
 
 class SelectionToolbarEnv(Protocol):

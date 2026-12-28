@@ -308,6 +308,7 @@ def test_pan_start_and_end_drive_drag_flag_and_refresh():
         outward_sel_ref=_FakeRef(None),
         outward_drag_ref=_FakeRef(False),
         suppress_blur=_FakeRef(False),
+        cursor_focused_ref=_FakeRef(True),
         set_outward_sel=lambda v: (
             setattr(ctx, "outward_sel", v),
             setattr(ctx.outward_sel_ref, "current", v),

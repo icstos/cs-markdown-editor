@@ -54,9 +54,11 @@ def _arrow_key_still_down(norm: str) -> bool | None:
         return None
     try:
         import ctypes
+
         return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
     except Exception:
         return None
+
 
 # 不应触发"打字替换 outward 选区"的按键（修饰/导航/功能键等）
 
@@ -113,11 +115,22 @@ class KeyDispatcher:
     """
 
     # 原生编辑控件聚焦时需放行的纯导航键（无修饰键）
-    _NATIVE_NAV_KEYS = frozenset({
-        "backspace", "delete", "enter", "tab", "home", "end",
-        "pageup", "pagedown",
-        "arrowleft", "arrowright", "arrowup", "arrowdown",
-    })
+    _NATIVE_NAV_KEYS = frozenset(
+        {
+            "backspace",
+            "delete",
+            "enter",
+            "tab",
+            "home",
+            "end",
+            "pageup",
+            "pagedown",
+            "arrowleft",
+            "arrowright",
+            "arrowup",
+            "arrowdown",
+        }
+    )
     # 原生编辑控件聚焦时需放行的剪贴板组合键
     _NATIVE_CLIPBOARD_COMBO = frozenset({"ctrl+c", "ctrl+x", "ctrl+v", "ctrl+a"})
 
@@ -218,7 +231,11 @@ class KeyDispatcher:
                     else:
                         stall = 0
                     prev_pos = cur
-                    shift = bool(actions.shift_pressed_ref.current) if actions.shift_pressed_ref else False
+                    shift = (
+                        bool(actions.shift_pressed_ref.current)
+                        if actions.shift_pressed_ref
+                        else False
+                    )
                     if shift:
                         handler = {
                             "arrowup": getattr(actions, "extend_outward_up", None),
@@ -653,11 +670,7 @@ class KeyDispatcher:
         # 向外选区激活时（active is None, outward_sel is not None）：
         # 优先路由 BackSpace/Delete/Ctrl+C/Ctrl+X/Ctrl+V/Escape/Shift+Arrow 到 outward handlers，
         # 绕过 layer 判定（此时 layer=browse 会误路由到 SelectionArea 删除分支）
-        if (
-            actions is not None
-            and actions.outward_sel is not None
-            and not actions.raw_mode
-        ):
+        if actions is not None and actions.outward_sel is not None and not actions.raw_mode:
             browse_sc = self._shortcut_mgr.raw_layer("browse")
             # Ctrl+C：复制 outward_sel 选区文本（不删除）
             if matches(combo, browse_sc.get("copy", "ctrl+c")):
@@ -738,6 +751,14 @@ class KeyDispatcher:
         layer = "edit" if actions is not None and actions.cursor_li is not None else "browse"
         shortcuts = self._shortcut_mgr.raw_layer(layer)
 
+        # 语法补全弹层打开时：↑/↓ 选项、Tab 确认、Esc 关闭（优先于常规导航与缩进）
+        if (
+            layer == "edit"
+            and actions is not None
+            and self._handle_completion_keys(actions, e, norm)
+        ):
+            return
+
         if layer == "edit" and actions is not None and self._handle_edit_nav(actions, e, norm):
             # 上/下键编辑态导航成功：启动长按自驱动重复（页面级，不依赖 KeyboardListener）
             if norm in ("arrowup", "arrowdown"):
@@ -781,10 +802,9 @@ class KeyDispatcher:
         从搜索框 / 设置面板等其它焦点域抢走 Ctrl+Enter）。默认值只在此焦点域
         分支内兜底，用户一旦在设置面板改键，以自定义值为准。
         """
-        configured = (
-            self._shortcut_mgr.shortcut("browse", action_id)
-            or self._shortcut_mgr.shortcut("edit", action_id)
-        )
+        configured = self._shortcut_mgr.shortcut(
+            "browse", action_id
+        ) or self._shortcut_mgr.shortcut("edit", action_id)
         return configured or fallback
 
     def _handle_git_commit_box(self, combo: str, cb: dict) -> bool:
@@ -855,9 +875,39 @@ class KeyDispatcher:
         if "+" in combo and combo in self._shortcut_mgr.inline_format_combos():
             log.warning(
                 "行内格式快捷键被外部输入域跳过：combo=%s 域=%s",
-                combo, self._focused_domain() or "匿名输入框",
+                combo,
+                self._focused_domain() or "匿名输入框",
             )
         # 其余按键全部交原生输入框处理（此处不消费、不作用编辑器）
+
+    # ---- 语法补全键盘（[[笔记 / [[笔记#标题 / #标签 弹层）----
+    def _handle_completion_keys(self, actions: EditorActions, e, norm: str) -> bool:
+        """补全弹层激活时的按键优先处理：↑/↓ 切换、Tab 确认、Esc 关闭。
+
+        不拦截 Enter（避免与 TextField 提交换行冲突）：按 Enter 后行内容变化会由
+        编辑器 effect 自动刷新并关闭弹层。带 Ctrl/Alt/Meta 的组合键不消费（全局快捷键照常）。
+        """
+        if not getattr(actions, "completion_active", False):
+            return False
+        if e.ctrl or e.alt or e.meta:
+            return False
+        if norm == "arrowdown":
+            if actions.completion_move is not None:
+                actions.completion_move(1)
+            return True
+        if norm == "arrowup":
+            if actions.completion_move is not None:
+                actions.completion_move(-1)
+            return True
+        if norm == "tab" and not e.shift:
+            if actions.completion_accept is not None:
+                actions.completion_accept()
+            return True
+        if norm == "escape":
+            if actions.completion_cancel is not None:
+                actions.completion_cancel()
+            return True
+        return False
 
     # ---- 编辑态光标导航（home/end/up/down/backspace/delete/tab/越界 arrow）----
     def _handle_edit_nav(self, actions: EditorActions, e, norm: str) -> bool:
@@ -919,7 +969,9 @@ class KeyDispatcher:
             # 表格 Tab 由 editor.py _on_key_down 通过 table_nav_ref 路由到
             # TableView 单元格导航（table_focus_ref 守卫已跳过此处，但用户从
             # 非编辑态按 Tab 时 active 可能指向 TABLE 行，此处拦截防止 indent）。
-            active_bt = getattr(actions.active_line, "block_type", None) if actions.active_line else None
+            active_bt = (
+                getattr(actions.active_line, "block_type", None) if actions.active_line else None
+            )
             if active_bt in (BlockType.CODE, BlockType.TABLE):
                 return True
             # 链接段内 Tab/Shift+Tab 字段跳转（Typora 式 text↔url↔段尾），
@@ -978,8 +1030,7 @@ class KeyDispatcher:
     ) -> None:
         # Ctrl+0~6：切换当前行标题级别（0=普通段落，1~6=H1~H6），浏览/编辑两态均生效。
         # 代码块/表格聚焦时跳过（避免把代码块/表格行误转为标题），return 阻止后续判定。
-        if combo in ("ctrl+0", "ctrl+1", "ctrl+2", "ctrl+3",
-                     "ctrl+4", "ctrl+5", "ctrl+6"):
+        if combo in ("ctrl+0", "ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4", "ctrl+5", "ctrl+6"):
             if actions is not None and not self._native_field_focused(actions):
                 digit = int(combo[-1])
                 if digit == 0:
@@ -1056,9 +1107,9 @@ class KeyDispatcher:
         # 动作表消费（该方法先执行）。此处只保留分层语义确实不同的动作：
         # 撤销/重做（两层可分别改键）与剪贴板（浏览态走 SelectionArea）。
         if layer == "browse":
-            if matches(
-                combo, shortcuts.get("redo", "ctrl+y")
-            ) or matches(combo, shortcuts.get("redo_alt", "ctrl+shift+z")):
+            if matches(combo, shortcuts.get("redo", "ctrl+y")) or matches(
+                combo, shortcuts.get("redo_alt", "ctrl+shift+z")
+            ):
                 if actions is not None:
                     actions.redo()
             elif matches(combo, shortcuts.get("undo", "ctrl+z")):
@@ -1078,7 +1129,9 @@ class KeyDispatcher:
                     self._paste_old_draft.current = ""
                     self._begin_paste(actions)
                     page.run_task(self._do_paste_check)
-            elif matches(combo, shortcuts.get("paste_plain", "ctrl+shift+v")) and actions is not None:
+            elif (
+                matches(combo, shortcuts.get("paste_plain", "ctrl+shift+v")) and actions is not None
+            ):
                 # 纯文本粘贴：仅编辑态（cursor_li is not None），不触发图片粘贴
                 self._paste_old_draft.current = ""
                 self._begin_paste(actions)
@@ -1088,9 +1141,9 @@ class KeyDispatcher:
         if matches(combo, shortcuts.get("undo", "ctrl+z")):
             if actions is not None:
                 actions.undo()
-        elif matches(
-            combo, shortcuts.get("redo", "ctrl+y")
-        ) or matches(combo, shortcuts.get("redo_alt", "ctrl+shift+z")):
+        elif matches(combo, shortcuts.get("redo", "ctrl+y")) or matches(
+            combo, shortcuts.get("redo_alt", "ctrl+shift+z")
+        ):
             if actions is not None:
                 actions.redo()
         elif matches(combo, shortcuts.get("copy", "ctrl+c")):

@@ -128,6 +128,9 @@ class EditorContext:
     # 选区悬浮工具条重定位信号（滚动 / 位置需重算时递增）：值本身不参与计算，
     # 只用来触发一次重渲染，让 `selection_toolbar_props` 重算 (left, top)。
     selection_toolbar_tick: int
+    # 语法补全弹层重定位信号（滚动时递增）：同 selection_toolbar_tick，
+    # 触发一次重渲染让 `completion_popup_props` 重算 (left, top)。
+    completion_tick: int
 
     # ============ Setters（稳定区，跨渲染身份不变）============
     set_cursor_li: Callable[[int | None], None]
@@ -152,6 +155,7 @@ class EditorContext:
     # 请求 li 行的代码块进入编辑态并把光标放在 off（方向键跨界进入）
     set_code_enter: Callable[[int, int], None]
     set_selection_toolbar_tick: Callable[[int], None]
+    set_completion_tick: Callable[[int], None]
 
     # ============ Refs（稳定区，跨渲染身份不变）============
     cursor_field_ref: ui.Ref
@@ -177,6 +181,17 @@ class EditorContext:
     outward_sel_ref: ui.Ref  # outward_sel 镜像
     # 选区悬浮工具条重算：上次重渲染的时间戳（time.monotonic，滚动时节流用）
     selection_toolbar_sync_ref: ui.Ref
+    # 补全弹层当前是否显示（渲染期写入；滚动跟随据此决定要不要重算位置）
+    completion_visible_ref: ui.Ref
+    # 补全状态快照（最后一次可见的 CompletionState | None）：候选项按下时先失焦
+    # 取消补全，click 回调仍能拿到要插入的那一项（见 _completion.completion_pick）
+    completion_ref: ui.Ref
+    # 被 Esc / 失焦关掉的触发点 (line_uid, CompletionContext) | None：同一触发点
+    # 在内容变化前不再自动弹出（否则刷新 effect 会把弹层又弹回来）
+    completion_dismissed_ref: ui.Ref
+    # 光标输入框是否聚焦（ref，不触发重渲染）：真实失焦置 False，聚焦 / 输入置 True。
+    # 补全刷新 effect 据此在失焦期间不重新弹出弹层（失焦后光标仍在语法内也不该弹）
+    cursor_focused_ref: ui.Ref
     # 鼠标拖选进行中（pan_start → pan_end）：拖选期间浮条不弹出，松手才算选区完成
     outward_drag_ref: ui.Ref
     shift_pressed_ref: ui.Ref  # bool
@@ -391,9 +406,7 @@ class EditorContext:
     # callout 组（提示卡标题点击切换展开 / 收起）
     on_callout_toggle: Callable[[int], None] = field(default=lambda *a: None)
     # async：True 已处理图片粘贴（调用方跳过文本粘贴），False 剪贴板无图片
-    paste_image_from_clipboard: Callable[..., Awaitable[bool]] = field(
-        default=_noop_awaitable
-    )
+    paste_image_from_clipboard: Callable[..., Awaitable[bool]] = field(default=_noop_awaitable)
 
     # ============ 多光标装配槽（build_multi_cursor 装配）============
     # add_secondary_cursor(li, off)：Alt+Click 切换副光标
@@ -431,6 +444,17 @@ class EditorContext:
     paste_to_multi_cursors: Callable[[str], None] = field(default=lambda *a: None)
     paste_to_multi_cursors_plain: Callable[[str], None] = field(default=lambda *a: None)
 
+    # ============ 语法补全（[[笔记 / [[笔记#标题 / #标签）============
+    # completion：组件持有的 CompletionState | None（由 __init__ 渲染期同步）
+    completion: Any = field(default=None)
+    set_completion: Callable[[Any], None] = field(default=lambda value: None)
+    completion_move: Callable[[int], None] = field(default=lambda delta: None)
+    completion_pick: Callable[[int], None] = field(default=lambda index: None)
+    completion_accept: Callable[[], None] = field(default=lambda: None)
+    completion_cancel: Callable[[], None] = field(default=lambda: None)
+    # refresh_completion_position()：滚动时让弹层重算位置（节流，无弹层零开销）
+    refresh_completion_position: Callable[..., None] = field(default=lambda: None)
+
     # ============ 文档内搜索（浮层）============
     # Props：search_hits = {li: [(s, e, is_current)]}（raw 偏移；is_current 单行至多一个），
     # 命中行进入行级渲染装饰（仅 bgcolor，不改排版/测量）；search_hits_version 在
@@ -451,72 +475,186 @@ class EditorContext:
 
 
 # 装配槽契约：与上方「装配槽」区块字段一一对应（新增槽位必须同时登记到此处）。
-_WIRING_SLOTS: frozenset[str] = frozenset({
-    "mark_dirty", "set_outward_sel", "request_line_window",
-    # cursor 组
-    "cursor_base", "set_cursor", "end_input_session", "on_tap_line", "on_tap_doc_end",
-    "handle_char_input", "handle_paste", "handle_paste_plain",
-    "backspace_core", "delete_core", "on_submit",
-    # history 组
-    "make_snapshot", "push_history", "push_line_edit", "maybe_push_history", "undo", "redo",
-    # navigation 组
-    "move_left", "move_right", "move_home", "move_end", "move_doc_start", "move_doc_end",
-    "move_up", "move_down", "move_vline", "page_up", "page_down", "jump_to",
-    "cursor_vline_info", "get_line_visual_lines", "link_tab_jump",
-    # scroll 组
-    "on_scroll", "get_scroll_state", "get_top_line", "scroll_to_offset", "on_content_resize",
-    "on_line_size_change", "ensure_visible", "safe_scroll_to", "estimate_line_height",
-    "estimate_line_offset", "hit_test_line_x", "get_layout_cache", "hit_test_xy",
-    "page_vlines", "scroll_by_page", "reset_line_heights", "get_cursor_row_col",
-    "build_highlight_map", "reveal_match",
-    # outward 组
-    "step_left", "step_right", "step_up", "step_down", "step_home", "step_end",
-    "start_outward_from_point", "extend_outward", "extend_outward_step", "select_word_at",
-    "on_extend_outward", "on_pan_start_outward", "on_pan_end_outward", "delete_raw_range",
-    "handle_outward_delete", "handle_outward_cut", "handle_outward_copy", "handle_outward_enter",
-    "select_all", "clear_outward_sel",
-    # indent 组
-    "indent_or_outdent", "indent_outward_lists", "new_line_after",
-    # blocks 组
-    "set_block", "toggle_task", "toggle_task_at_cursor", "format_task", "format_table",
-    "format_document", "change_lang", "insert_text",
-    # inline_format 组
-    "apply_inline_format", "insert_inline_at", "apply_outward_wrap", "handle_outward_type_char",
-    # clipboard 组
-    "compute_markdown_from_text", "handle_delete_selection", "handle_cut", "cut_current_line",
-    "copy_current_line",
-    "apply_inline_format_to_selection", "on_selection_area_change",
-    # fence 组
-    "on_change_code", "on_code_focus", "on_code_blur", "on_code_selection",
-    "handle_code_backspace", "handle_code_exit",
-    "on_change_math", "on_math_focus", "on_math_blur",
-    "on_change_cell", "on_table_op", "on_table_focus", "on_table_blur",
-    # raw_mode 组
-    "toggle_raw", "toggle_focus_mode", "on_blur", "on_cursor_focus",
-    "suppress_blur_for_click", "on_raw_change",
-    # focus 组
-    "focus_cursor_field", "focus_math_field",
-    # key 组
-    "on_key_down", "on_key_up", "on_key_repeat",
-    # replace 组
-    "replace_match_in_doc", "replace_all_in_doc",
-    # image 组
-    "on_image_action", "paste_image_from_clipboard",
-    "on_image_select", "on_image_edit", "on_image_zoom", "on_image_resize",
-    "clear_image_selection",
-    # callout 组
-    "on_callout_toggle",
-    # selection toolbar 组
-    "run_selection_toolbar_action", "refresh_selection_toolbar",
-    # multi_cursor 组
-    "add_secondary_cursor", "add_column_cursors", "clear_secondary_cursors",
-    "broadcast_char_input", "broadcast_backspace", "broadcast_delete",
-    "broadcast_move_left", "broadcast_move_right",
-    "broadcast_extend_left", "broadcast_extend_right", "broadcast_submit",
-    "has_secondary_cursors", "remap_secondary_cursors",
-    "extend_selection_left", "extend_selection_right",
-    "extend_selection_home", "extend_selection_end",
-    "has_multi_cursor_selection", "collect_multi_cursor_text",
-    "copy_multi_cursor_selection", "cut_multi_cursor_selection",
-    "paste_to_multi_cursors", "paste_to_multi_cursors_plain",
-})
+_WIRING_SLOTS: frozenset[str] = frozenset(
+    {
+        "mark_dirty",
+        "set_outward_sel",
+        "request_line_window",
+        # cursor 组
+        "cursor_base",
+        "set_cursor",
+        "end_input_session",
+        "on_tap_line",
+        "on_tap_doc_end",
+        "handle_char_input",
+        "handle_paste",
+        "handle_paste_plain",
+        "backspace_core",
+        "delete_core",
+        "on_submit",
+        # history 组
+        "make_snapshot",
+        "push_history",
+        "push_line_edit",
+        "maybe_push_history",
+        "undo",
+        "redo",
+        # navigation 组
+        "move_left",
+        "move_right",
+        "move_home",
+        "move_end",
+        "move_doc_start",
+        "move_doc_end",
+        "move_up",
+        "move_down",
+        "move_vline",
+        "page_up",
+        "page_down",
+        "jump_to",
+        "cursor_vline_info",
+        "get_line_visual_lines",
+        "link_tab_jump",
+        # scroll 组
+        "on_scroll",
+        "get_scroll_state",
+        "get_top_line",
+        "scroll_to_offset",
+        "on_content_resize",
+        "on_line_size_change",
+        "ensure_visible",
+        "safe_scroll_to",
+        "estimate_line_height",
+        "estimate_line_offset",
+        "hit_test_line_x",
+        "get_layout_cache",
+        "hit_test_xy",
+        "page_vlines",
+        "scroll_by_page",
+        "reset_line_heights",
+        "get_cursor_row_col",
+        "build_highlight_map",
+        "reveal_match",
+        # outward 组
+        "step_left",
+        "step_right",
+        "step_up",
+        "step_down",
+        "step_home",
+        "step_end",
+        "start_outward_from_point",
+        "extend_outward",
+        "extend_outward_step",
+        "select_word_at",
+        "on_extend_outward",
+        "on_pan_start_outward",
+        "on_pan_end_outward",
+        "delete_raw_range",
+        "handle_outward_delete",
+        "handle_outward_cut",
+        "handle_outward_copy",
+        "handle_outward_enter",
+        "select_all",
+        "clear_outward_sel",
+        # indent 组
+        "indent_or_outdent",
+        "indent_outward_lists",
+        "new_line_after",
+        # blocks 组
+        "set_block",
+        "toggle_task",
+        "toggle_task_at_cursor",
+        "format_task",
+        "format_table",
+        "format_document",
+        "change_lang",
+        "insert_text",
+        # inline_format 组
+        "apply_inline_format",
+        "insert_inline_at",
+        "apply_outward_wrap",
+        "handle_outward_type_char",
+        # clipboard 组
+        "compute_markdown_from_text",
+        "handle_delete_selection",
+        "handle_cut",
+        "cut_current_line",
+        "copy_current_line",
+        "apply_inline_format_to_selection",
+        "on_selection_area_change",
+        # fence 组
+        "on_change_code",
+        "on_code_focus",
+        "on_code_blur",
+        "on_code_selection",
+        "handle_code_backspace",
+        "handle_code_exit",
+        "on_change_math",
+        "on_math_focus",
+        "on_math_blur",
+        "on_change_cell",
+        "on_table_op",
+        "on_table_focus",
+        "on_table_blur",
+        # raw_mode 组
+        "toggle_raw",
+        "toggle_focus_mode",
+        "on_blur",
+        "on_cursor_focus",
+        "suppress_blur_for_click",
+        "on_raw_change",
+        # focus 组
+        "focus_cursor_field",
+        "focus_math_field",
+        # key 组
+        "on_key_down",
+        "on_key_up",
+        "on_key_repeat",
+        # replace 组
+        "replace_match_in_doc",
+        "replace_all_in_doc",
+        # image 组
+        "on_image_action",
+        "paste_image_from_clipboard",
+        "on_image_select",
+        "on_image_edit",
+        "on_image_zoom",
+        "on_image_resize",
+        "clear_image_selection",
+        # callout 组
+        "on_callout_toggle",
+        # completion 组
+        "completion_move",
+        "completion_pick",
+        "completion_accept",
+        "completion_cancel",
+        "refresh_completion_position",
+        # selection toolbar 组
+        "run_selection_toolbar_action",
+        "refresh_selection_toolbar",
+        # multi_cursor 组
+        "add_secondary_cursor",
+        "add_column_cursors",
+        "clear_secondary_cursors",
+        "broadcast_char_input",
+        "broadcast_backspace",
+        "broadcast_delete",
+        "broadcast_move_left",
+        "broadcast_move_right",
+        "broadcast_extend_left",
+        "broadcast_extend_right",
+        "broadcast_submit",
+        "has_secondary_cursors",
+        "remap_secondary_cursors",
+        "extend_selection_left",
+        "extend_selection_right",
+        "extend_selection_home",
+        "extend_selection_end",
+        "has_multi_cursor_selection",
+        "collect_multi_cursor_text",
+        "copy_multi_cursor_selection",
+        "cut_multi_cursor_selection",
+        "paste_to_multi_cursors",
+        "paste_to_multi_cursors_plain",
+    }
+)

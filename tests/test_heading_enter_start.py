@@ -54,6 +54,7 @@ def _make_ctx(document: Document, cursor_li: int, base: int) -> tuple[types.Simp
         undo_push_pending=FakeRef(True),
         mark_dirty=lambda: calls.append("mark_dirty"),
         suppress_blur=FakeRef(False),
+        cursor_focused_ref=FakeRef(True),
         set_cursor_field_value=lambda v: calls.append(("set_cursor_field_value", v)),
         set_cursor_off=lambda off: calls.append(("set_cursor_off", off)),
         set_cursor_li=lambda li: calls.append(("set_cursor_li", li)),

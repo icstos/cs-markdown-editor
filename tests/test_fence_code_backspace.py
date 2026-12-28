@@ -46,6 +46,7 @@ def _make_ctx(document: Document) -> tuple[types.SimpleNamespace, list]:
         code_edit_snapshot=FakeRef(object()),
         code_edit_changed=FakeRef(False),
         suppress_blur=FakeRef(False),
+        cursor_focused_ref=FakeRef(True),
         set_cursor=lambda li, off: calls.append(("set_cursor", li, off)),
     )
     return ctx, calls

@@ -70,6 +70,7 @@ def _make_ctx(document, cursor_li=0, base=0, **overrides):
         outward_sel_ref=FakeRef(None),
         secondary_cursors_ref=FakeRef([]),
         suppress_blur=FakeRef(False),
+        cursor_focused_ref=FakeRef(True),
         undo_push_pending=FakeRef(True),
         preferred_col_ref=FakeRef(None),
         # 记录型

@@ -20,6 +20,7 @@ editor.nav_ref.jump_to_line。跨文件结果点击通过 on_open_file_and_jump(
 
 import asyncio
 import contextlib
+import logging
 import os
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -40,6 +41,7 @@ from cs_text_editor.services.file_tree import (
     tree_signature,
     watch_fs_changes,
 )
+from cs_text_editor.services.knowledge_service import get_knowledge_service
 from cs_text_editor.services.search import (
     MAX_CROSS_FILES,
     MAX_CROSS_TOTAL,
@@ -53,6 +55,8 @@ from cs_text_editor.services.search import (
     match_lines,
     replace_in_file_text,
     search_in_file,
+    search_terms_in_file,
+    split_search_terms,
 )
 from cs_text_editor.styles import (
     FONT_MAIN,
@@ -70,8 +74,8 @@ from cs_text_editor.views import _line_helpers
 from cs_text_editor.views._file_menu import FileContextMenuLayer, FileMenuState
 from cs_text_editor.views._row_cache import RowCache
 from cs_text_editor.views._tree_selection import (
-    SelectMode,
     SelectionState,
+    SelectMode,
     drag_payload_for,
     reconcile_selection,
     remap_moved_path,
@@ -95,6 +99,8 @@ from cs_text_editor.views.native_scope import (
     DOMAIN_FILE_RENAME,
     native_focus_hooks,
 )
+
+log = logging.getLogger(__name__)
 
 # 跨文件搜索性能保护：见 services.search 的 MAX_* 常量。
 
@@ -257,11 +263,17 @@ def _folder_header(
             _title_action(ui.Icons.NOTE_ADD, "新建文件", on_new_file, c),
             _title_action(ui.Icons.CREATE_NEW_FOLDER, "新建文件夹", on_new_folder, c),
             _title_action(
-                ui.Icons.UNFOLD_LESS, "全部收起", on_collapse_all, c,
+                ui.Icons.UNFOLD_LESS,
+                "全部收起",
+                on_collapse_all,
+                c,
                 enabled=can_collapse_all,
             ),
             _title_action(
-                ui.Icons.MY_LOCATION, "定位到当前文件", on_reveal_current, c,
+                ui.Icons.MY_LOCATION,
+                "定位到当前文件",
+                on_reveal_current,
+                c,
                 enabled=can_reveal_current,
             ),
         ],
@@ -321,16 +333,22 @@ def _file_row(
     行高锁定 ``_TREE_ROW_H``：与 ListView.item_extent 同一口径，定位滚动可精确复算。
     """
     editing = rename_field is not None
-    name_control: ui.Control = rename_field if rename_field is not None else ui.Text(
-        name,
-        size=12,
-        color=c.text,
-        font_family=FONT_MAIN,
-        weight=ui.FontWeight.W_600 if (is_active or focused or selected) else ui.FontWeight.NORMAL,
-        max_lines=1,
-        overflow=ui.TextOverflow.ELLIPSIS,
-        expand=True,
-        tooltip=name_tooltip,
+    name_control: ui.Control = (
+        rename_field
+        if rename_field is not None
+        else ui.Text(
+            name,
+            size=12,
+            color=c.text,
+            font_family=FONT_MAIN,
+            weight=ui.FontWeight.W_600
+            if (is_active or focused or selected)
+            else ui.FontWeight.NORMAL,
+            max_lines=1,
+            overflow=ui.TextOverflow.ELLIPSIS,
+            expand=True,
+            tooltip=name_tooltip,
+        )
     )
     return _list_item(
         ui.Row(
@@ -370,15 +388,19 @@ def _dir_row(
 ) -> ui.Container:
     """文件夹行：chevron（▸折叠 / ▾展开）+ 动态 folder icon + 整行点击 toggle。"""
     editing = rename_field is not None
-    name_control: ui.Control = rename_field if rename_field is not None else ui.Text(
-        name,
-        size=12,
-        color=c.text,
-        font_family=FONT_MAIN,
-        weight=ui.FontWeight.W_600,
-        max_lines=1,
-        overflow=ui.TextOverflow.ELLIPSIS,
-        expand=True,
+    name_control: ui.Control = (
+        rename_field
+        if rename_field is not None
+        else ui.Text(
+            name,
+            size=12,
+            color=c.text,
+            font_family=FONT_MAIN,
+            weight=ui.FontWeight.W_600,
+            max_lines=1,
+            overflow=ui.TextOverflow.ELLIPSIS,
+            expand=True,
+        )
     )
     icon_color = c.link if focused else c.muted
     return _list_item(
@@ -466,7 +488,6 @@ def _inline_name_field(
     )
 
 
-
 def _build_preview_spans(
     raw: str,
     matches: list[tuple[int, int]],
@@ -482,8 +503,12 @@ def _build_preview_spans(
         return ui.Text("", size=11, font_family=FONT_MONO)
     if not matches:
         return ui.Text(
-            raw[:radius * 2], size=11, color=c.text, font_family=FONT_MONO,
-            max_lines=2, overflow=ui.TextOverflow.ELLIPSIS,
+            raw[: radius * 2],
+            size=11,
+            color=c.text,
+            font_family=FONT_MONO,
+            max_lines=2,
+            overflow=ui.TextOverflow.ELLIPSIS,
         )
 
     first_start = matches[0][0]
@@ -495,12 +520,17 @@ def _build_preview_spans(
 
     spans: list[ui.TextSpan] = []
     if prefix:
-        spans.append(ui.TextSpan(prefix, ui.TextStyle(size=11, color=c.muted, font_family=FONT_MONO)))
+        spans.append(
+            ui.TextSpan(prefix, ui.TextStyle(size=11, color=c.muted, font_family=FONT_MONO))
+        )
 
     pos = win_start
     base_style = ui.TextStyle(size=11, color=c.text, font_family=FONT_MONO)
     match_style = ui.TextStyle(
-        size=11, color=c.search_match_fg, bgcolor=c.search_match_bg, font_family=FONT_MONO,
+        size=11,
+        color=c.search_match_fg,
+        bgcolor=c.search_match_bg,
+        font_family=FONT_MONO,
     )
     for s, e in matches:
         if e <= win_start or s >= win_end:
@@ -513,7 +543,9 @@ def _build_preview_spans(
     if pos < win_end:
         spans.append(ui.TextSpan(raw[pos:win_end], base_style))
     if suffix:
-        spans.append(ui.TextSpan(suffix, ui.TextStyle(size=11, color=c.muted, font_family=FONT_MONO)))
+        spans.append(
+            ui.TextSpan(suffix, ui.TextStyle(size=11, color=c.muted, font_family=FONT_MONO))
+        )
 
     return ui.Text(spans=spans, max_lines=2, overflow=ui.TextOverflow.ELLIPSIS)
 
@@ -659,9 +691,7 @@ def _render_files_panel(
 
     focused_nc = _path_nc(focused_path)
     renaming_nc = _path_nc(renaming_path)
-    selected_nc = frozenset(
-        nc for p in selected_paths if (nc := _path_nc(p)) is not None
-    )
+    selected_nc = frozenset(nc for p in selected_paths if (nc := _path_nc(p)) is not None)
 
     def _is_focused(path: str | None) -> bool:
         return focused_nc is not None and _path_nc(path) == focused_nc
@@ -733,14 +763,10 @@ def _render_files_panel(
             return None
         _p = path
         on_change = (
-            (lambda v, _p=_p: on_rename_change(_p, v))
-            if on_rename_change is not None
-            else None
+            (lambda v, _p=_p: on_rename_change(_p, v)) if on_rename_change is not None else None
         )
         on_commit = (
-            (lambda v, _p=_p: on_rename_commit(_p, v))
-            if on_rename_commit is not None
-            else None
+            (lambda v, _p=_p: on_rename_commit(_p, v)) if on_rename_commit is not None else None
         )
         return _inline_name_field(
             rename_seed, c, native_ref, on_change, on_commit, inline_field_ref
@@ -753,7 +779,11 @@ def _render_files_panel(
         """
         seed = (creating or {}).get("seed") or ""
         field = _inline_name_field(
-            seed, c, native_ref, on_create_change, on_create_commit,
+            seed,
+            c,
+            native_ref,
+            on_create_change,
+            on_create_commit,
             inline_field_ref,
         )
         if (creating or {}).get("kind") == "folder":
@@ -787,21 +817,23 @@ def _render_files_panel(
         items = []
         for p in existing:
             # 按扩展名区分图标；.lnk 用 SHORTCUT，指向 .md 时 tooltip 显示目标路径
-            icon_name, icon_color, tooltip = file_row_icon_data(
-                os.path.basename(p), p, c
-            )
+            icon_name, icon_color, tooltip = file_row_icon_data(os.path.basename(p), p, c)
             is_focused = _is_focused(p)
             is_renaming = _is_renaming(p)
             rename_field = _name_field(p)
             display_name = _display_file_name(os.path.basename(p))
-            click = None if is_renaming else _row_click(
-                p, lambda e, p=p: on_open_file(p)
-            )
+            click = None if is_renaming else _row_click(p, lambda e, p=p: on_open_file(p))
 
-            def _make_recent(p=p, icon_name=icon_name, icon_color=icon_color,
-                             tooltip=tooltip, is_focused=is_focused,
-                             rename_field=rename_field, click=click,
-                             display_name=display_name):
+            def _make_recent(
+                p=p,
+                icon_name=icon_name,
+                icon_color=icon_color,
+                tooltip=tooltip,
+                is_focused=is_focused,
+                rename_field=rename_field,
+                click=click,
+                display_name=display_name,
+            ):
                 editing = rename_field is not None
                 name_control: ui.Control = (
                     rename_field
@@ -839,9 +871,7 @@ def _render_files_panel(
                     _menu_request(p, False),
                     key=f"recent-{p}",
                     on_focus=(
-                        (lambda p=p: on_focus_item(p))
-                        if on_focus_item is not None
-                        else None
+                        (lambda p=p: on_focus_item(p)) if on_focus_item is not None else None
                     ),
                 )
 
@@ -883,7 +913,8 @@ def _render_files_panel(
                     spacing=0,
                     expand=True,
                     first_item_prototype=True,
-                    padding=ui.Padding.symmetric(vertical=Spacing.XS), clip_behavior=ui.ClipBehavior.HARD_EDGE,
+                    padding=ui.Padding.symmetric(vertical=Spacing.XS),
+                    clip_behavior=ui.ClipBehavior.HARD_EDGE,
                 ),
             ],
             spacing=0,
@@ -920,11 +951,7 @@ def _render_files_panel(
             pending_at, pending_indent = 0, Spacing.XL
         else:
             for _i, (_k, _n, _ab, _d) in enumerate(flat):
-                if (
-                    _k == "dir"
-                    and _ab
-                    and os.path.normcase(os.path.abspath(_ab)) == tgt_nc
-                ):
+                if _k == "dir" and _ab and os.path.normcase(os.path.abspath(_ab)) == tgt_nc:
                     # 插在该文件夹行的紧后 = 其子项层级（缩进 + 1 层）
                     pending_at = _i + 1
                     pending_indent = (_d + 1) * 14 + Spacing.XL
@@ -970,9 +997,7 @@ def _render_files_panel(
                 )
                 # 能否进编辑器：与加载器同一判定（Markdown + 纯文本 + 源码），
                 # 不在这里另立一套扩展名表
-                is_openable = (
-                    text_formats.is_supported_text_path(name) or lnk_target is not None
-                )
+                is_openable = text_formats.is_supported_text_path(name) or lnk_target is not None
                 is_active = (
                     is_openable
                     and active_abs is not None
@@ -982,23 +1007,21 @@ def _render_files_panel(
                         # normcase：目标路径大小写可能与实际文件不一致（解析来源）
                         or (
                             lnk_target is not None
-                            and os.path.normcase(lnk_target)
-                            == os.path.normcase(active_abs)
+                            and os.path.normcase(lnk_target) == os.path.normcase(active_abs)
                         )
                     )
                 )
                 # .lnk 一律 SHORTCUT 主图标（与 .md 的 DESCRIPTION 在形状上区分）；
                 # 指向可编辑文本的快捷方式用 link 主题色提示「可在编辑器中打开」
                 if shortcut.is_shortcut(name):
-                    icon_name, icon_color = ui.Icons.SHORTCUT, (
-                        c.link if lnk_target is not None else c.muted
+                    icon_name, icon_color = (
+                        ui.Icons.SHORTCUT,
+                        (c.link if lnk_target is not None else c.muted),
                     )
                 else:
                     icon_name, icon_color = file_icon(name, c)
                 # 快捷方式行 tooltip 显示目标路径（资源管理器「指向 …」直觉）
-                name_tooltip = (
-                    f"→ {lnk_target}" if lnk_target is not None else name
-                )
+                name_tooltip = f"→ {lnk_target}" if lnk_target is not None else name
                 # 常态隐藏 Markdown 后缀（.md/.markdown）；改名时输入框显示全名并全选
                 display_name = _display_file_name(name)
                 # 点击分流：文本类 / 指向文本的快捷方式 → 编辑器打开（open_file_by_path
@@ -1019,9 +1042,7 @@ def _render_files_panel(
                     _file_click = _row_click(abspath, _file_click)
                 drag_enabled = can_drag and bool(abspath) and not is_renaming
                 drag_payload = (
-                    drag_payload_for(abspath, selected_paths)
-                    if drag_enabled and abspath
-                    else ()
+                    drag_payload_for(abspath, selected_paths) if drag_enabled and abspath else ()
                 )
 
                 row_args = {
@@ -1117,14 +1138,14 @@ def _render_files_panel(
                         )
                     return inner
 
-                rows.append(
-                    _cached(f"file:{abspath}", _row_props, _make_file_row)
-                )
+                rows.append(_cached(f"file:{abspath}", _row_props, _make_file_row))
             else:
                 # 文件夹行：chevron（▸折叠/▾展开）+ 动态 folder icon + 整行点击 toggle
                 is_expanded = bool(abspath and abspath in expanded_dirs)
                 chevron_icon = ui.Icons.EXPAND_MORE if is_expanded else ui.Icons.CHEVRON_RIGHT
-                folder_icon = ui.Icons.FOLDER_OPEN_OUTLINED if is_expanded else ui.Icons.FOLDER_OUTLINED
+                folder_icon = (
+                    ui.Icons.FOLDER_OPEN_OUTLINED if is_expanded else ui.Icons.FOLDER_OUTLINED
+                )
                 is_focused = _is_focused(abspath)
                 is_renaming = _is_renaming(abspath)
                 is_selected = _is_selected(abspath)
@@ -1140,9 +1161,7 @@ def _render_files_panel(
                 _highlighted = bool(can_drag and abspath == highlight_dir)
                 drag_enabled = can_drag and bool(abspath) and not is_renaming
                 drag_payload = (
-                    drag_payload_for(abspath, selected_paths)
-                    if drag_enabled and abspath
-                    else ()
+                    drag_payload_for(abspath, selected_paths) if drag_enabled and abspath else ()
                 )
 
                 dir_args = {
@@ -1226,9 +1245,7 @@ def _render_files_panel(
                         )
                     return inner
 
-                rows.append(
-                    _cached(f"dir:{abspath}", _dir_props, _make_dir_row)
-                )
+                rows.append(_cached(f"dir:{abspath}", _dir_props, _make_dir_row))
         if pending_at >= 0 and pending_at == len(flat) and creating:
             # 目标目录展开后其子项都在 flat 里 → 插在幂等位置（末尾）；
             # 同目录最后一个分支的尾部插入由循环内 pending_at 匹配接管
@@ -1240,12 +1257,8 @@ def _render_files_panel(
             row_cache.keep()
         if can_drag:
             _live_paths = {ab for _k, _n, ab, _d in flat if ab}
-            _live_payloads = {
-                drag_payload_for(ab, selected_paths) for ab in _live_paths
-            }
-            for _did in [
-                k for k, v in drag_registry.items() if v not in _live_payloads
-            ]:
+            _live_payloads = {drag_payload_for(ab, selected_paths) for ab in _live_paths}
+            for _did in [k for k, v in drag_registry.items() if v not in _live_payloads]:
                 del drag_registry[_did]
         tree_list = ui.ListView(
             controls=rows,
@@ -1275,8 +1288,12 @@ def _render_files_panel(
         # 根区域拖放目标在内层：拖到列表空白区（行间/底部）= 移动到工作区根目录
         if can_drag:
             body = _wrap_drop_target(
-                body, root_dir, drag_registry, on_file_drop,
-                _set_hl, key="root-drop",
+                body,
+                root_dir,
+                drag_registry,
+                on_file_drop,
+                _set_hl,
+                key="root-drop",
             )
         # 空白菜单 GD 最外层（自带 expand=True 撑满 Column）
         body = _wrap_blank_context_menu(body, on_blank_menu_request, menu_state)
@@ -1320,18 +1337,31 @@ def _render_files_panel(
 
 
 def _option_toggle_text(
-    label: str, tooltip: str, active: bool, on_toggle: Callable[[bool], None], c,
+    label: str,
+    tooltip: str,
+    active: bool,
+    on_toggle: Callable[[bool], None],
+    c,
 ) -> ui.Control:
     """文本切换按钮（Aa / ab / .*）：与浮动搜索条共用同一款 pill。"""
     return _option_pill(label, tooltip, active, on_toggle, c)
 
 
 def _option_toggle_icon(
-    icon: str, tooltip: str, active: bool, on_toggle: Callable[[bool], None], c,
+    icon: str,
+    tooltip: str,
+    active: bool,
+    on_toggle: Callable[[bool], None],
+    c,
 ) -> ui.Control:
     """图标切换按钮（文件夹范围），与文本 pill 同高同圆角。"""
     return _option_pill(
-        "", tooltip, active, on_toggle, c, icon=icon,
+        "",
+        tooltip,
+        active,
+        on_toggle,
+        c,
+        icon=icon,
     )
 
 
@@ -1380,20 +1410,32 @@ def _render_search_toolbar(
         content=ui.Row(
             controls=[
                 _option_toggle_icon(
-                    ui.Icons.FOLDER_OPEN, "搜索整个文件夹",
-                    opts["folder"], lambda v: on_toggle("folder", v), c,
+                    ui.Icons.FOLDER_OPEN,
+                    "搜索整个文件夹",
+                    opts["folder"],
+                    lambda v: on_toggle("folder", v),
+                    c,
                 ),
                 _option_toggle_text(
-                    "Aa", "区分大小写",
-                    opts["case"], lambda v: on_toggle("case", v), c,
+                    "Aa",
+                    "区分大小写",
+                    opts["case"],
+                    lambda v: on_toggle("case", v),
+                    c,
                 ),
                 _option_toggle_text(
-                    "ab", "查找整个单词",
-                    opts["word"], lambda v: on_toggle("word", v), c,
+                    "ab",
+                    "查找整个单词",
+                    opts["word"],
+                    lambda v: on_toggle("word", v),
+                    c,
                 ),
                 _option_toggle_text(
-                    ".*", "正则表达式",
-                    opts["regex"], lambda v: on_toggle("regex", v), c,
+                    ".*",
+                    "正则表达式",
+                    opts["regex"],
+                    lambda v: on_toggle("regex", v),
+                    c,
                 ),
                 ui.Container(expand=True),
                 *right_controls,
@@ -1522,8 +1564,12 @@ def _render_search_panel(
             ui.Container(
                 expand=True,
                 content=_search_box(
-                    search_query, set_search_query, placeholder, c,
-                    ref=search_field_ref, native_ref=native_ref,
+                    search_query,
+                    set_search_query,
+                    placeholder,
+                    c,
+                    ref=search_field_ref,
+                    native_ref=native_ref,
                 ),
             ),
         ],
@@ -1536,9 +1582,7 @@ def _render_search_panel(
         ui.Container(
             # 搜索框与下方的选项行属于同一组：贴紧一点（bottom=0），
             # 与结果列表之间靠选项行自己的 padding 拉开留白。
-            padding=ui.Padding.only(
-                left=Spacing.LG, right=Spacing.LG, top=Spacing.SM, bottom=0
-            ),
+            padding=ui.Padding.only(left=Spacing.LG, right=Spacing.LG, top=Spacing.SM, bottom=0),
             content=search_row,
         ),
         _render_replace_bar(
@@ -1580,19 +1624,30 @@ def _render_search_panel(
                 items.append(_render_file_group_header(name, len(hits), c))
                 for li, matches in hits:
                     raw = _read_file_line_raw(path, li)
-                    items.append(_render_search_result_item(
-                        li, raw, matches, document, path,
-                        on_jump_to_line, on_open_file_and_jump, c,
-                    ))
+                    items.append(
+                        _render_search_result_item(
+                            li,
+                            raw,
+                            matches,
+                            document,
+                            path,
+                            on_jump_to_line,
+                            on_open_file_and_jump,
+                            c,
+                        )
+                    )
             body = ui.ListView(
                 controls=items,
                 spacing=0,
                 expand=True,
-                padding=ui.Padding.symmetric(vertical=Spacing.XS), clip_behavior=ui.ClipBehavior.HARD_EDGE,
+                padding=ui.Padding.symmetric(vertical=Spacing.XS),
+                clip_behavior=ui.ClipBehavior.HARD_EDGE,
             )
             header[-1] = _render_search_toolbar(
-                search_opts, on_toggle_opt,
-                f"{total} 个结果 / {len(cross_results)} 文件", c,
+                search_opts,
+                on_toggle_opt,
+                f"{total} 个结果 / {len(cross_results)} 文件",
+                c,
             )
         return ui.Column(controls=[*header, body], spacing=0, expand=True)
 
@@ -1605,14 +1660,24 @@ def _render_search_panel(
     # 计数 + 导航：有匹配时显示 "X / Y" 和上下翻按钮
     _count_text = f"{current_match_idx + 1} / {total_matches}" if total_matches > 0 else ""
     header[-1] = _render_search_toolbar(
-        search_opts, on_toggle_opt, _count_text, c,
-        on_prev=on_prev_match, on_next=on_next_match,
+        search_opts,
+        on_toggle_opt,
+        _count_text,
+        c,
+        on_prev=on_prev_match,
+        on_next=on_next_match,
     )
 
     items = [
         _render_search_result_item(
-            li, None, matches, document, None,
-            on_jump_to_line, on_open_file_and_jump, c,
+            li,
+            None,
+            matches,
+            document,
+            None,
+            on_jump_to_line,
+            on_open_file_and_jump,
+            c,
         )
         for li, matches in search_results
     ]
@@ -1620,9 +1685,56 @@ def _render_search_panel(
         controls=items,
         spacing=0,
         expand=True,
-        padding=ui.Padding.symmetric(vertical=Spacing.XS), clip_behavior=ui.ClipBehavior.HARD_EDGE,
+        padding=ui.Padding.symmetric(vertical=Spacing.XS),
+        clip_behavior=ui.ClipBehavior.HARD_EDGE,
     )
     return ui.Column(controls=[*header, body], spacing=0, expand=True)
+
+
+def _search_indexed_groups(
+    root_dir: str,
+    query_text: str,
+    *,
+    case_sensitive: bool = False,
+    whole_word: bool = False,
+) -> list[tuple[str, str, list]]:
+    """知识库索引全局搜索 → 跨文件分组 ``[(open_path, 显示名, [(行下标, spans), ...])]``。
+
+    FTS5 只在索引里找出命中的笔记（千级毫秒级）；行级详情只对命中文件做字面量定位，
+    不再逐文件遍历整棵目录。快捷方式（.lnk）以目标文件内容参与检索，``open_path``
+    即目标绝对路径（点击直接打开目标文档）。
+    """
+    service = get_knowledge_service(root_dir)
+    if service is None:
+        return []
+    try:
+        hits = service.search(query_text, limit=MAX_CROSS_FILES)
+    except Exception:
+        log.warning("知识库全局搜索失败 query=%r", query_text, exc_info=True)
+        return []
+    terms = split_search_terms(query_text)
+    groups: list[tuple[str, str, list]] = []
+    total = 0
+    for hit in hits:
+        if total >= MAX_CROSS_TOTAL:
+            break
+        lines = search_terms_in_file(
+            hit.open_path,
+            terms,
+            case_sensitive=case_sensitive,
+            whole_word=whole_word,
+        )
+        if not lines and hit.line is not None and not case_sensitive and not whole_word:
+            # FTS 命中但字面词形不一致（如分词差异）：退化到最佳命中行（无高亮）
+            lines = [(max(hit.line - 1, 0), [])]
+        if not lines:
+            continue
+        lines = lines[: MAX_CROSS_TOTAL - total]
+        if not lines:
+            break
+        groups.append((hit.open_path, hit.file_name, lines))
+        total += len(lines)
+    return groups
 
 
 def _file_lines(path: str) -> list[str]:
@@ -1693,15 +1805,23 @@ def _render_file_group_header(name: str, hit_count: int, c) -> ui.Control:
     """跨文件分组标题：文件图标 + 文件名 + 匹配数。"""
     return ui.Container(
         padding=ui.Padding.only(
-            left=Spacing.LG, top=Spacing.SM, bottom=Spacing.XS, right=Spacing.LG,
+            left=Spacing.LG,
+            top=Spacing.SM,
+            bottom=Spacing.XS,
+            right=Spacing.LG,
         ),
         content=ui.Row(
             controls=[
                 ui.Icon(ui.Icons.INSERT_DRIVE_FILE_OUTLINED, size=12, color=c.muted),
                 ui.Text(
-                    name, size=11, color=c.text, weight=ui.FontWeight.W_600,
-                    font_family=FONT_MAIN, max_lines=1,
-                    overflow=ui.TextOverflow.ELLIPSIS, expand=True,
+                    name,
+                    size=11,
+                    color=c.text,
+                    weight=ui.FontWeight.W_600,
+                    font_family=FONT_MAIN,
+                    max_lines=1,
+                    overflow=ui.TextOverflow.ELLIPSIS,
+                    expand=True,
                 ),
                 ui.Text(f"{hit_count}", size=10, color=c.muted, font_family=FONT_MONO),
             ],
@@ -1731,11 +1851,13 @@ def _render_search_result_item(
         raw = document.lines[li].raw or ""
     first_off = matches[0][0] if matches else 0
     if path is None:
+
         def on_click(e, line_no=li, off=first_off):
             on_jump_to_line(line_no, off)
 
         key = f"search-{li}"
     else:
+
         def on_click(e, p=path, line_no=li, off=first_off):
             on_open_file_and_jump(p, line_no, off)
 
@@ -1936,8 +2058,7 @@ def Sidebar(
         # 且输入框未换人时补焦（避免误聚焦已退出会话的旧输入框）。
         await asyncio.sleep(0.08)
         if (
-            renaming_active_ref.current is None
-            and creating_ref.current is None
+            renaming_active_ref.current is None and creating_ref.current is None
         ) or inline_field_ref.current is not field:
             return
         with contextlib.suppress(Exception):
@@ -1954,7 +2075,8 @@ def Sidebar(
         if (
             path is not None
             and native_input_ref is not None
-            and getattr(native_input_ref, "current", None) not in (
+            and getattr(native_input_ref, "current", None)
+            not in (
                 None,
                 DOMAIN_FILE_RENAME,
             )
@@ -2038,9 +2160,7 @@ def Sidebar(
         _cancel_inline_rename()
         _cancel_inline_create()
 
-    def _commit_inline_rename(
-        path: str | None = None, value: str | None = None
-    ) -> None:
+    def _commit_inline_rename(path: str | None = None, value: str | None = None) -> None:
         """回车 / 失焦提交：空名或未改名视为取消，其余调 on_rename_item。
 
         path 非空时校验它仍是当前正在重命名的行（过滤旧输入框的延迟 blur）。
@@ -2144,9 +2264,29 @@ def Sidebar(
         cross_token_ref.current += 1
         my_token = cross_token_ref.current
         set_cross_loading(True)
+        query_text = search_query.strip()
+        use_index = not _regex
 
-        async def _do():
-            # 文件树扫描 + 单文件搜索都在线程池，UI 线程零阻塞
+        async def _do_indexed():
+            """知识库索引全局搜索：后台线程查 FTS5 → 仅对命中文件做行级定位与高亮。"""
+            groups = await asyncio.to_thread(
+                _search_indexed_groups,
+                root_dir,
+                query_text,
+                case_sensitive=_case_sensitive,
+                whole_word=_whole_word,
+            )
+            if cross_token_ref.current != my_token:
+                return
+            # session 销毁防御：异步搜索完成时 session 可能已销毁（标签关闭/退出）
+            try:
+                set_cross_results(tuple(groups))
+                set_cross_loading(False)
+            except RuntimeError:
+                pass
+
+        async def _do_scan():
+            """正则模式回退：FTS5 不能执行正则，沿用原有逐文件扫描（功能不破坏）。"""
             tree = await asyncio.to_thread(scan_files, root_dir)
             if cross_token_ref.current != my_token:
                 return
@@ -2164,14 +2304,13 @@ def Sidebar(
                     total += len(hits)
             if cross_token_ref.current != my_token:
                 return
-            # session 销毁防御：异步搜索完成时 session 可能已销毁（标签关闭/退出）
             try:
                 set_cross_results(tuple(groups))
                 set_cross_loading(False)
             except RuntimeError:
                 pass
 
-        page.run_task(_do)
+        page.run_task(_do_indexed if use_index else _do_scan)
 
     ui.use_effect(_search_cross_files, [pattern, _search_folder, root_dir, fs_version])
 
@@ -2555,9 +2694,13 @@ def Sidebar(
     flat = ui.use_memo(
         lambda: (
             flatten_tree(
-                filtered, root_dir=root_dir,
-                expanded=expanded_dirs, force_expand=_has_filter,
-            ) if root_dir else []
+                filtered,
+                root_dir=root_dir,
+                expanded=expanded_dirs,
+                force_expand=_has_filter,
+            )
+            if root_dir
+            else []
         ),
         [filtered, root_dir, expanded_dirs, _has_filter],
     )
@@ -2565,9 +2708,7 @@ def Sidebar(
     # 标题带按钮可用性：无展开目录且无过滤词时无处可收；当前文件不在工作区时无处可定。
     _can_collapse_all = bool(expanded_dirs) or _has_filter
     _can_reveal_current = bool(
-        file_path
-        and _path_in_root(file_path, root_dir)
-        and os.path.exists(file_path)
+        file_path and _path_in_root(file_path, root_dir) and os.path.exists(file_path)
     )
 
     # 「定位到当前文件」滚动落地：reveal_seq 变 → 本渲染的 flat 已含目标行 → 等客户端应用
@@ -2601,8 +2742,7 @@ def Sidebar(
         target = os.path.normcase(os.path.abspath(path))
         if root_dir:
             return any(
-                ab and os.path.normcase(os.path.abspath(ab)) == target
-                for _k, _n, ab, _d in flat
+                ab and os.path.normcase(os.path.abspath(ab)) == target for _k, _n, ab, _d in flat
             )
         return any(
             os.path.normcase(os.path.abspath(p)) == target
@@ -2613,15 +2753,11 @@ def Sidebar(
     def _path_is_same(a: str | None, b: str | None) -> bool:
         if not a or not b:
             return False
-        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(
-            os.path.abspath(b)
-        )
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
     # ---- 文件树多选：可见行顺序的选区（纯函数推导 + 状态收敛）----
     # 选区只允许包含当前可见行：折叠 / 过滤 / 删除后自动剪除，拖拽载荷永远可复算。
-    _visible_tree_paths: tuple[str, ...] = tuple(
-        ab for _k, _n, ab, _d in flat if ab
-    )
+    _visible_tree_paths: tuple[str, ...] = tuple(ab for _k, _n, ab, _d in flat if ab)
     effective_selection: SelectionState = ui.use_memo(
         lambda: reconcile_selection(selection, _visible_tree_paths),
         [selection, flat],
@@ -2692,12 +2828,9 @@ def Sidebar(
             _commit_inline_rename()  # 先提交上一个，再改目标行
         # 键盘焦点在别的原生输入框（搜索 / 对话框等）时不得误触：仅允许无焦点域
         # 或本重命名输入框自身的 token。
-        if (
-            native_input_ref is not None
-            and getattr(native_input_ref, "current", None) not in (
-                None,
-                DOMAIN_FILE_RENAME,
-            )
+        if native_input_ref is not None and getattr(native_input_ref, "current", None) not in (
+            None,
+            DOMAIN_FILE_RENAME,
         ):
             return False
         if not _is_visible_path(target) or not os.path.exists(target):
@@ -2722,15 +2855,11 @@ def Sidebar(
         if tgt == os.path.normcase(os.path.abspath(root_dir)):
             return True
         return any(
-            k == "dir"
-            and ab
-            and os.path.normcase(os.path.abspath(ab)) == tgt
+            k == "dir" and ab and os.path.normcase(os.path.abspath(ab)) == tgt
             for k, _n, ab, _d in flat
         )
 
-    def _request_create(
-        kind: str, hint_dir: str | None = None, use_focus: bool = True
-    ) -> bool:
+    def _request_create(kind: str, hint_dir: str | None = None, use_focus: bool = True) -> bool:
         """进入行内新建（不弹对话框）：按焦点定位目标文件夹，输入框预填默认名。
 
         位置优先级（“根据焦点在相应文件夹下创建”）：
@@ -2793,9 +2922,7 @@ def Sidebar(
         if on_create_item is not None and _request_create(kind, root_dir):
             return
         if on_file_context_action is not None and root_dir:
-            on_file_context_action(
-                "new_file" if kind == "file" else "new_folder", root_dir
-            )
+            on_file_context_action("new_file" if kind == "file" else "new_folder", root_dir)
 
     def _collapse_all_dirs() -> None:
         """标题带「全部收起」：提交行内编辑 → 清过滤（过滤态强制全展开）→ 清空展开集合。"""
@@ -2861,9 +2988,7 @@ def Sidebar(
         if st is not None and not _dir_is_visible(st["dir"]):
             _cancel_inline_create()
 
-    ui.use_effect(
-        _reconcile_file_focus, [flat, root_dir, active_panel, sidebar_open]
-    )
+    ui.use_effect(_reconcile_file_focus, [flat, root_dir, active_panel, sidebar_open])
 
     # ---- 拖拽调宽手柄：use_memo 提取（仅主题变化重建）----
     def _on_pan_start(e: ui.DragStartEvent):
@@ -2941,14 +3066,27 @@ def Sidebar(
         "on_reveal_current": _reveal_current_file_row,
     }
     _PANEL_CB_KEYS = (
-        "set_file_filter", "on_open_file", "on_file_context_action",
-        "on_close_folder", "on_toggle_dir", "on_open_external",
-        "on_file_drop", "set_highlight_dir", "on_select_item",
+        "set_file_filter",
+        "on_open_file",
+        "on_file_context_action",
+        "on_close_folder",
+        "on_toggle_dir",
+        "on_open_external",
+        "on_file_drop",
+        "set_highlight_dir",
+        "on_select_item",
         "on_focus_item",
-        "on_rename_change", "on_rename_commit",
-        "on_create_change", "on_create_commit", "on_filter_focus",
-        "on_row_menu_request", "on_blank_menu_request",
-        "on_new_file", "on_new_folder", "on_collapse_all", "on_reveal_current",
+        "on_rename_change",
+        "on_rename_commit",
+        "on_create_change",
+        "on_create_commit",
+        "on_filter_focus",
+        "on_row_menu_request",
+        "on_blank_menu_request",
+        "on_new_file",
+        "on_new_folder",
+        "on_collapse_all",
+        "on_reveal_current",
     )
 
     def _make_panel_cbs():
@@ -2993,9 +3131,7 @@ def Sidebar(
             on_open_external=_panel_cbs["on_open_external"],
             # on_file_drop 为 None 时「拖拽模式」整体关闭（见 _render_files_panel
             # 的 can_drag）——保持原语义，不让代理把 None 变成可调用对象
-            on_file_drop=(
-                _panel_cbs["on_file_drop"] if on_file_drop is not None else None
-            ),
+            on_file_drop=(_panel_cbs["on_file_drop"] if on_file_drop is not None else None),
             highlight_dir=drop_hover_dir,
             set_highlight_dir=_panel_cbs["set_highlight_dir"],
             selected_paths=effective_selection.paths,
@@ -3033,8 +3169,10 @@ def Sidebar(
         panel = git_panel
     else:  # search
         # 跨文件点击回调：未提供时用 no-op 避免崩溃
-        _open_and_jump = on_open_file_and_jump if on_open_file_and_jump is not None else (
-            lambda path, li, off: on_open_file(path) if on_open_file else None
+        _open_and_jump = (
+            on_open_file_and_jump
+            if on_open_file_and_jump is not None
+            else (lambda path, li, off: on_open_file(path) if on_open_file else None)
         )
         panel = _render_search_panel(
             search_query,
@@ -3077,9 +3215,7 @@ def Sidebar(
         root_dir=root_dir or "",
         compare_source=compare_source,
         on_action=(
-            _panel_cbs["on_file_context_action"]
-            if on_file_context_action is not None
-            else None
+            _panel_cbs["on_file_context_action"] if on_file_context_action is not None else None
         ),
         enabled=bool(active_panel == "files" and sidebar_open),
         inner_state=_panel_session["menu_state"],

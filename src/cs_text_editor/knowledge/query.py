@@ -80,6 +80,10 @@ class SearchHit:
     line: int | None
     #: 命中行上下文摘要（已截断并带省略号）
     snippet: str
+    #: 内容文件绝对路径（.lnk 快捷方式指向的目标；普通文件为空串，用 relative_path 定位）
+    source_path: str = ""
+    #: 内容类型：markdown / text
+    kind: str = "markdown"
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,10 +197,13 @@ def build_match_expression(query: str) -> str:
 
 def _build_preview(note: Note, terms: list[str], vault_root: Path | None) -> tuple[int | None, str]:
     """读取原文件，返回命中最佳行的 (1 起始行号, 上下文摘要)；无法读取返回 (None, "")。"""
-    if vault_root is None:
+    if vault_root is None and not note.source_path:
         return None, ""
+    content_path = (
+        Path(note.source_path) if note.source_path else Path(vault_root or "") / note.relative_path
+    )
     try:
-        content = decode_text((Path(vault_root) / note.relative_path).read_bytes())
+        content = decode_text(content_path.read_bytes())
     except OSError:
         log.debug("读取命中文件失败，无法生成摘要：%s", note.relative_path)
         return None, ""
@@ -299,6 +306,8 @@ def search_notes(
                 score=float(row[1]),
                 line=line,
                 snippet=snippet,
+                source_path=note.source_path or "",
+                kind=note.kind or "markdown",
             )
         )
     return hits

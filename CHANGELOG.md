@@ -5,6 +5,51 @@
 
 ## [未发布]
 
+### 2026-12-28 修复：有 `[toc]` 目录时 `[[` 候选弹层位置偏（少算目录高度）
+
+- **根因**：弹层纵向锚点 = `content_padding_top + estimate_line_offset(cursor_li) - scroll`，行偏移来自 `line_heights_ref`（实测高度缓存，目录卡片走 `on_size_change` 上报）。换行宽度 / 行数 / 折叠集变化时 `reset_line_heights()` 会把整张缓存清空，而 Flutter 的 `on_size_change` 只在尺寸**变化**时才再上报 —— 尺寸只由内容决定的目录卡片清空后再也收不到上报，估算退回「单行占位高」（~29.6px，实际卡片 ~200px+），它下方所有行的偏移都少算了一整个目录高度。
+- **修复**：`views/editor/_scroll.py` 新增按内容签名的岛屿实测高度记忆 `_ISLAND_HEIGHT_MEMO`（`_island_height_key`：TOC = 字号 + 条目数，MATH = 源码 + 字号 + 换行宽度）；`on_line_size_change` 上报时同步记一份，`_estimate_line_height` 的 TOC / MATH 分支优先取它，估算 memo 指纹也带上该值（实测到位后不会读到旧占位值）；`reset_line_heights` 不再把它清掉。
+- **测试**：`tests/test_scroll_extent.py` 新增 `test_toc_measured_height_survives_line_heights_reset` / `test_toc_height_key_tracks_entry_count`；`tests/test_completion_interaction.py` 新增 `test_popup_position_counts_toc_height_after_layout_reset`（实测 260px 目录 → 行数变化清缓存 → 弹层 top 不变）。
+
+### 2026-12-28 修复：`[[` 候选弹层显示的文字与输入不符
+
+- **根因**：`KnowledgeService.note_choices()` 把笔记的 H1 标题当 `label`（展示名），`insert` 才是文件名。输入 `[[人` 命中 `人生指南.md`，弹层却显示该笔记的 H1「1、搞钱」——看起来与输入毫无关系；Tab 用的是 `insert`，所以插入结果是对的。
+- **修复**：`services/knowledge_service.py` 笔记候选 `label = insert`（展示名 = 会插入的笔记名），`detail` 仍为相对路径；标签候选不变（`#知识库` 与输入前缀一致）。
+- **测试**：`tests/test_knowledge_service.py` 更新 `test_note_choices` 断言；`tests/test_completion_interaction.py` 新增 `test_popup_label_matches_typed_prefix_not_heading`（输入 `[[人` 显示 `人生指南` 而非 H1 标题）。
+
+### 2026-12-28 修复：补全弹层激活后 Backspace / Esc 失灵
+
+- **可见性闸门去掉上界（`completion_trigger`）**：键入新字符的那一帧，state 里的 `context.end` 还是上一帧的旧光标；原先判 `start <= offset <= end`，新字符落键瞬间就被判「已离开语法」→ `completion_active` 变 False、弹层闪一下：这期间 **Esc 落回常规分支（关不掉弹层）、Tab 变成缩进**。现只卡下界 `offset >= context.start`（上界交给 `_refresh_completion` 用最新文本重检）。
+- **Esc / 失焦关闭后「钉住」**：`completion_cancel` 记下被关掉的触发点 `(行身份, 触发上下文)` 到 `completion_dismissed_ref`，`_refresh_completion` 命中同一触发点不再自动弹出——否则 Esc 之后文档再动一下（如输入法取消组合态撤回刚敲的字 → on_change → 刷新 effect）弹层又被弹回来，看起来像「Esc 关不掉」；继续输入（前缀 / 区间变化）后补全恢复。`_apply` 确认后清除该记录。
+- **Esc 兜底通道**：`_key.py::_on_key_down` 在组件级 KeyboardListener 上也处理一次 Escape（`ctx.completion is not None` → `completion_cancel`）——若页面级 KeyDispatcher 被焦点域门控（外部输入域 token 残留）拦下，弹层仍能关掉。
+- **补全候选读取加保护 + 日志**：`_refresh_completion` 取候选包 try/except，索引服务异常时打 `warning` 并关闭弹层（Flet 的 effect 异常只发给客户端、**不写日志**，原先会静默卡在旧状态）；`_completion.py` 增加 `logging`：关闭（Esc/失焦）/ 确认插入记 info，候选刷新记 debug。
+- **契约 / 上下文**：`_context.py` 新增 `completion_dismissed_ref`；`_contracts.py` 同步 `CompletionEnv` / `KeyEnv`。
+- **测试**：`tests/test_wiki_syntax.py` 增 `test_cursor_just_past_context_end_stays_active`（滞后 state 仍算补全中）；`tests/test_completion_interaction.py` 增 `test_escape_dismissal_is_sticky_until_trigger_changes`（Esc 后同一触发点不弹回、继续输入恢复）。
+
+### 2026-12-28 修复：语法补全弹层不跟手 / 弹层在时无法编辑其它区域
+
+- **弹层跟随光标**：`views/editor/_scroll.py::_on_scroll` 补调 `refresh_completion_position()`（与选区悬浮工具条同一套「滚动 → 重算坐标」口径）——弹层坐标含 `- scroll_offset`，滚动只写 ref 不重渲染，原先滚轮 / 自动滚屏后弹层停在旧坐标。`views/editor/_completion.py` 新增 `completion_visible_ref`（弹层不可见时零开销返回），不做时间节流（一次大幅滚动后没有后续事件补，节流会丢掉最后位置）。
+- **弹层不阻塞其它编辑**：新增 `completion_trigger(ctx)` 作为唯一可见性闸门（无状态 / 源码模式 / **选中文本（outward_sel）** / 光标不在可编辑行 / **光标离开触发区间 `context.start..context.end`** / 行身份失配 → 不显示）；`_actions.completion_active` 改用它，**弹层隐藏时 ↑/↓/Tab/Esc 立刻交还编辑器**（原先「弹层已隐藏但按键仍被吃掉」）。`_refresh_completion` effect 依赖加入 `outward_sel`，选中文本 / 光标离开语法即清状态。
+- **失焦即消失且不再弹回**：`_raw_mode.on_blur` 置 `cursor_focused_ref=False` 并 `completion_cancel()`；`_refresh_completion` 在未聚焦期间不再重新弹回（失焦会清空 `cursor_field_value` 触发该 effect，原先会立刻弹回来）。`on_cursor_focus` 与 `handle_char_input`（正在输入 = 必然聚焦）把该 ref 置 True，聚焦事件丢失也能恢复。
+- **候选项按下即确认**：`views/completion_popup.py` 候选项由 `on_click` 改 `on_tap_down`——按下瞬间 Flutter 的 TextField 失焦、弹层随即收起，等松手的 click 控件已不在树上。`completion_pick` 在 state 已被失焦清空时回退到渲染期快照 `completion_ref`（`_apply` 成功后清空，防重复插入）。
+- **契约**：`_contracts.py` 同步 `CompletionEnv` / `ScrollEnv` / `RawModeEnv` / `CursorEnv` / `ActionsEnv`；`_context.py` 新增 `completion_tick` / `completion_visible_ref` / `completion_ref` / `cursor_focused_ref` 与 `refresh_completion_position` 槽位。
+- **测试**：新增 `tests/test_completion_interaction.py`（6 条：输入过滤+跟随、滚动重算、失焦隐藏且不弹回、失焦后按下仍插入、点击其它行关闭、失焦后再输入可恢复）；`tests/test_wiki_syntax.py` 新增 `TestCompletionGate`（选区/离开语法/滚动 tick/失焦快照 pick）。
+
+### 2026-12-28 修复：语法补全弹层不跟随光标 / 候选不随输入更新
+
+- **根因**：编辑器在 IME / 连续键入期间不逐字更新 `cursor_off` state（避免打断 IME 组合态），实时位置只在 `cursor_ref.current.base`；补全检测与弹层定位原先读取滞后的 state，导致输入 `[[张` 后仍按旧偏移算候选与坐标。
+- **修复**：`views/editor/_completion.py` 新增 `live_cursor_offset(ctx)`，`completion_popup_props` 与编辑器 `_refresh_completion` 统一读取实时光标偏移；effect 依赖加入实时偏移与 `cursor_field_value`，输入内容 / 候选列表 / 弹层坐标逐字同步更新。
+- **测试**：`tests/test_wiki_syntax.py` 新增 `TestLiveCursorOffset`（滞后 state + 实时 ref 场景下检测前缀、弹层坐标与行失配隐藏）。
+
+### 2026-12-28 新增：知识库接入 UI（索引全局搜索 / 反链出链面板 / 语法补全与渲染）
+
+- **全局搜索走知识库索引**：侧边栏「搜索文件夹」在非正则模式下改走 `services/knowledge_service.py` → FTS5 检索命中笔记，再仅对命中文件做行级定位与高亮（新增 `services.search.split_search_terms` / `search_terms_in_file`）；区分大小写 / 整词在命中文件行级筛选生效，正则模式保留原逐文件扫描回退；文档内搜索（Ctrl+F）维持原方案不变。
+- **快捷方式与文本文件纳入索引**：`Note` 新增 `source_path`（.lnk 指向的目标绝对路径）与 `kind`（markdown / text）；`IndexManager` 扫描全部可编辑文本文件与指向可编辑文本的 `.lnk`（失效快捷方式不索引），仅 Markdown 解析双链 / 嵌入 / 标签，`.lnk` 内容取自目标且链接可按快捷方式名 / 目标文件名解析；旧库启动时自动 `ALTER TABLE` 补列；全文检索命中附 `open_path`，点击直接打开目标文件。
+- **右侧面板三页签（大纲 / 反向链接 / 出链）**：`OutlinePanel` 头部新增三段式页签；反向链接来自索引（含嵌入项与来源行摘录），出链按当前编辑器正文实时解析（未保存编辑也即时反映，`KnowledgeService.outgoing_from_text`），未解析目标以「待建」警示色展示；点击条目打开对应文件并跳转行；空态 / 未打开文件夹给出下一步提示（`views/link_panel.py`）。App 向 `OutlinePanel` 传入 `file_path / vault_root / on_open_file_and_jump / fs_version`。
+- **语法输入补全**：`knowledge/completion.py`（上下文检测 `[[` / `![[` / `[[笔记#` / `#标签`、候选过滤、插入文本构造）+ `views/editor/_completion.py`（弹层定位、上下选项 / Tab 确认 / Esc 取消 / 点击确认）+ `views/completion_popup.py`（浮层视觉）；`KeyDispatcher` 在弹层激活时优先消费 ↑ / ↓ / Tab / Esc，不拦截 Enter；插入后自动闭合 `[[...]]` / `![[...]]`，标签末尾补空格；补全候选来自索引缓存（笔记标题 / 标签 / 目标笔记标题）。
+- **Wiki 语法渲染**：新增 `utils/wiki_syntax.py`（长度守恒的片段切分，与像素测量 / raw→flat 映射共用 `split_seg_for_display`）；浏览态折叠 `[[ ]]` 标记、别名链接只显示别名、嵌入轻底色、标签胶囊底色、链接 / 标题悬停 tooltip；编辑态（光标在段内）显示完整源码且括号灰化。
+- **测试 / 文档**：新增 `tests/test_knowledge_service.py`、`tests/test_wiki_syntax.py`、`tests/test_outline_links_panel.py`；更新 `test_knowledge_index.py`（文本文件索引 / 无语法解析）、`test_editor_contracts.py`（`CompletionEnv` 契约）、`test_flat_design.py`（浮层白名单）；`AGENT.md` 同步。
+
 ### 2026-12-28 新增：知识库索引（SQLModel + SQLite / FTS5）
 
 诉求原文：「将原有的「纯文本扫描式」知识库能力，重构为基于 SQLModel + SQLite 的索引化方案，完整支撑双向链接、内联标签、内容嵌入语法，并将全文搜索从「逐文件遍历匹配」升级为「SQLite FTS5 全文索引检索」。」

@@ -45,6 +45,7 @@ import ui
 import cs_text_editor.parser as parser
 from cs_text_editor.app._tab_helpers import tab_display_name, tab_group
 from cs_text_editor.services import url_ops
+from cs_text_editor.services.knowledge_service import resolve_vault_root
 from cs_text_editor.styles import get_colors
 from cs_text_editor.views.activity_bar import ActivityBar
 from cs_text_editor.views.diff_markers import DiffHeader
@@ -232,8 +233,12 @@ def build_render(ctx) -> ui.Control:
     # 始终保持 Sidebar 挂载可保留内部状态（搜索词 / 文件过滤 / 滚动位置）。
     # 对比标签下 document=None，需传当前焦点侧文档以保持大纲/搜索可用。
     if ctx.is_diff_tab:
-        _sidebar_doc = ctx.cur_tab["right_doc"] if ctx.diff_active_pane == 1 else ctx.cur_tab["left_doc"]
-        _sidebar_path = ctx.cur_tab["right_path"] if ctx.diff_active_pane == 1 else ctx.cur_tab["left_path"]
+        _sidebar_doc = (
+            ctx.cur_tab["right_doc"] if ctx.diff_active_pane == 1 else ctx.cur_tab["left_doc"]
+        )
+        _sidebar_path = (
+            ctx.cur_tab["right_path"] if ctx.diff_active_pane == 1 else ctx.cur_tab["left_path"]
+        )
     else:
         _sidebar_doc = ctx.document
         _sidebar_path = ctx.file_path
@@ -333,7 +338,11 @@ def build_render(ctx) -> ui.Control:
         )
     elif ctx.split_editor:
         editor_body = _build_split_area(
-            ctx, _editor_common, _group_tab, _pane_cursor_cb, _pane_content_cb,
+            ctx,
+            _editor_common,
+            _group_tab,
+            _pane_cursor_cb,
+            _pane_content_cb,
             _pane_raw_cb,
         )
     else:
@@ -477,12 +486,17 @@ def build_render(ctx) -> ui.Control:
     # 大纲列：始终渲染（保留滚动位置），open 时内容宽 240，收起时仅剩竖条
     # focus：光标跟随信号（@ui.observable）。作为 prop 传入 → OutlinePanel 成为
     # 它的唯一订阅者，光标移动只重渲染这一列（详见 views/outline_panel.py）。
+    _outline_root = resolve_vault_root((ctx.settings or {}).get("workspace_folder"), _sidebar_path)
     outline_panel = OutlinePanel(
         document=_sidebar_doc,
         theme_mode=ctx.theme_mode,
         open=outline_open,
         on_jump_to_line=ctx.jump_to_line,
         focus=ctx.outline_focus,
+        file_path=_sidebar_path,
+        vault_root=_outline_root,
+        on_open_file_and_jump=ctx.open_file_and_jump,
+        fs_version=ctx.fs_version,
     )
 
     # 第三列：标签行 + 编辑区（标签行宽度与编辑区一致）；
@@ -508,8 +522,12 @@ def build_render(ctx) -> ui.Control:
     # ============ 底部状态栏 ============
     # 对比标签时反映当前焦点对比视口的文档/路径/光标；拆分时按 active_pane 选择。
     if ctx.is_diff_tab:
-        _footer_doc = ctx.cur_tab["right_doc"] if ctx.diff_active_pane == 1 else ctx.cur_tab["left_doc"]
-        _footer_path = ctx.cur_tab["right_path"] if ctx.diff_active_pane == 1 else ctx.cur_tab["left_path"]
+        _footer_doc = (
+            ctx.cur_tab["right_doc"] if ctx.diff_active_pane == 1 else ctx.cur_tab["left_doc"]
+        )
+        _footer_path = (
+            ctx.cur_tab["right_path"] if ctx.diff_active_pane == 1 else ctx.cur_tab["left_path"]
+        )
         _footer_split = False
         _footer_split_cb = None  # 对比标签下禁用拆分切换，避免模式冲突
     else:
@@ -720,17 +738,21 @@ def _build_diff_area(
     _dr = ctx.diff_result
     if _dr is not None:
         (
-            marks_left, marks_right, gaps_left, gaps_right,
-            ranges_left, ranges_right,
-            _added, _removed, _modified,
+            marks_left,
+            marks_right,
+            gaps_left,
+            gaps_right,
+            ranges_left,
+            ranges_right,
+            _added,
+            _removed,
+            _modified,
         ) = _dr
     else:
         # 兜底：memo 未命中（首次渲染竞态 / 异常）时现场计算，保证可用
         _ltext = parser.serialize(_ldoc)
         _rtext = parser.serialize(_rdoc)
-        marks_left, marks_right, gaps_left, gaps_right = compute_diff_for_editors(
-            _ltext, _rtext
-        )
+        marks_left, marks_right, gaps_left, gaps_right = compute_diff_for_editors(_ltext, _rtext)
         ranges_left, ranges_right = compute_changed_ranges(_ltext, _rtext)
         _added = sum(1 for v in marks_right.values() if v == "added")
         _removed = sum(1 for v in marks_left.values() if v == "removed")

@@ -47,6 +47,7 @@ from cs_text_editor.callout import is_hidden_callout_body
 from cs_text_editor.models.document import BlockType
 from cs_text_editor.styles import block_text_size
 from cs_text_editor.utils.segment_helpers import is_fence as _is_fence
+from cs_text_editor.utils.toc import compute_toc
 from cs_text_editor.views._editor_helpers import (
     _build_highlight_map as _build_highlight_map_impl,
 )
@@ -95,10 +96,33 @@ def _run_task_safe(page, coro_fn, *args, **kwargs) -> None:
 _HEIGHT_MEMO: dict[int, tuple[tuple, float]] = {}
 _HEIGHT_MEMO_MAX = 20000
 
+# 「围栏岛屿」实测高度记忆：(块类型, 内容签名) -> 实测高度（px）。
+#
+# 不能只靠 `line_heights_ref`：那个缓存（按行号索引）在换行宽度 / 行数 / 折叠集
+# 变化时被 `reset_line_heights` 整个清空，而 Flutter 的 on_size_change 只在控件
+# **尺寸变化**时才上报——目录卡片（TOC）这类尺寸只由内容决定、不会因换行宽度
+# 变化的块，清空后再也收不到上报，只能回退到「单行占位高」的估算，于是它
+# 下方所有坐标（候选弹层 / 选区浮条 / 滚动定位）都少算了整个目录高度。
+# 按内容签名记住上一次实测值，清空后仍能给出正确高度（内容变了签名也就变了）。
+_ISLAND_HEIGHT_MEMO: dict[tuple[str, tuple], float] = {}
+_ISLAND_HEIGHT_MEMO_MAX = 2000
 
-def viewport_window_rows(
-    viewport_h: float, body_font_size: float, line_height: float
-) -> int:
+
+def _island_height_key(ctx, line, base: int) -> tuple[str, tuple] | None:
+    """围栏岛屿（目录 / 公式）的实测高度记忆键；不是这类块返回 None。
+
+    键 = 决定渲染高度的那部分输入（内容 + 字号 + 相关宽度），签名一变旧实测值就作废：
+    - TOC 目录卡片：条目数 + 字号（条目单行省略，与宽度无关）；
+    - MATH 公式块：源码 + 字号 + 换行宽度。
+    """
+    if line.block_type == BlockType.TOC:
+        return ("toc", (base, len(compute_toc(ctx.document))))
+    if line.block_type == BlockType.MATH:
+        return ("math", (line.raw, base, ctx.content_width))
+    return None
+
+
+def viewport_window_rows(viewport_h: float, body_font_size: float, line_height: float) -> int:
     """覆盖 ``viewport_h`` 至少需要构建多少行（行窗口的保守下界）。
 
     用**最小行高** = 字号 × 行高（不含块内边距、不按折行放大）作除数：
@@ -134,6 +158,8 @@ def build_scroll(ctx: ScrollEnv):
             # 选区悬浮工具条跟随：滚动只写 ref（不触发渲染），选区存在时由该钩子
             # 节流触发一次重渲染，让浮条重算位置（无选区零开销直接返回）。
             ctx.refresh_selection_toolbar()
+            # 语法补全弹层跟随：同一套口径（弹层可见时按节流窗口重算 left/top）
+            ctx.refresh_completion_position()
             # 窗口化（大文件首屏优化）：视口底部接近已构建边界时按块外扩窗口。
             # 热路径：窗口够用时 request_line_window 立即返回（仅两次二分查找）。
             if ctx.viewport_h_ref.current > 0:
@@ -172,9 +198,7 @@ def build_scroll(ctx: ScrollEnv):
         """
         if ctx.scroll_offset_ref.current <= 0:
             return 0
-        first, _ = _visible_line_range(
-            ctx.scroll_offset_ref.current, ctx.viewport_h_ref.current
-        )
+        first, _ = _visible_line_range(ctx.scroll_offset_ref.current, ctx.viewport_h_ref.current)
         return first
 
     def _scroll_to_offset(offset: float) -> None:
@@ -249,13 +273,9 @@ def build_scroll(ctx: ScrollEnv):
             partner_active=(getattr(line, "align_partner", -1) == ctx.cursor_li),
             diff_mark=(ctx.diff_marks or {}).get(li),
             search_hits=(ctx.search_hits or {}).get(li),
-            has_secondary_cursor=any(
-                sc[0] == li for sc in (ctx.secondary_cursors or ())
-            ),
+            has_secondary_cursor=any(sc[0] == li for sc in (ctx.secondary_cursors or ())),
             in_diff_view=(
-                ctx.diff_marks is not None
-                or ctx.diff_gaps is not None
-                or bool(ctx.diff_side)
+                ctx.diff_marks is not None or ctx.diff_gaps is not None or bool(ctx.diff_side)
             ),
         )
 
@@ -272,9 +292,7 @@ def build_scroll(ctx: ScrollEnv):
             flips=ctx.callout_flips,
             search_hits=ctx.search_hits,
             in_diff_view=(
-                ctx.diff_marks is not None
-                or ctx.diff_gaps is not None
-                or bool(ctx.diff_side)
+                ctx.diff_marks is not None or ctx.diff_gaps is not None or bool(ctx.diff_side)
             ),
         )
 
@@ -295,11 +313,18 @@ def build_scroll(ctx: ScrollEnv):
             cache[li] = height
             ctx.offset_prefix_ref.current = None  # 失效前缀和缓存
             lines = ctx.document.lines
-            if 0 <= li < len(lines) and (
-                _is_fence(lines[li])
-                or lines[li].block_type == BlockType.ALIGN_DIV
-            ):
-                ctx.layout_cache_ref.current = None
+            if 0 <= li < len(lines):
+                line = lines[li]
+                # 目录 / 公式：实测高度按内容签名另记一份，行高缓存被清空后仍能还原
+                # （见 _ISLAND_HEIGHT_MEMO 注释）。
+                base = block_text_size(line.block_type, line.level, ctx.body_font_size)
+                key = _island_height_key(ctx, line, base)
+                if key is not None:
+                    if len(_ISLAND_HEIGHT_MEMO) > _ISLAND_HEIGHT_MEMO_MAX:
+                        _ISLAND_HEIGHT_MEMO.clear()
+                    _ISLAND_HEIGHT_MEMO[key] = height
+                if _is_fence(line) or line.block_type == BlockType.ALIGN_DIV:
+                    ctx.layout_cache_ref.current = None
 
     def _estimate_line_height(li: int) -> float:
         """估算单行渲染高度（px）。优先用 on_size_change 上报的实际高度。
@@ -325,8 +350,11 @@ def build_scroll(ctx: ScrollEnv):
         if cached is not None and cached > 0:
             return cached
         base = block_text_size(line.block_type, line.level, ctx.body_font_size)
+        island_key = _island_height_key(ctx, line, base)
+        island_h = _ISLAND_HEIGHT_MEMO.get(island_key) if island_key is not None else None
         # 内容指纹：换行宽度 / 字号 / 行高 / 对齐槽变了，同一行的估算值也会变
-        # （软换行行数；text_align 决定对齐槽宽度 → left_pad → wrap_width）
+        # （软换行行数；text_align 决定对齐槽宽度 → left_pad → wrap_width）；
+        # 围栏岛屿带上「上次实测高度」：实测值一到位指纹就变，不会读到旧占位估算。
         _fp = (
             id(line),
             line.raw,
@@ -336,6 +364,7 @@ def build_scroll(ctx: ScrollEnv):
             ctx.body_font_size,
             ctx.line_height,
             getattr(line, "text_align", ""),
+            island_h,
         )
         _hit = _HEIGHT_MEMO.get(id(line))
         if _hit is not None and _hit[0] == _fp:
@@ -372,6 +401,12 @@ def build_scroll(ctx: ScrollEnv):
             group_h = _TB_H + _HEAD_ROW_H + data_rows * _DATA_ROW_H + 4
             return group_h / k
         if line.block_type in (BlockType.MATH, BlockType.TOC):
+            # 目录 / 公式：优先用按内容签名记住的实测高度（行高缓存被清空后仍可用）；
+            # 还没测过时回退到单行占位高。
+            key = _island_height_key(ctx, line, base)
+            measured = _ISLAND_HEIGHT_MEMO.get(key) if key is not None else None
+            if measured is not None:
+                return measured
             return base * ctx.line_height + 4
         # HR 行：padding 8+8（与 _block_padding 一致），单视觉行文本 + 上下间距
         if line.block_type == BlockType.HR:
@@ -433,9 +468,9 @@ def build_scroll(ctx: ScrollEnv):
         last = max(first, min(last, n - 1))
         return (first, last)
 
-    async def _safe_scroll_to(li: int, to_top: bool = False,
-                              cursor_y_in_line: float = 0.0,
-                              top_offset: float = 0.0):
+    async def _safe_scroll_to(
+        li: int, to_top: bool = False, cursor_y_in_line: float = 0.0, top_offset: float = 0.0
+    ):
         """异步滚动：Flet 的 scroll_to 是协程，需 await。
 
         Args:
@@ -480,9 +515,7 @@ def build_scroll(ctx: ScrollEnv):
                 precise_y = _estimate_line_offset(li)
                 precise_scroll = max(0, precise_y - top_padding - top_offset)
                 if abs(precise_scroll - target_scroll) > 4:
-                    await ctx.list_view_ref.current.scroll_to(
-                        precise_scroll, duration=120
-                    )
+                    await ctx.list_view_ref.current.scroll_to(precise_scroll, duration=120)
             else:
                 # vline 级精确滚动：用光标在行内的 Y 偏移定位到具体视觉行
                 line_y = _estimate_line_offset(li)
@@ -528,7 +561,8 @@ def build_scroll(ctx: ScrollEnv):
             if info is not None:
                 _, vline, _ = info
                 base = block_text_size(
-                    ctx.document.lines[li].block_type, ctx.document.lines[li].level,
+                    ctx.document.lines[li].block_type,
+                    ctx.document.lines[li].level,
                     ctx.body_font_size,
                 )
                 cursor_y_in_line = vline.vline_idx * base * ctx.line_height
@@ -539,6 +573,7 @@ def build_scroll(ctx: ScrollEnv):
         if not (0 <= li < len(ctx.document.lines)):
             return 0
         from cs_text_editor.views.pixel_layout import hit_test_line_x
+
         line = ctx.document.lines[li]
         base = block_text_size(line.block_type, line.level, ctx.body_font_size)
         return hit_test_line_x(line, x, base)
@@ -557,15 +592,14 @@ def build_scroll(ctx: ScrollEnv):
         """
         if ctx.layout_cache_ref.current is None:
             from cs_text_editor.views.pixel_layout import LineLayoutCache
+
             ctx.layout_cache_ref.current = LineLayoutCache(
                 ctx.document.lines,
                 ctx.content_width,
                 ctx.line_height,
                 ctx.body_font_size,
                 fence_height=_estimate_line_height,
-                zero_height=lambda li: (
-                    _is_compact_align_div(li) or _is_hidden_callout_body(li)
-                ),
+                zero_height=lambda li: _is_compact_align_div(li) or _is_hidden_callout_body(li),
             )
         return ctx.layout_cache_ref.current
 
@@ -635,7 +669,9 @@ def build_scroll(ctx: ScrollEnv):
         text_h = base * ctx.line_height
         wrap_width = _line_wrap_width(line, ctx.content_width)
         visual_lines = _line_visual_layout(
-            line, base, wrap_width,
+            line,
+            base,
+            wrap_width,
             cursor_raw_offset=None,  # 浏览态：所有标记折叠
             line_height=ctx.line_height,
         )

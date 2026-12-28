@@ -81,7 +81,14 @@ def segment_text(text_: str) -> str:
 # SQLModel 表模型
 # --------------------------------------------------------------------------- #
 class Note(SQLModel, table=True):
-    """笔记主表：一篇 Markdown 笔记一行，``relative_path`` 是唯一标识。"""
+    """笔记主表：索引到的每个可检索文件一行，``relative_path`` 是唯一标识。
+
+    覆盖三类内容：
+    - Markdown 笔记（``kind='markdown'``，解析双链 / 嵌入 / 标签）；
+    - 其他可编辑文本文件（``kind='text'``，仅进全文索引，不解析笔记语法）；
+    - 快捷方式 ``.lnk``：``relative_path`` 为 .lnk 自身路径，内容取自解析后的目标文件，
+      ``source_path`` 存目标绝对路径（普通文件为空串，直接用 ``relative_path`` 定位）。
+    """
 
     __tablename__ = "note"
 
@@ -94,12 +101,16 @@ class Note(SQLModel, table=True):
     title: str = Field(default="", sa_type=Text)
     #: 内容 SHA-256 十六进制摘要，用于变更校验
     file_hash: str = Field(default="", sa_type=Text)
-    #: 文件修改时间戳（秒）
+    #: 内容文件修改时间戳（秒；快捷方式取目标与 .lnk 自身较新者）
     modified_at: float = Field(default=0.0, sa_type=REAL)
     #: 最后索引时间戳（秒）
     indexed_at: float = Field(default=0.0, sa_type=REAL)
     #: 文件字节大小，配合 modified_at 做免读盘快速跳过
     size: int = Field(default=0)
+    #: 快捷方式目标绝对路径；普通文件为空串（内容就在库内 relative_path）
+    source_path: str = Field(default="", sa_type=Text)
+    #: 内容类型："markdown"（解析笔记语法并可被双链解析）/ "text"（仅全文检索）
+    kind: str = Field(default="markdown", sa_type=Text)
 
 
 class Link(SQLModel, table=True):
@@ -201,10 +212,27 @@ def create_db_engine(db_path: str | Path | None = None) -> Engine:
 
 
 def init_db(engine: Engine) -> None:
-    """创建 SQLModel 表与 FTS5 虚拟表（幂等）。"""
+    """创建 SQLModel 表与 FTS5 虚拟表（幂等），并为旧库补齐新增列。"""
     SQLModel.metadata.create_all(engine)
+    _ensure_note_columns(engine)
     try:
         with engine.begin() as connection:
             connection.execute(text(_FTS_DDL))
     except OperationalError as exc:
         raise RuntimeError("当前 SQLite 不支持 FTS5，无法启用知识库全文检索") from exc
+
+
+#: 旧索引库缺失的 note 列（可删库重建，但开发期旧库平滑升级更友好）
+_NOTE_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("source_path", "TEXT NOT NULL DEFAULT ''"),
+    ("kind", "TEXT NOT NULL DEFAULT 'markdown'"),
+)
+
+
+def _ensure_note_columns(engine: Engine) -> None:
+    """为既有旧库 ALTER TABLE 补列（幂等；新库 create_all 已含全部列）。"""
+    with engine.begin() as connection:
+        columns = {str(row[1]) for row in connection.execute(text("PRAGMA table_info(note)")).all()}
+        for name, ddl in _NOTE_MIGRATIONS:
+            if name not in columns:
+                connection.execute(text(f"ALTER TABLE note ADD COLUMN {name} {ddl}"))

@@ -60,6 +60,7 @@ def _make_ctx(document: Document) -> tuple[types.SimpleNamespace, list]:
         undo_push_pending=FakeRef(False),
         mark_dirty=lambda: calls.append("mark_dirty"),
         suppress_blur=FakeRef(False),
+        cursor_focused_ref=FakeRef(True),
         set_table_focus_li=lambda li: calls.append(("set_table_focus_li", li)),
         set_cursor=lambda li, off: calls.append(("set_cursor", li, off)),
     )

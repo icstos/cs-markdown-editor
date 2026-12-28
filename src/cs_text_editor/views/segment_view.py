@@ -21,6 +21,7 @@
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 
 import ui
 
@@ -39,6 +40,7 @@ from cs_text_editor.utils.segment_helpers import (
     display_text,
     split_seg_for_display,
 )
+from cs_text_editor.utils.wiki_syntax import WikiPiece, iter_wiki_pieces
 
 #: 上下标内容 span 的语义标记（写入 TextSpan.data，供渲染层做垂直偏移叠层）。
 SCRIPT_SPAN_SUPERSCRIPT: str = "cs-script-superscript"
@@ -123,11 +125,7 @@ def segment_to_span(
         )
     if heading_level > 0:
         is_strong = seg.seg_type == SegType.STRONG or SegType.STRONG in (seg.marks or ())
-        weight = (
-            ui.FontWeight.BOLD
-            if is_strong
-            else block_weight(BlockType.HEADING, heading_level)
-        )
+        weight = ui.FontWeight.BOLD if is_strong else block_weight(BlockType.HEADING, heading_level)
         style = ui.TextStyle(
             size=style.size,
             weight=weight,
@@ -205,24 +203,30 @@ def segment_to_spans_partial(
             if s0 > 0:
                 out.append(ui.TextSpan(text=raw[:s0], style=style))
             if e0 > s0:
-                out.append(ui.TextSpan(
-                    text=raw[s0:e0],
-                    style=ui.TextStyle(
-                        size=style.size,
-                        weight=style.weight,
-                        color=style.color,
-                        italic=style.italic,
-                        font_family=style.font_family,
-                        font_family_fallback=style.font_family_fallback,
-                        bgcolor=hl_bg,
-                    ),
-                ))
+                out.append(
+                    ui.TextSpan(
+                        text=raw[s0:e0],
+                        style=ui.TextStyle(
+                            size=style.size,
+                            weight=style.weight,
+                            color=style.color,
+                            italic=style.italic,
+                            font_family=style.font_family,
+                            font_family_fallback=style.font_family_fallback,
+                            bgcolor=hl_bg,
+                        ),
+                    )
+                )
             if e0 < n:
                 out.append(ui.TextSpan(text=raw[e0:], style=style))
             return out
         return [
             segment_to_span(
-                seg, seg_idx, on_activate, base_size, heading_level,
+                seg,
+                seg_idx,
+                on_activate,
+                base_size,
+                heading_level,
                 highlight_bg=hl_bg,
             )
         ]
@@ -233,11 +237,7 @@ def segment_to_spans_partial(
     # 标题级别覆盖
     if heading_level > 0:
         is_strong = seg.seg_type == SegType.STRONG or SegType.STRONG in (seg.marks or ())
-        weight = (
-            ui.FontWeight.BOLD
-            if is_strong
-            else block_weight(BlockType.HEADING, heading_level)
-        )
+        weight = ui.FontWeight.BOLD if is_strong else block_weight(BlockType.HEADING, heading_level)
         base_style = ui.TextStyle(
             size=base_style.size,
             weight=weight,
@@ -286,8 +286,9 @@ def segment_to_spans_partial(
         on_click = _click_activate(on_activate, seg_idx)
     script_kind = _script_span_data(seg)
 
-    def _mk_span(text: str, style: ui.TextStyle, attach_click: bool,
-                 is_marker: bool = False) -> ui.TextSpan:
+    def _mk_span(
+        text: str, style: ui.TextStyle, attach_click: bool, is_marker: bool = False
+    ) -> ui.TextSpan:
         kwargs: dict = {"text": text, "style": style}
         if attach_click and on_click is not None:
             kwargs["on_click"] = on_click
@@ -321,9 +322,14 @@ def segment_to_spans_partial(
 
         if inter_start >= inter_end:
             # 不在高亮范围内
-            spans.append(_mk_span(
-                text, normal_style, attach_click=attach_click, is_marker=is_marker,
-            ))
+            spans.append(
+                _mk_span(
+                    text,
+                    normal_style,
+                    attach_click=attach_click,
+                    is_marker=is_marker,
+                )
+            )
         else:
             # 部分或全部在高亮范围内：拆分为 before / highlight / after
             before_len = inter_start - piece_start
@@ -331,20 +337,32 @@ def segment_to_spans_partial(
             after_len = piece_end - inter_end
 
             if before_len > 0:
-                spans.append(_mk_span(
-                    text[:before_len], normal_style,
-                    attach_click=attach_click, is_marker=is_marker,
-                ))
+                spans.append(
+                    _mk_span(
+                        text[:before_len],
+                        normal_style,
+                        attach_click=attach_click,
+                        is_marker=is_marker,
+                    )
+                )
             if in_len > 0:
-                spans.append(_mk_span(
-                    text[before_len:before_len + in_len], selected_style,
-                    attach_click=attach_click, is_marker=is_marker,
-                ))
+                spans.append(
+                    _mk_span(
+                        text[before_len : before_len + in_len],
+                        selected_style,
+                        attach_click=attach_click,
+                        is_marker=is_marker,
+                    )
+                )
             if after_len > 0:
-                spans.append(_mk_span(
-                    text[before_len + in_len:], normal_style,
-                    attach_click=attach_click, is_marker=is_marker,
-                ))
+                spans.append(
+                    _mk_span(
+                        text[before_len + in_len :],
+                        normal_style,
+                        attach_click=attach_click,
+                        is_marker=is_marker,
+                    )
+                )
 
         raw_offset = piece_end
 
@@ -353,12 +371,57 @@ def segment_to_spans_partial(
     if not spans:
         return [
             segment_to_span(
-                seg, seg_idx, on_activate, base_size, heading_level,
+                seg,
+                seg_idx,
+                on_activate,
+                base_size,
+                heading_level,
                 highlight_bg=hl_bg,
             )
         ]
 
     return spans
+
+
+def _wiki_piece_style(
+    piece: WikiPiece,
+    base_style: ui.TextStyle,
+    colors: object,
+    *,
+    active: bool,
+) -> ui.TextStyle:
+    """Wiki 语法片段 → 渲染样式：链接蓝、嵌入轻底色、标签胶囊感、分隔符弱化。"""
+    kind = piece.kind
+    if kind == "marker":
+        return ui.TextStyle(
+            size=base_style.size,
+            weight=base_style.weight,
+            color=colors.muted,  # type: ignore[attr-defined]
+            italic=base_style.italic,
+            font_family=base_style.font_family,
+            font_family_fallback=base_style.font_family_fallback,
+        )
+    if kind in ("link", "alias"):
+        return replace(base_style, color=colors.link)  # type: ignore[attr-defined]
+    if kind in ("embed", "embed_alias"):
+        return replace(
+            base_style,
+            color=colors.link,  # type: ignore[attr-defined]
+            bgcolor=ui.Colors.with_opacity(0.10, colors.link),  # type: ignore[attr-defined]
+            weight=ui.FontWeight.W_500,
+        )
+    if kind == "heading":
+        return replace(base_style, color=colors.link)  # type: ignore[attr-defined]
+    if kind in ("sep", "tag_hash"):
+        return replace(base_style, color=colors.muted)  # type: ignore[attr-defined]
+    if kind == "tag_name":
+        return replace(
+            base_style,
+            color=colors.link,  # type: ignore[attr-defined]
+            bgcolor=ui.Colors.with_opacity(0.08, colors.link),  # type: ignore[attr-defined]
+            weight=ui.FontWeight.W_500,
+        )
+    return base_style
 
 
 def raw_to_visible_spans(
@@ -463,36 +526,43 @@ def raw_to_visible_spans(
         if cursor_in_seg:
             # 光标在段内：逐 piece 渲染，标记变灰可见（Typora 式最小语法）
             # 传入段内光标偏移，使 LINK/IMAGE 的 URL 仅在光标落于 URL 子段时可见
-            cursor_local = cursor_raw_offset - seg_start
-            pieces = split_seg_for_display(seg, cursor_local=cursor_local)
-            for text, is_marker in pieces:
-                if not text:
-                    continue
-                if is_marker:
-                    style = ui.TextStyle(
-                        size=base_style.size,
-                        weight=base_style.weight,
-                        color=c.muted,
-                        italic=base_style.italic,
-                        font_family=base_style.font_family,
-                        font_family_fallback=base_style.font_family_fallback,
-                    )
-                    spans.append(ui.TextSpan(text=text, style=style))
-                else:
-                    span_kwargs: dict = {"text": text, "style": base_style}
-                    if script_kind is not None:
-                        span_kwargs["data"] = script_kind
-                    if seg.seg_type == SegType.LINK and seg.url:
-                        span_kwargs["tooltip"] = seg.url
+            if seg.seg_type == SegType.TEXT and not (seg.marks or ()):
+                for piece in iter_wiki_pieces(seg.raw):
+                    if not piece.text:
+                        continue
+                    style = _wiki_piece_style(piece, base_style, c, active=True)
+                    span_kwargs = {"text": piece.text, "style": style}
+                    if piece.tooltip:
+                        span_kwargs["tooltip"] = piece.tooltip
                     spans.append(ui.TextSpan(**span_kwargs))
+            else:
+                cursor_local = cursor_raw_offset - seg_start
+                pieces = split_seg_for_display(seg, cursor_local=cursor_local)
+                for text, is_marker in pieces:
+                    if not text:
+                        continue
+                    if is_marker:
+                        style = ui.TextStyle(
+                            size=base_style.size,
+                            weight=base_style.weight,
+                            color=c.muted,
+                            italic=base_style.italic,
+                            font_family=base_style.font_family,
+                            font_family_fallback=base_style.font_family_fallback,
+                        )
+                        spans.append(ui.TextSpan(text=text, style=style))
+                    else:
+                        span_kwargs: dict = {"text": text, "style": base_style}
+                        if script_kind is not None:
+                            span_kwargs["data"] = script_kind
+                        if seg.seg_type == SegType.LINK and seg.url:
+                            span_kwargs["tooltip"] = seg.url
+                        spans.append(ui.TextSpan(**span_kwargs))
         else:
             # 光标不在段内：标记折叠，仅显示 display_text（零宽度标记）
             # HEADING_PREFIX 例外：光标在本行任意位置时显示 # 前缀（Typora 式：
             # 编辑标题行时可见 # 号，用户可编辑标题级别）
-            if (
-                seg.seg_type == SegType.HEADING_PREFIX
-                and cursor_raw_offset is not None
-            ):
+            if seg.seg_type == SegType.HEADING_PREFIX and cursor_raw_offset is not None:
                 pieces = split_seg_for_display(seg, cursor_local=None)
                 for text, _is_marker in pieces:
                     if not text:
@@ -506,6 +576,16 @@ def raw_to_visible_spans(
                         font_family_fallback=base_style.font_family_fallback,
                     )
                     spans.append(ui.TextSpan(text=text, style=style))
+            elif seg.seg_type == SegType.TEXT and not (seg.marks or ()):
+                # 浏览态 Wiki 语法：折叠 [[ ]] 等标记，链接名 / 别名 / 标签着色呈现
+                for piece in iter_wiki_pieces(seg.raw):
+                    if piece.hidden or not piece.text:
+                        continue
+                    style = _wiki_piece_style(piece, base_style, c, active=False)
+                    span_kwargs = {"text": piece.text, "style": style}
+                    if piece.tooltip:
+                        span_kwargs["tooltip"] = piece.tooltip
+                    spans.append(ui.TextSpan(**span_kwargs))
             else:
                 display = display_text(seg)
                 if display:

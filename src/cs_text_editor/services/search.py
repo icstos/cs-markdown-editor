@@ -253,3 +253,90 @@ def replace_in_file_text(
             lines[i] = new_raw
             total += count
     return "\n".join(lines), total
+
+
+# --------------------------------------------------------------------------- #
+# 知识库索引全局搜索配套：查询词拆分 + 命中文件的行内定位与高亮区间
+# --------------------------------------------------------------------------- #
+_TERM_SPLIT_RE = re.compile(r'"([^"]*)"|(\S+)')
+
+
+def split_search_terms(query: str) -> list[str]:
+    """把查询串拆成词列表（双引号短语视为一个词，其余按空白切分；保持原文大小写）。"""
+    terms: list[str] = []
+    for match in _TERM_SPLIT_RE.finditer(query or ""):
+        raw = match.group(1) if match.group(1) is not None else match.group(2)
+        term = (raw or "").strip()
+        if term:
+            terms.append(term)
+    return terms
+
+
+def build_term_patterns(
+    terms: list[str],
+    case_sensitive: bool,
+    whole_word: bool,
+) -> list[re.Pattern]:
+    """为每个查询词编译字面量正则（复用 build_query_regex 的大小写/整词口径）。"""
+    patterns: list[re.Pattern] = []
+    for term in terms:
+        pattern = build_query_regex(term, case_sensitive, whole_word, False)
+        if pattern is not None:
+            patterns.append(pattern)
+    return patterns
+
+
+def _merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """合并重叠的匹配区间（相邻不合并），保证高亮预览按顺序切分。"""
+    if not spans:
+        return []
+    ordered = sorted(spans)
+    merged: list[tuple[int, int]] = [ordered[0]]
+    for start, end in ordered[1:]:
+        last_start, last_end = merged[-1]
+        if start < last_end:
+            merged[-1] = (last_start, max(last_end, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def search_terms_in_file(
+    path: str,
+    terms: list[str],
+    *,
+    case_sensitive: bool = False,
+    whole_word: bool = False,
+    max_per_file: int = MAX_PER_FILE,
+) -> list[tuple[int, list[tuple[int, int]]]]:
+    """在指定文件中按查询词定位命中行与高亮区间（供知识库索引搜索补充行级详情）。
+
+    与 ``search_in_file`` 同一读取口径（read_text_auto 编码探测、超大文件跳过、\n 切行）；
+    对每个词用字面量正则匹配，返回包含任一词的行及合并后的 spans。所有词都在同一行时才
+    返回该行；否则返回命中的行（与 FTS AND 语义相比略宽，但只作用于 FTS 命中的文件）。
+    """
+    patterns = build_term_patterns(terms, case_sensitive, whole_word)
+    if not patterns:
+        return []
+    try:
+        if os.path.getsize(path) > MAX_FILE_SIZE:
+            return []
+        text, _eol = read_text_auto(path)
+    except (OSError, ValueError):
+        return []
+    results: list[tuple[int, list[tuple[int, int]]]] = []
+    for line_index, raw in enumerate(text.split("\n")):
+        spans: list[tuple[int, int]] = []
+        if len(raw) > MAX_LINE_LEN:
+            for pattern in patterns:
+                match = pattern.search(raw)
+                if match is not None:
+                    spans.append((match.start(), match.end()))
+        else:
+            for pattern in patterns:
+                spans.extend((m.start(), m.end()) for m in pattern.finditer(raw))
+        if spans:
+            results.append((line_index, _merge_spans(spans)))
+            if len(results) >= max_per_file:
+                break
+    return results

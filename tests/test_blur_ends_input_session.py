@@ -33,10 +33,12 @@ def _make_ctx(suppressed: bool = False):
         raw_mode=False,
         selection_text_ref=_Ref(""),
         suppress_blur=_Ref(suppressed),
+        cursor_focused_ref=_Ref(True),
         undo_push_pending=_Ref(False),
         on_editor_blur=lambda: calls.append("on_editor_blur"),
         on_editor_focus=lambda: calls.append("on_editor_focus"),
         end_input_session=lambda **kw: calls.append(("end_input_session", kw)),
+        completion_cancel=lambda: calls.append("completion_cancel"),
         push_history=lambda: calls.append("push_history"),
         mark_dirty=lambda: calls.append("mark_dirty"),
         set_cursor_li=lambda li: calls.append(("set_cursor_li", li)),
@@ -54,6 +56,9 @@ def test_real_blur_ends_ime_input_session_without_rebuild():
     assert ("end_input_session", {"rebuild": False}) in calls
     assert "on_editor_blur" in calls
     assert ctx.suppress_blur.current is False
+    # 真实失焦：补全弹层让位 + 记下「未聚焦」（刷新 effect 不再把弹层弹回来）
+    assert "completion_cancel" in calls
+    assert ctx.cursor_focused_ref.current is False
 
 
 def test_suppressed_blur_does_not_end_session():
@@ -67,6 +72,8 @@ def test_suppressed_blur_does_not_end_session():
 
 def test_cursor_focus_notifies_editor_focus():
     ctx, calls = _make_ctx()
+    ctx.cursor_focused_ref.current = False
     cb = build_raw_mode(ctx)
     cb["on_cursor_focus"]()
     assert calls == ["on_editor_focus"]
+    assert ctx.cursor_focused_ref.current is True

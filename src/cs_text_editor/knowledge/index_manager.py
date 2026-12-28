@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -40,13 +41,31 @@ from cs_text_editor.knowledge.db import (
     segment_text,
 )
 from cs_text_editor.knowledge.parser import ParsedNote, decode_text, parse_note
+from cs_text_editor.services import shortcut
+from cs_text_editor.utils import text_formats
 
 log = logging.getLogger(__name__)
 
 __all__ = ["IndexManager", "IndexStats", "normalize_target_key"]
 
-#: 索引的笔记扩展名（小写比较）
+#: Markdown 笔记的扩展名（小写比较）
 NOTE_SUFFIX = ".md"
+#: 扫描时跳过的目录名（与文件树同口径：隐藏目录 + 常见大目录）
+IGNORED_DIR_NAMES = frozenset({"__pycache__", "node_modules"})
+#: 内容类型
+KIND_MARKDOWN = "markdown"
+KIND_TEXT = "text"
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceSpec:
+    """一个索引条目实际读取内容的来源描述（普通文件 / .lnk 快捷方式统一口径）。"""
+
+    content_path: Path
+    kind: str
+    is_shortcut: bool
+    mtime: float
+    size: int
 
 
 @dataclass(slots=True)
@@ -96,18 +115,63 @@ class IndexManager:
     # 扫描
     # ------------------------------------------------------------------ #
     def note_files(self) -> list[Path]:
-        """列出知识库内所有 Markdown 文件（跳过 ``.`` 开头的隐藏目录与文件）。"""
+        """列出知识库内所有可索引文件（Markdown / 可编辑文本 / 指向文本的 .lnk）。
+
+        跳过 ``.`` 开头的隐藏目录与文件，以及与文件树同口径的忽略目录
+        （``__pycache__`` / ``node_modules``）。失效的 .lnk 不收录。
+        """
         if not self.vault_root.is_dir():
             return []
         files: list[Path] = []
         for dirpath, dirnames, filenames in os.walk(self.vault_root):
-            dirnames[:] = sorted(name for name in dirnames if not name.startswith("."))
+            dirnames[:] = sorted(
+                name
+                for name in dirnames
+                if not name.startswith(".") and name not in IGNORED_DIR_NAMES
+            )
             for name in sorted(filenames):
-                if name.startswith(".") or not name.lower().endswith(NOTE_SUFFIX):
+                if name.startswith("."):
                     continue
-                files.append(Path(dirpath) / name)
+                candidate = Path(dirpath) / name
+                if shortcut.is_shortcut(name):
+                    if shortcut.resolve_text_target(str(candidate)) is not None:
+                        files.append(candidate)
+                elif text_formats.is_supported_text_path(str(candidate)):
+                    files.append(candidate)
         files.sort(key=lambda p: p.relative_to(self.vault_root).as_posix())
         return files
+
+    def _resolve_source(self, path: Path) -> _SourceSpec | None:
+        """解析索引条目的内容来源：普通可编辑文本取自身，.lnk 取解析后的文本目标。"""
+        if shortcut.is_shortcut(str(path)):
+            target = shortcut.resolve_text_target(str(path))
+            if not target:
+                return None
+            content_path = Path(target)
+            is_shortcut = True
+        elif text_formats.is_supported_text_path(str(path)):
+            content_path = path
+            is_shortcut = False
+        else:
+            return None
+
+        try:
+            content_stat = content_path.stat()
+        except OSError:
+            return None
+        mtime = content_stat.st_mtime
+        if is_shortcut:
+            # .lnk 自身被改写（换目标）也算变更：修改时间取两者较新者
+            with contextlib.suppress(OSError):
+                mtime = max(mtime, path.stat().st_mtime)
+        kind = KIND_MARKDOWN if text_formats.is_markdown_path(str(content_path)) else KIND_TEXT
+        return _SourceSpec(
+            content_path=content_path,
+            kind=kind,
+            is_shortcut=is_shortcut,
+            mtime=mtime,
+            size=content_stat.st_size,
+        )
 
     def _abs_path(self, path: str | Path) -> Path:
         p = Path(path)
@@ -193,16 +257,15 @@ class IndexManager:
                     relative = path.relative_to(self.vault_root).as_posix()
                     seen.add(relative)
                     note = stored.get(relative)
-                    try:
-                        stat = path.stat()
-                    except OSError as exc:
-                        log.warning("读取文件状态失败：%s（%s）", relative, exc)
-                        stats.failed += 1
+                    spec = self._resolve_source(path)
+                    if spec is None:
+                        stats.skipped += 1
                         continue
                     if (
                         note is not None
-                        and note.size == stat.st_size
-                        and abs(note.modified_at - stat.st_mtime) < 1e-6
+                        and note.size == spec.size
+                        and abs(note.modified_at - spec.mtime) < 1e-6
+                        and note.kind == spec.kind
                     ):
                         stats.skipped += 1
                         continue
@@ -294,41 +357,47 @@ class IndexManager:
     # 内部：单文件索引
     # ------------------------------------------------------------------ #
     def _index_path(self, session: Session, path: Path, *, force: bool) -> bool:
-        """把单个文件解析并写入索引（调用方负责事务提交与链接解析）。
+        """把单个可索引文件解析并写入索引（调用方负责事务提交与链接解析）。
 
-        返回 True 表示索引已更新；False 表示跳过（非 Markdown / 库外 / 未变更 / 读取失败）。
+        支持 Markdown、其他可编辑文本与指向可编辑文本的 .lnk 快捷方式；Markdown 才解析
+        双链 / 嵌入 / 标签，其余仅进入全文索引。返回 True 表示索引已更新；False 表示
+        跳过（不支持的类型 / 库外 / 未变更 / 读取失败）。
         """
-        if path.suffix.lower() != NOTE_SUFFIX:
-            return False
         relative = self._relative_path(path)
         if relative is None:
             return False
+        spec = self._resolve_source(path)
+        if spec is None:
+            return False
 
         try:
-            stat = path.stat()
-        except OSError as exc:
-            log.warning("读取文件状态失败，跳过：%s（%s）", relative, exc)
-            return False
-        try:
-            data = path.read_bytes()
+            data = spec.content_path.read_bytes()
         except OSError as exc:
             log.warning("读取文件失败，跳过：%s（%s）", relative, exc)
             return False
 
-        existing = session.exec(select(Note).where(Note.relative_path == relative)).first()
+        content = decode_text(data)
         digest = hashlib.sha256(data).hexdigest()
+        source_path = os.path.abspath(str(spec.content_path)) if spec.is_shortcut else ""
+        is_markdown = spec.kind == KIND_MARKDOWN
 
-        if existing is not None and not force and existing.file_hash == digest:
+        existing = session.exec(select(Note).where(Note.relative_path == relative)).first()
+        if (
+            existing is not None
+            and not force
+            and existing.file_hash == digest
+            and existing.kind == spec.kind
+            and (existing.source_path or "") == source_path
+        ):
             # 内容未变（仅 mtime 变化）：只刷新元数据，不重解析
-            existing.modified_at = stat.st_mtime
-            existing.size = stat.st_size
+            existing.modified_at = spec.mtime
+            existing.size = spec.size
             session.add(existing)
             log.debug("内容哈希未变，跳过重解析：%s", relative)
             return False
 
-        content = decode_text(data)
-        parsed = parse_note(content)
-        title = parsed.title or path.stem
+        parsed = parse_note(content) if is_markdown else ParsedNote()
+        title = parsed.title or spec.content_path.stem or path.stem
         now = time.time()
 
         if existing is None:
@@ -337,18 +406,22 @@ class IndexManager:
                 file_name=path.name,
                 title=title,
                 file_hash=digest,
-                modified_at=stat.st_mtime,
+                modified_at=spec.mtime,
                 indexed_at=now,
-                size=stat.st_size,
+                size=spec.size,
+                source_path=source_path,
+                kind=spec.kind,
             )
         else:
             note = existing
             note.file_name = path.name
             note.title = title
             note.file_hash = digest
-            note.modified_at = stat.st_mtime
+            note.modified_at = spec.mtime
             note.indexed_at = now
-            note.size = stat.st_size
+            note.size = spec.size
+            note.source_path = source_path
+            note.kind = spec.kind
 
         session.add(note)
         session.flush()
@@ -356,10 +429,17 @@ class IndexManager:
             raise RuntimeError(f"笔记主键生成失败：{relative}")
 
         self._replace_children(session, note.id, parsed)
-        self._replace_fts(session, note.id, title=path.stem, body=content, display_title=title)
+        self._replace_fts(
+            session,
+            note.id,
+            title=f"{path.stem} {spec.content_path.stem}",
+            body=content,
+            display_title=title,
+        )
         log.debug(
-            "已索引 %s：链接 %d，嵌入 %d，标签 %d",
+            "已索引 %s（%s）：链接 %d，嵌入 %d，标签 %d",
             relative,
+            spec.kind,
             len(parsed.links),
             len(parsed.embeds),
             len(parsed.tags),
@@ -463,9 +543,12 @@ class IndexManager:
 
         exact: dict[str, int] = {}
         best_base: dict[str, tuple[int, str, int]] = {}
+        shortcut_aliases: list[tuple[set[str], tuple[int, str, int]]] = []
         for note in notes:
             if note.id is None:  # pragma: no cover
                 continue
+            if (note.kind or KIND_MARKDOWN) != KIND_MARKDOWN:
+                continue  # 文本文件 / 指向文本的快捷方式不参与双链目标解析
             rel_key = normalize_target_key(note.relative_path)
             exact[rel_key] = note.id
             base_key = normalize_target_key(PurePosixPath(note.relative_path).name)
@@ -473,6 +556,27 @@ class IndexManager:
             current = best_base.get(base_key)
             if current is None or candidate[:2] < current[:2]:
                 best_base[base_key] = candidate
+            if note.source_path:
+                # 快捷方式：快捷方式名（去 .lnk）与目标文件名都可作为链接目标
+                shortcut_aliases.append(
+                    (
+                        {
+                            normalize_target_key(
+                                PurePosixPath(note.relative_path).with_suffix("").as_posix()
+                            ),
+                            normalize_target_key(PurePosixPath(note.source_path).stem),
+                        },
+                        candidate,
+                    )
+                )
+        for alias_keys, alias_candidate in shortcut_aliases:
+            for key in alias_keys:
+                if not key:
+                    continue
+                exact.setdefault(key, alias_candidate[2])
+                current = best_base.get(key)
+                if current is None or alias_candidate[:2] < current[:2]:
+                    best_base[key] = alias_candidate
 
         resolved = 0
         for model in (Link, Embed):

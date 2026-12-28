@@ -145,17 +145,21 @@ class TestRebuild:
         assert again.indexed == 2
         assert _count(manager, Note) == 2
 
-    def test_hidden_and_non_markdown_files_ignored(
-        self, manager: IndexManager, vault: Path
-    ) -> None:
+    def test_hidden_and_unsupported_files_ignored(self, manager: IndexManager, vault: Path) -> None:
         _write(vault, ".hidden/hidden.md", "[[隐藏]] #隐藏标签")
         _write(vault, ".secret.md", "[[点文件]]")
         _write(vault, "notes.txt", "[[文本]] #文本标签")
         _write(vault, "image.png", "not an image")
         manager.rebuild()
         with Session(manager.engine) as session:
-            paths = {note.relative_path for note in session.exec(select(Note)).all()}
-        assert paths == {"index.md", "连接两篇笔记.md", "子目录/嵌入目标.md"}
+            notes = {note.relative_path: note for note in session.exec(select(Note)).all()}
+        # 隐藏文件 / 二进制（图片）不索引；其他可编辑文本进全文索引（不解析笔记语法）
+        assert set(notes) == {"index.md", "连接两篇笔记.md", "子目录/嵌入目标.md", "notes.txt"}
+        assert notes["notes.txt"].kind == "text"
+        with Session(manager.engine) as session:
+            source = notes["notes.txt"]
+            assert session.exec(select(Link).where(Link.source_id == source.id)).all() == []
+            assert session.exec(select(Tag).where(Tag.note_id == source.id)).all() == []
         assert all(not p.name.startswith(".") for p in manager.note_files())
 
     def test_database_can_be_deleted_and_rebuilt(
@@ -209,9 +213,9 @@ class TestIncremental:
     def test_invalid_targets_return_false(
         self, manager: IndexManager, vault: Path, tmp_path: Path
     ) -> None:
-        txt = _write(vault, "plain.txt", "[[不是笔记]] #标签")
+        image = _write(vault, "cover.png", "not an image")
         outside = _write(tmp_path, "outside.md", "[[库外]] #库外标签")
-        assert manager.index_file(txt) is False
+        assert manager.index_file(image) is False
         assert manager.index_file(outside) is False
         with Session(manager.engine) as session:
             assert session.exec(select(Note)).all() == []

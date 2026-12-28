@@ -28,6 +28,7 @@ from collections.abc import Sequence
 from cs_text_editor.html_image import split_html_image_display
 from cs_text_editor.models.document import BlockType, Line, Segment, SegType
 from cs_text_editor.text_align import ALIGN_GUTTER_W
+from cs_text_editor.utils.wiki_syntax import iter_wiki_pieces
 
 # 围栏岛屿块类型：自管理独立岛屿，不参与光标导航/合并/软换行
 # （CODE/MATH 走原生控件，TOC/TABLE 为占位单 vline；HR 走普通文本路径，可承载
@@ -45,10 +46,7 @@ def is_fence(line: Line) -> bool:
     return line.block_type in FENCE_BLOCK_TYPES
 
 
-
-def outer_whitespace_padding(
-    line_raw: str, segments: Sequence[Segment]
-) -> tuple[int, int] | None:
+def outer_whitespace_padding(line_raw: str, segments: Sequence[Segment]) -> tuple[int, int] | None:
     """段 raw 拼接相对 line.raw 仅缺首/尾空白时，返回 (首部剥离字符数, 尾部剥离字符数)。
 
     `parse_inline` 按既有语义剥离行首/行尾 ASCII 空白（不进入段树、渲染也不显示），
@@ -69,7 +67,7 @@ def outer_whitespace_padding(
         if idx < 0:
             return None
         lead = line_raw[:idx]
-        trail = line_raw[idx + len(joined):]
+        trail = line_raw[idx + len(joined) :]
         if not lead.strip() and not trail.strip():
             return (len(lead), len(trail))
         start = idx + 1
@@ -78,6 +76,7 @@ def outer_whitespace_padding(
 def line_raw(line: Line) -> str:
     """整行 Markdown 源码（line.raw 优先，回退段 raw 拼接）。"""
     return line.raw or "".join(s.raw for s in line.segments)
+
 
 # 块级前缀段（# / - / >）：渲染态透明、编辑态灰色
 PREFIX_SEGTYPES: tuple[SegType, ...] = (
@@ -151,9 +150,7 @@ def display_text(seg: Segment) -> str:
     return seg.text
 
 
-def _split_codespan_for_display(
-    raw: str, display: str
-) -> list[tuple[str, bool]]:
+def _split_codespan_for_display(raw: str, display: str) -> list[tuple[str, bool]]:
     """拆分行内代码段：返回 [(text, is_marker), ...]，各 piece 长度之和恒等于 raw。
 
     - 支持任意长度的反引号围栏（`` ``co`de`` ``）与 CommonMark 首尾填充空白
@@ -192,9 +189,7 @@ def _split_codespan_for_display(
     return pieces or [(raw, False)]
 
 
-def split_seg_for_display(
-    seg: Segment, cursor_local: int | None = None
-) -> list[tuple[str, bool]]:
+def split_seg_for_display(seg: Segment, cursor_local: int | None = None) -> list[tuple[str, bool]]:
     """把段拆成 [(text, is_marker), ...]，用于 Typora 式渲染态展示。
 
     is_marker=True 的部分在 Typora 模式下可透明/灰色切换；
@@ -211,6 +206,11 @@ def split_seg_for_display(
 
     t = seg.seg_type
 
+    if t == SegType.TEXT and not (seg.marks or ()):
+        # 纯文本段：按 Wiki 语法（[[链接]] / ![[嵌入]] / #标签）切分，
+        # 浏览态折叠括号等标记、保留可读文本；与像素测量共用同一份片段口径。
+        return [(piece.text, piece.hidden) for piece in iter_wiki_pieces(raw)]
+
     if t in PREFIX_SEGTYPES:
         return [(raw, True)]
 
@@ -226,7 +226,7 @@ def split_seg_for_display(
         if raw.startswith("[") and raw.endswith(")") and "](" in raw:
             idx = raw.index("](")
             text_part = raw[1:idx]
-            url_part = raw[idx + 2:-1]
+            url_part = raw[idx + 2 : -1]
             # 光标在段内时 URL 始终可见（编辑链接需看到完整语法，避免 URL 被折叠）
             # 与 pixel_layout 偏移测量一致（光标在段内时 measure_text_offsets 测完整 raw 含 URL）
             # cursor_local=None（偏移测量/选区高亮）：URL 作为 marker，由调用方决定是否渲染
@@ -242,7 +242,7 @@ def split_seg_for_display(
         if raw.startswith("![") and raw.endswith(")") and "](" in raw:
             idx = raw.index("](")
             alt_part = raw[2:idx]
-            url_part = raw[idx + 2:-1]
+            url_part = raw[idx + 2 : -1]
             return [("![", True), (alt_part, False), ("](", True), (url_part, True), (")", True)]
         return [(raw, False)]
 
@@ -252,8 +252,13 @@ def split_seg_for_display(
     if marks:
         prefix = "".join(_WRAP_CHAR[m] for m in marks)
         suffix = "".join(_WRAP_CHAR[m] for m in reversed(marks))
-        if prefix and raw.startswith(prefix) and raw.endswith(suffix) and len(raw) >= len(prefix) + len(suffix):
-            content = raw[len(prefix):len(raw) - len(suffix)] if suffix else raw[len(prefix):]
+        if (
+            prefix
+            and raw.startswith(prefix)
+            and raw.endswith(suffix)
+            and len(raw) >= len(prefix) + len(suffix)
+        ):
+            content = raw[len(prefix) : len(raw) - len(suffix)] if suffix else raw[len(prefix) :]
             return [(prefix, True), (content, False), (suffix, True)]
         return [(raw, False)]
 

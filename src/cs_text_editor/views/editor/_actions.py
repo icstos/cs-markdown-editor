@@ -14,6 +14,7 @@
 """
 
 from cs_text_editor.core.actions import EditorActions
+from cs_text_editor.views.editor._completion import completion_trigger
 from cs_text_editor.views.editor._contracts import ActionsEnv
 
 
@@ -135,6 +136,14 @@ def build_actions(ctx: ActionsEnv) -> EditorActions | None:
         # ---- 替换（搜索面板触发，作用于当前文档）----
         replace_match_in_doc=ctx.replace_match_in_doc,
         replace_all_in_doc=ctx.replace_all_in_doc,
+        # ---- 语法补全（[[笔记 / [[笔记#标题 / #标签）----
+        # 键盘是否被补全接管 == 弹层此刻是否真的可见（同一份可见性判定）：
+        # 弹层已隐藏（选区 / 光标离开语法 / 行失配）时 ↑/↓/Tab/Esc 立即交还编辑器
+        completion_active=completion_trigger(ctx) is not None,
+        completion_move=ctx.completion_move,
+        completion_pick=ctx.completion_pick,
+        completion_accept=ctx.completion_accept,
+        completion_cancel=ctx.completion_cancel,
     )
     ctx.nav_ref.current = actions
     return actions

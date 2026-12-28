@@ -221,6 +221,7 @@ def _outward_group(sel, calls: list[str]):
         set_focus_seq=_noop,
         set_outward_sel=lambda v: calls.append(f"set_outward_sel({v})"),
         suppress_blur=_Box(False),
+        cursor_focused_ref=_Box(True),
         undo_push_pending=_Box(False),
     )
     return build_outward(ctx), doc, clipboard

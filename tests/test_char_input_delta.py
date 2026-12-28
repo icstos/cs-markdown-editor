@@ -70,6 +70,7 @@ def _make_ctx(lines, cursor_li=0, cursor_off=0, session=None, **overrides):
         input_session_ref=FakeRef(session),
         secondary_cursors_ref=FakeRef([]),
         suppress_blur=FakeRef(False),
+        cursor_focused_ref=FakeRef(True),
         shift_pressed_ref=FakeRef(False),
         alt_pressed_ref=FakeRef(False),
         push_history=lambda: calls.append("push_history"),

@@ -55,6 +55,12 @@ def build_key(ctx: KeyEnv):
             if nk == "arrowdown":
                 ctx.table_nav_ref.current("down")
                 return
+        # 语法补全弹层：Esc 关闭。页面级 KeyDispatcher 之外的兜底通道 —— 若页面级
+        # 键盘事件被焦点域门控拦下（例如外部输入域 token 残留），组件级 KeyboardListener
+        # 仍能收到 Esc，弹层不至于关不掉。
+        if key == "escape" and ctx.completion is not None:
+            ctx.completion_cancel()
+            return
         # 多光标：Escape 清空所有副光标
         if key == "escape" and ctx.secondary_cursors_ref.current:
             ctx.clear_secondary_cursors()
@@ -98,12 +104,18 @@ def build_key(ctx: KeyEnv):
         if getattr(actions, "cursor_li", None) is None:
             return
         if (
-            (getattr(actions, "code_focus_ref", None) is not None
-             and actions.code_focus_ref.current is not None)
-            or (getattr(actions, "table_focus_ref", None) is not None
-                and actions.table_focus_ref.current is not None)
-            or (getattr(actions, "math_focus_ref", None) is not None
-                and actions.math_focus_ref.current is not None)
+            (
+                getattr(actions, "code_focus_ref", None) is not None
+                and actions.code_focus_ref.current is not None
+            )
+            or (
+                getattr(actions, "table_focus_ref", None) is not None
+                and actions.table_focus_ref.current is not None
+            )
+            or (
+                getattr(actions, "math_focus_ref", None) is not None
+                and actions.math_focus_ref.current is not None
+            )
         ):
             return
         shift = bool(ctx.shift_pressed_ref.current) if ctx.shift_pressed_ref else False

@@ -90,10 +90,14 @@ def _vline_signature(ctx, line, off: int) -> tuple[int, int] | None:
         _line_visual_layout,
         _line_wrap_width,
     )
+
     base = block_text_size(line.block_type, line.level, getattr(ctx, "body_font_size", 16))
     wrap_width = _line_wrap_width(line, getattr(ctx, "content_width", None))
     vlines = _line_visual_layout(
-        line, base, wrap_width, cursor_raw_offset=off,
+        line,
+        base,
+        wrap_width,
+        cursor_raw_offset=off,
         line_height=getattr(ctx, "line_height", 1.6),
     )
     vline = _find_vline_for_raw(vlines, off)
@@ -439,6 +443,8 @@ def build_cursor(ctx: CursorEnv):
         # 由 _do_paste_check 走 handle_paste 处理（单行/多行均统一路径）。
         if ctx.paste_in_progress_ref.current:
             return
+        # 正在往文档里输入 = 输入框此刻必然聚焦（兜底：聚焦事件丢失时补全也能恢复）
+        ctx.cursor_focused_ref.current = True
 
         # IME 翻倍修正（保留：Flet 同步 value 打断 IME 导致翻倍根因仍在）
         _last_val = (ctx.input_session_ref.current or {}).get("last_value", "")
@@ -512,11 +518,7 @@ def build_cursor(ctx: CursorEnv):
 
         # Delta 计算：公共前缀后的 removed/inserted
         cp = 0
-        while (
-            cp < len(old_value)
-            and cp < len(new_value)
-            and old_value[cp] == new_value[cp]
-        ):
+        while cp < len(old_value) and cp < len(new_value) and old_value[cp] == new_value[cp]:
             cp += 1
         removed = old_value[cp:]  # 被删除部分
         inserted = new_value[cp:]  # 被插入部分
@@ -896,20 +898,14 @@ def build_cursor(ctx: CursorEnv):
             # 若 handle_char_input 已同步（last_value==value），delta 无变化不会重复裁剪。
             # push_history 之前执行：未上屏 composing 不应进入撤销栈（undo 不恢复废字符）。
             _sess = ctx.input_session_ref.current
-            if (
-                _sess is not None
-                and _sess.get("li") == li
-                and _sess.get("start_off", -1) >= 0
-            ):
+            if _sess is not None and _sess.get("li") == li and _sess.get("start_off", -1) >= 0:
                 _lv = _sess.get("last_value", "")
                 if _lv and _lv != value:
                     _so = _sess["start_off"]
                     _raw = _line_raw(line)
                     # delta 计算：公共前缀后的 removed/inserted
                     _cp = 0
-                    while (
-                        _cp < len(_lv) and _cp < len(value) and _lv[_cp] == value[_cp]
-                    ):
+                    while _cp < len(_lv) and _cp < len(value) and _lv[_cp] == value[_cp]:
                         _cp += 1
                     _removed = _lv[_cp:]
                     _inserted = value[_cp:]
@@ -944,11 +940,7 @@ def build_cursor(ctx: CursorEnv):
         if override_off is not None:
             off = max(0, min(override_off, len(raw)))
         else:
-            off = (
-                ctx.cursor_ref.current.base
-                if ctx.cursor_ref.current
-                else ctx.cursor_off
-            )
+            off = ctx.cursor_ref.current.base if ctx.cursor_ref.current else ctx.cursor_off
             # 行内选区：先删除选区内容（与换行合并为一个撤销操作）
             if (
                 ctx.cursor_ref.current
@@ -1099,9 +1091,7 @@ def build_cursor(ctx: CursorEnv):
                 ctx.set_nav_seq(ctx.nav_seq + 1)
                 _set_cursor(li, 0)
                 return
-            if line.block_type == BlockType.LIST_O and _RE_O_PREFIX.match(
-                before.rstrip()
-            ):
+            if line.block_type == BlockType.LIST_O and _RE_O_PREFIX.match(before.rstrip()):
                 ctx.clear_secondary_cursors()
                 _reparse_atomic(line, after.lstrip())
                 ctx.mark_dirty()

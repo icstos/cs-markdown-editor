@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from cs_markdown_editor.core.history import EditHistory, EditorSnapshot, LineEditSnapshot
+from cs_text_editor.core.history import EditHistory, EditorSnapshot, LineEditSnapshot
 
 
 # ---------------- 快照构造助手 ----------------

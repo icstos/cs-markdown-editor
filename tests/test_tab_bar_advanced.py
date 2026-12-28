@@ -27,9 +27,9 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.app import _tab_helpers as tab_helpers
-from cs_markdown_editor.views import tab_bar as tb
-from cs_markdown_editor.views.tab_bar import TabBar
+from cs_text_editor.app import _tab_helpers as tab_helpers
+from cs_text_editor.views import tab_bar as tb
+from cs_text_editor.views.tab_bar import TabBar
 from tests.harness import RenderHarness, walk
 
 

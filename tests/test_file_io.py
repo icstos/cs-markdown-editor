@@ -12,8 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from cs_markdown_editor.services import file_ops
-from cs_markdown_editor.services.file_io import read_text, write_text
+from cs_text_editor.services import file_ops
+from cs_text_editor.services.file_io import read_text, write_text
 
 
 # ---------------- file_io ----------------

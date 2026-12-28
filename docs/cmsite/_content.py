@@ -30,9 +30,9 @@ from dataclasses import dataclass, field
 # 产品标识（静态回退值；运行时由 __init__.inject_runtime_facts 覆盖版本号）
 # ---------------------------------------------------------------------------
 
-APP_NAME = "CS Markdown Editor"
-APP_SUBTITLE = "写 Markdown，像写文档一样"
-APP_TAGLINE = "Typora 风格的桌面 Markdown 编辑器"
+APP_NAME = "CS Text Editor"
+APP_SUBTITLE = "Markdown、代码与通用文本，一个编辑器搞定"
+APP_TAGLINE = "面向 Markdown、代码与通用文本的所见即所得桌面编辑器"
 APP_LICENSE = "MIT"
 APP_AUTHOR = "CSTOS"
 APP_COMPANY = "ShawnChen"
@@ -51,8 +51,9 @@ START_THEME: str = "light"
 START_SIZE: tuple[int, int] = (1280, 860)
 
 HERO_LEAD = (
-    "文档一直是排好版的样子，光标浮在文字上。"
+    "Markdown 文档一直是排好版的样子，光标浮在文字上；"
     "敲下的字立刻变成结果，没有预览按钮，也没有左右分栏。"
+    "切到代码或纯文本，语法高亮铺满编辑区，编码与换行原样保留。"
 )
 HERO_NOTE = "Python + Flet · 本地运行 · 不联网"
 
@@ -398,8 +399,8 @@ TECH_STACK: tuple[TechItem, ...] = (
     TechItem("Python", ">= 3.12", "用到 StrEnum 与 PEP 695 语法"),
 )
 
-INSTALL_CMD = """git clone <repo> cs-markdown-editor
-cd cs-markdown-editor
+INSTALL_CMD = """git clone <repo> cs-text-editor
+cd cs-text-editor
 
 # 方式一：按 pyproject.toml 装成可编辑包（推荐）
 pip install -e .
@@ -453,7 +454,7 @@ DOCS: tuple[DocEntry, ...] = (
                     ("Python", "≥ 3.12（用到 StrEnum 与 PEP 695）"),
                     ("平台", "Windows 10/11 优先，不需要编译原生扩展"),
                     ("依赖", "7 个运行时依赖，都有现成 wheel"),
-                    ("入口", "`python main.py`，或装好后的 `cs-markdown-editor`"),
+                    ("入口", "`python main.py`，或装好后的 `cs-text-editor`"),
                 ),
             ),
             DocBlock("code", INSTALL_CMD),
@@ -518,8 +519,8 @@ DOCS: tuple[DocEntry, ...] = (
             ),
             DocBlock(
                 "note",
-                "排查问题时先看两个环境变量：`CS_MD_LOG_DIR` 与 "
-                "`CS_MD_LOG_LEVEL`，它们优先于配置文件。",
+                "排查问题时先看两个环境变量：`CS_TEXT_LOG_DIR` 与 "
+                "`CS_TEXT_LOG_LEVEL`，它们优先于配置文件。",
             ),
         ),
     ),
@@ -536,7 +537,7 @@ DOCS: tuple[DocEntry, ...] = (
         (
             DocBlock(
                 "code",
-                """cs-markdown-editor/
+                """cs-text-editor/
 ├── main.py                入口：日志 → 字体 → 主题 → page.render(App)
 ├── styles.py              配色、段样式、标题字阶、间距 token
 ├── app/                   应用层：状态容器 + 控制器

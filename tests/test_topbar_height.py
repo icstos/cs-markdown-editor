@@ -32,10 +32,10 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.styles import TOPBAR_H, get_colors
-from cs_markdown_editor.views.outline_panel import OutlineFocus, OutlinePanel
-from cs_markdown_editor.views.tab_bar import TabBar
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.styles import TOPBAR_H, get_colors
+from cs_text_editor.views.outline_panel import OutlineFocus, OutlinePanel
+from cs_text_editor.views.tab_bar import TabBar
 from tests.harness import RenderHarness
 
 C = get_colors(ft.ThemeMode.LIGHT)

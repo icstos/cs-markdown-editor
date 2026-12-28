@@ -2,7 +2,7 @@
 
 ## 1. 项目核心定义
 
-- **定位**：对标 Typora 的光标级所见即所得（WYSIWYG）Markdown 桌面编辑器。核心能力：Stack 双层架构（底层渲染层 + 顶层透明 TextField 光标层）、像素级光标对齐（原生 OpenType 整形）、IME 友好输入、软换行 2D 视觉行布局、多文档标签、文件对比 diff、拆分编辑器（左右独立标签组，同文件副本共享 document 实时同步）、侧边栏文件树（.lnk 快捷方式支持 + 外部变化实时监测）/大纲/搜索、快捷键自定义、自动保存与崩溃恢复。
+- **定位**：面向 Markdown、代码与通用文本的桌面编辑器（CS Text Editor）。Markdown 对标 Typora 的光标级所见即所得（WYSIWYG）体验；代码与纯文本文件按扩展名自动语法高亮、铺满编辑区，保留原编码与原换行。核心能力：Stack 双层架构（底层渲染层 + 顶层透明 TextField 光标层）、像素级光标对齐（原生 OpenType 整形）、IME 友好输入、软换行 2D 视觉行布局、多文档标签、文件对比 diff、拆分编辑器（左右独立标签组，同文件副本共享 document 实时同步）、侧边栏文件树（.lnk 快捷方式支持 + 外部变化实时监测）/大纲/搜索、快捷键自定义、自动保存与崩溃恢复、Git 版本管理。
 - **技术栈与版本**：
   - Python ≥ 3.12（`requires-python`，模型层用 `StrEnum`）
   - **cs-ui ≥ 1.2.1，< 1.3**（唯一 UI 依赖；它自带受版本约束的 flet 1.2.x。声明式原语 `@ui.component` + `use_state`/`use_effect` + `@ui.observable`/`@ui.memo`，启动 `ui.run(main)` + `page.render(App)`；`ui.DataTable` 的滚动模式已并入原独立表格扩展引擎，表格不再有独立依赖）
@@ -22,7 +22,7 @@
 
 | 任务场景 | 对应代码目录/核心文件 | 必须前置阅读的文档 |
 |---|---|---|
-| 入口/窗口/主题/字体变更 | `main.py`、`src/cs_markdown_editor/bootstrap.py`、`src/cs_markdown_editor/app/__init__.py` | `README.md` |
+| 入口/窗口/主题/字体变更 | `main.py`、`src/cs_text_editor/bootstrap.py`、`src/cs_text_editor/app/__init__.py` | `README.md` |
 | 架构分层调整/大重构 | `app/`、`views/editor/`、`core/` | `.trae/documents/架构重构收尾计划-最终版.md`、`.trae/documents/重构架构说明书.md`、`README.md`「架构设计」 |
 | 光标/IME 输入体验修改 | `views/editor/_cursor.py`、`views/cursor_layer.py`、`views/editor/_focus.py` | `.trae/documents/fix-stack-overlay-bugs.md`、`.trae/documents/input-layer-simplification-plan.md`、`.trae/documents/stack-cursor-refactor-plan.md` |
 | 光标导航（方向键/Home/End/翻页/记忆列） | `views/editor/_navigation.py`、`views/key_bindings.py` | `.trae/documents/cursor-selection-system-refinement.md` |
@@ -71,14 +71,14 @@
 
 **分层依赖顺序（上层 → 下层，禁止反向）**：
 
-1. `main.py` — 启动引导（sys.path）；实现见 `src/cs_markdown_editor/bootstrap.py`：字体/主题（交给 cs-ui）、`page.render(App)`
-2. `src/cs_markdown_editor/app/` — App 组件层（`AppContext` 状态容器 + 控制器模式）：唯一持有 `page` 全局操作权的层（`page.on_keyboard_event` 绑定、`page.theme_mode` 同步写入、对话框/overlay 挂载）
-3. `src/cs_markdown_editor/views/` — 声明式视图层：`views/editor/`（MarkdownEditor 根组件包，`EditorContext` + 工厂模式，约 20 个 `_*.py` 工厂模块）+ 顶层视图组件（`sidebar.py`/`tab_bar.py`/`line_view.py`/`rendered_line.py`/`cursor_layer.py`/`pixel_layout.py`/`segment_view.py`/`key_bindings.py` 等）
-4. `src/cs_markdown_editor/core/` — 编辑器核心状态契约：`actions.py`（EditorActions dataclass，editor → App/key_bindings 动作契约）、`cursor.py`（CursorState）、`history.py`（EditHistory）
-5. `src/cs_markdown_editor/parser/` — Markdown 解析层（包内单向 DAG：`_engine` ← `inline` ← `block` ← `reparse` ← `selection`；`serialize` ← `_engine`）
-6. `src/cs_markdown_editor/models/` — 数据模型层（`@ft.observable`：Segment/Line/Document 三级状态）
-7. `src/cs_markdown_editor/services/` — 业务逻辑层（shortcuts/file_io/backup/recovery/export/file_ops/clipboard_html 等）
-8. `src/cs_markdown_editor/utils/` — 通用工具层（`segment_helpers`/`text_layout`/`font_shaper`/`image_size`/`table_helpers`/`file_helpers`，**无任何项目内依赖、零第三方库**）
+1. `main.py` — 启动引导（sys.path）；实现见 `src/cs_text_editor/bootstrap.py`：字体/主题（交给 cs-ui）、`page.render(App)`
+2. `src/cs_text_editor/app/` — App 组件层（`AppContext` 状态容器 + 控制器模式）：唯一持有 `page` 全局操作权的层（`page.on_keyboard_event` 绑定、`page.theme_mode` 同步写入、对话框/overlay 挂载）
+3. `src/cs_text_editor/views/` — 声明式视图层：`views/editor/`（MarkdownEditor 根组件包，`EditorContext` + 工厂模式，约 20 个 `_*.py` 工厂模块）+ 顶层视图组件（`sidebar.py`/`tab_bar.py`/`line_view.py`/`rendered_line.py`/`cursor_layer.py`/`pixel_layout.py`/`segment_view.py`/`key_bindings.py` 等）
+4. `src/cs_text_editor/core/` — 编辑器核心状态契约：`actions.py`（EditorActions dataclass，editor → App/key_bindings 动作契约）、`cursor.py`（CursorState）、`history.py`（EditHistory）
+5. `src/cs_text_editor/parser/` — Markdown 解析层（包内单向 DAG：`_engine` ← `inline` ← `block` ← `reparse` ← `selection`；`serialize` ← `_engine`）
+6. `src/cs_text_editor/models/` — 数据模型层（`@ft.observable`：Segment/Line/Document 三级状态）
+7. `src/cs_text_editor/services/` — 业务逻辑层（shortcuts/file_io/backup/recovery/export/file_ops/clipboard_html 等）
+8. `src/cs_text_editor/utils/` — 通用工具层（`segment_helpers`/`text_layout`/`font_shaper`/`image_size`/`table_helpers`/`file_helpers`，**无任何项目内依赖、零第三方库**）
 9. `config/` — 配置层（DEFAULT_SETTINGS/load/save 深合并）+ `styles.py`（主题配色与排版常量，根目录）
 
 **禁止的调用规则**：
@@ -245,7 +245,7 @@
   `config/app_meta.py`（唯一来源）。后果：外链或版本改了但某个入口忘了改，两处静默漂移，
   没有任何测试能发现不一致。
 
-- 禁止延迟 `utils.log.setup()` 的安装位置：必须在 `src/cs_markdown_editor/bootstrap.py` 顶部、**早于 `import ui` / `import app`** 执行（`LOG = setup()`）。这是「最早安装」原则——项目自己的模块在导入期就可能抛异常，日志装晚了这些异常就没有任何痕迹。后果：启动即崩时零现场，只能靠逐段注释代码二分。
+- 禁止延迟 `utils.log.setup()` 的安装位置：必须在 `src/cs_text_editor/bootstrap.py` 顶部、**早于 `import ui` / `import app`** 执行（`LOG = setup()`）。这是「最早安装」原则——项目自己的模块在导入期就可能抛异常，日志装晚了这些异常就没有任何痕迹。后果：启动即崩时零现场，只能靠逐段注释代码二分。
 - 禁止移除 `utils/log.py::attach_flet` 对 `page.run_task` 的异常现场包装（`_instrument_run_task` / `_report_task_failure`）：flet 的 `page.run_task` 把协程异常 **re-raise 在 `concurrent.futures` 的完成回调里**（该模块只打一行 ERROR，既不写现场文件、logger 名字也不含 crash），而这是本项目最常用的异步入口（打开/保存/导出/自动保存全走它）。后果：所有 `page.run_task` 内的异常重新退化成「只有一行日志、无线索」。
 - 禁止在热路径（逐字符输入 / 每行渲染 / 滚动回调 / 光标移动）打重活日志：日志虽走 `QueueHandler` 入队（写盘在后台线程、调用方 O(1)），但**入队之前的参数求值在调用方线程执行**。因此热路径禁止 `log.debug(f"...")` 形式的 f-string（**无条件先求值**，即使级别过滤掉了也白算）、禁止 `repr(document)` / `json.dumps(...)` 这类为了打日志而遍历大对象、禁止逐行/逐段打日志。需要时用惰性参数形式 `log.debug("x=%s", x)`，并只在排查期临时调 `DEBUG`。
 
@@ -297,7 +297,7 @@
    `page.on_keyboard_event` 派发按键、驱动 effect 与重渲染。这是覆盖「组件装配
    断链 / 回调丢失 / 快捷键失效」的唯一自动化手段，改动 `app/`、`views/` 装配层
    后必须跑通。
-4. **核心功能主流程验证**（GUI 冒烟，`python main.py` 或入口命令 `cs-markdown-editor`）：
+4. **核心功能主流程验证**（GUI 冒烟，`python main.py` 或入口命令 `cs-text-editor`）：
    - 打开/新建 `.md` → 中文 IME 连续输入（不丢字、光标不跳）→ 行内格式 Toggle（Ctrl+B 两次包裹/取消）→ Backspace 行首合并 / Delete 行尾合并
    - Ctrl+Z/Ctrl+Y 撤销重做 → Ctrl+S 保存落盘 → Ctrl+\ 拆分视口 → 侧边栏文件树右键/拖拽 → Alt+Z 软换行下长行光标上下移动
    - 亮/暗主题切换后代码块高亮联动、`settings.json` 写入合法
@@ -312,7 +312,7 @@
 **先记住一句话**：定位异常不需要猜，去看 `logs/` 下的现场文件；拿不准实际路径就用
 `python -c "from utils.log import log_file; print(log_file())"` 问日志自己。
 
-**日志位置解析顺序**（`utils/log.py::setup()`）：环境变量 `CS_MD_LOG_DIR` >
+**日志位置解析顺序**（`utils/log.py::setup()`）：环境变量 `CS_TEXT_LOG_DIR` >
 开发态（项目内 `logs/`，由 `pyproject.toml` + `.git` 存在与否判定）> 平台标准目录。
 启动时 `logs/app.log` 首行即**会话头**（会话 id / 应用与 cs-ui / Python / flet 版本 /
 pid / cwd / 实际日志路径 / 级别），任何一条日志都能据此回连到具体是哪次运行。
@@ -362,7 +362,7 @@ py -3.12 .workbuddy/probe/runtime_health_mutation_check.py  # 15 条护栏变异
   一笔「界面已恢复（约 X s）」。同一次卡顿只出一次现场（不刷屏）。
 
 **级别开关**：设置项 `settings.json` 的 `log_level`（默认 `INFO`，改后重启生效）；
-环境变量 `CS_MD_LOG_LEVEL` **优先于**设置项。排查卡顿/时序问题时临时调 `DEBUG`。
+环境变量 `CS_TEXT_LOG_LEVEL` **优先于**设置项。排查卡顿/时序问题时临时调 `DEBUG`。
 
 **加日志的姿势**：`from utils import log as ulog` 会拿到模块级 logger；
 新增模块统一 `log = logging.getLogger(__name__)`；异常留痕优先

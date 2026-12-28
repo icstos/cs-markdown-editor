@@ -20,18 +20,18 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.styles import FONT_MAIN
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.utils.text_layout import measure_text_width
-from cs_markdown_editor.views._editor_helpers import (
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.styles import FONT_MAIN
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.utils.text_layout import measure_text_width
+from cs_text_editor.views._editor_helpers import (
     _blank_line_selected,
     _build_highlight_map,
     _outward_eol_selected,
 )
-from cs_markdown_editor.views.line_view import LineView
-from cs_markdown_editor.views.pixel_layout import _line_raw_offsets_x
-from cs_markdown_editor.views.segment_view import selection_highlight_bg
+from cs_text_editor.views.line_view import LineView
+from cs_text_editor.views.pixel_layout import _line_raw_offsets_x
+from cs_text_editor.views.segment_view import selection_highlight_bg
 from tests.harness import RenderHarness
 
 MD = "first\n\nsecond\n   \nlast"

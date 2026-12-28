@@ -18,9 +18,9 @@ from pathlib import Path
 
 import ui
 
-from cs_markdown_editor.styles import FONT_MAIN, FONT_MAIN_FALLBACK
-from cs_markdown_editor.views import _widgets
-from cs_markdown_editor.views._menu_items import (
+from cs_text_editor.styles import FONT_MAIN, FONT_MAIN_FALLBACK
+from cs_text_editor.views import _widgets
+from cs_text_editor.views._menu_items import (
     ICON_GAP,
     ICON_SIZE,
     ITEM_CONTENT_WIDTH,
@@ -39,7 +39,7 @@ from cs_markdown_editor.views._menu_items import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-VIEWS = ROOT / "src" / "cs_markdown_editor" / "views"
+VIEWS = ROOT / "src" / "cs_text_editor" / "views"
 
 
 def _row_text(item) -> ui.Text:
@@ -166,7 +166,7 @@ def test_popup_menu_theme_mirrors_tab_menu_panel():
     Radius.MD。文件树 / 表格 / 图片等原生 ContextMenu 不给主题就落到 Material
     默认（灰底方角无描边）——两套菜单并排像两个软件。
     """
-    from cs_markdown_editor.styles import MENU_PANEL_PAD, Radius, popup_menu_theme
+    from cs_text_editor.styles import MENU_PANEL_PAD, Radius, popup_menu_theme
 
     t = popup_menu_theme()
     assert t.color == ui.Colors.SURFACE_CONTAINER_LOWEST
@@ -203,7 +203,7 @@ def test_popup_menu_theme_is_wired_into_page_themes():
             hits.append(path.name)
     assert not hits, f"PopupMenuTheme 在别处被就地构造：{hits}"
 
-    boot = (root / "src" / "cs_markdown_editor" / "bootstrap.py").read_text(encoding="utf-8")
+    boot = (root / "src" / "cs_text_editor" / "bootstrap.py").read_text(encoding="utf-8")
     assert boot.count("popup_menu_theme=popup_menu_theme()") == 2, (
         "page.theme 与 page.dark_theme 都要装上 popup_menu_theme"
     )
@@ -269,7 +269,7 @@ def test_blank_area_menu_is_compact():
 
 def test_git_more_menu_is_compact():
     """Git 面板 ⋯ 菜单（PopupMenuButton）：同样走工厂比例。"""
-    from cs_markdown_editor.views.git_panel import _more_menu
+    from cs_text_editor.views.git_panel import _more_menu
 
     actions = {
         "undo_commit": lambda: None,
@@ -297,7 +297,7 @@ def test_overlay_menu_panel_mirrors_tab_menu_metrics():
 
     行高 32 / 分隔 8 与原生菜单共用同一批条目工厂（行高按条目实际高度累加）。
     """
-    from cs_markdown_editor.styles import Radius
+    from cs_text_editor.styles import Radius
 
     items = [
         menu_item("打开", icon=ui.Icons.OPEN_IN_NEW, on_click=lambda e: None),

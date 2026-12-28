@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from cs_markdown_editor.core.cursor import CursorState
+from cs_text_editor.core.cursor import CursorState
 
 
 # ---------------- 默认值 ----------------

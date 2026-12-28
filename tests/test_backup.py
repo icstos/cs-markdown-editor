@@ -21,10 +21,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from cs_markdown_editor.services import backup as bk
-from cs_markdown_editor.services import file_io as fio
-from cs_markdown_editor.services import recovery as rc
-from cs_markdown_editor.services.file_io import read_text, write_text, write_text_atomic
+from cs_text_editor.services import backup as bk
+from cs_text_editor.services import file_io as fio
+from cs_text_editor.services import recovery as rc
+from cs_text_editor.services.file_io import read_text, write_text, write_text_atomic
 
 # ---------------------------------------------------------------------------
 # 辅助工厂
@@ -160,7 +160,7 @@ class TestWriteTextAtomic:
             calls.append((src, dst))
             return orig_replace(src, dst)
 
-        monkeypatch.setattr("cs_markdown_editor.services.file_io.os.replace", _spy)
+        monkeypatch.setattr("cs_text_editor.services.file_io.os.replace", _spy)
         write_text_atomic(str(p), "content")
         assert len(calls) == 1
         assert calls[0][1] == str(p)

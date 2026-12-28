@@ -28,11 +28,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ui import ft
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.models.document import BlockType, new_line
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views._row_cache import RowCache
+import cs_text_editor.config.settings as cs
+from cs_text_editor.models.document import BlockType, new_line
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.views._row_cache import RowCache
 from tests.harness import RenderHarness
 
 _SANDBOX = Path(__file__).resolve().parent / ".line-identity-sandbox"
@@ -141,7 +141,7 @@ def test_in_place_line_mutation_still_refreshes_the_row():
     `@ui.observable`（flet 会把 dirty 的组件重新渲染）——复用的是**对象**，
     不是"冻结的快照"。这条用例守的就是这个区别。
     """
-    from cs_markdown_editor.views.line_view import LineView
+    from cs_text_editor.views.line_view import LineView
     from tests.harness import walk
 
     doc = parse_markdown("- [ ] 待办事项")
@@ -192,7 +192,7 @@ def app_harness(monkeypatch):
     settings_path = _SANDBOX / "settings.json"
     settings_path.unlink(missing_ok=True)
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(settings_path))
-    import cs_markdown_editor.app as app_mod
+    import cs_text_editor.app as app_mod
 
     monkeypatch.setattr(app_mod, "SAMPLE_MD", _SAMPLE)
 
@@ -308,7 +308,7 @@ def test_clicks_report_the_row_current_line_number(app_harness):
     用户看到的就是"点击跳错行"，而且只在"上方插入过一行"时复现。
     这里用"点完之后谁变成激活行"来验收：端到端口径，不依赖回调内部实现。
     """
-    from cs_markdown_editor.views._block_frame import line_key
+    from cs_text_editor.views._block_frame import line_key
     from tests._flet_internals import _context_page
     from tests.harness import walk
 
@@ -366,7 +366,7 @@ def test_toc_entries_only_reach_the_toc_row(app_harness):
 
 def test_row_keys_are_line_identity_not_position(app_harness):
     """行控件 key = `line-{行身份}`：插入一行只会多出一个 key，其余 key 不变。"""
-    from cs_markdown_editor.views._block_frame import line_key
+    from cs_text_editor.views._block_frame import line_key
 
     h, ctx = app_harness
     before = {line_key(ln) for ln in ctx.document.lines[:160]}

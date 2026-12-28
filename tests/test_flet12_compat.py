@@ -23,10 +23,10 @@ from pathlib import Path
 import pytest
 from ui import ft
 
-from cs_markdown_editor.views._combo import combo, extract_printable_char
+from cs_text_editor.views._combo import combo, extract_printable_char
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src" / "cs_markdown_editor"
+SRC = ROOT / "src" / "cs_text_editor"
 
 #: flet 1.2 起弃用（1.3.0 删除）的 FormFieldControl 边框字段。
 _DEPRECATED_BORDER_KWARGS = frozenset(

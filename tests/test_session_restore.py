@@ -26,18 +26,18 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.app import App
-from cs_markdown_editor.app._render import _anchor_line
-from cs_markdown_editor.app._session_controller import (
+import cs_text_editor.config.settings as cs
+from cs_text_editor.app import App
+from cs_text_editor.app._render import _anchor_line
+from cs_text_editor.app._session_controller import (
     STARTUP_SESSION_LEFT,
     STARTUP_SESSION_RIGHT,
     StartupSession,
     build_session_controller,
     plan_startup_session,
 )
-from cs_markdown_editor.app._settings_controller import build_settings_controller
-from cs_markdown_editor.services.session import (
+from cs_text_editor.app._settings_controller import build_settings_controller
+from cs_text_editor.services.session import (
     SESSION_VERSION,
     RestorePlan,
     build_snapshot,
@@ -660,8 +660,8 @@ def test_behavior_settings_tab_renders_restore_session_switch(sandbox_settings):
     """设置面板「行为」页提供会话恢复开关（默认开启 → 开关为 True）。"""
     from ui import ft
 
-    from cs_markdown_editor.services.shortcuts import ShortcutManager
-    from cs_markdown_editor.views import settings_dialog as sd
+    from cs_text_editor.services.shortcuts import ShortcutManager
+    from cs_text_editor.views import settings_dialog as sd
 
     settings = dict(cs.DEFAULT_SETTINGS)
     mgr = ShortcutManager(settings, lambda k, v: None)

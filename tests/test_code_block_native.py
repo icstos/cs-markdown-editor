@@ -54,13 +54,13 @@ from tests._flet_internals import patch_dataclass
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.models.document import BlockType
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.styles import FONT_MONO, Spacing, get_colors
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views import _block_frame
-from cs_markdown_editor.views import code_block as blk
-from cs_markdown_editor.views import line_view as lv
+from cs_text_editor.models.document import BlockType
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.styles import FONT_MONO, Spacing, get_colors
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.views import _block_frame
+from cs_text_editor.views import code_block as blk
+from cs_text_editor.views import line_view as lv
 from tests.harness import RenderHarness, walk
 
 # 含空行、缩进、字符串，覆盖"空行行盒高度"与多类语义色
@@ -73,7 +73,7 @@ PARSED_CODE = parse_markdown(FENCE).lines[0].segments[0].text
 LOGICAL_LINES = PARSED_CODE.split("\n")
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src" / "cs_markdown_editor"
+SRC = ROOT / "src" / "cs_text_editor"
 # 夹具给代码块的内容宽度（渲染参数）。点击定位的折行宽度必须由它减去实测内边距推出，
 # 故提为常量：改这里就等于改夹具的画布宽度。
 _CONTENT_WIDTH = 800.0

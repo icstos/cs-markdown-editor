@@ -29,9 +29,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.app as app_mod
-import cs_markdown_editor.app._file_io_ops as fio
-from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
+import cs_text_editor.app as app_mod
+import cs_text_editor.app._file_io_ops as fio
+from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 
 _MAIN = threading.main_thread()
 
@@ -244,7 +244,7 @@ def test_export_runs_off_main_thread(tmp_path, monkeypatch, fmt):
 
 def test_status_counts_computed_off_main_thread(tmp_path, monkeypatch):
     """字数统计（serialize + 全文正则）在后台线程计算，不阻塞事件循环。"""
-    import cs_markdown_editor.config.settings as cs
+    import cs_text_editor.config.settings as cs
     from tests.harness import RenderHarness
 
     cs.SETTINGS_PATH = str(tmp_path / "settings.json")

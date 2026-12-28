@@ -14,10 +14,10 @@ import threading
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from cs_markdown_editor.services import backup as bk
-from cs_markdown_editor.services import shortcut
-from cs_markdown_editor.utils import log as ulog
-from cs_markdown_editor.utils import text_layout
+from cs_text_editor.services import backup as bk
+from cs_text_editor.services import shortcut
+from cs_text_editor.utils import log as ulog
+from cs_text_editor.utils import text_layout
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -104,7 +104,7 @@ def test_read_backup_header_is_conservative_when_truncated(tmp_path):
 
 def test_backup_loop_offloads_cleanup_from_event_loop():
     """定时清理必须走后台线程；同步执行会再次卡死主线程。"""
-    source = (ROOT / "src/cs_markdown_editor/app/_backup_controller.py").read_text(encoding="utf-8")
+    source = (ROOT / "src/cs_text_editor/app/_backup_controller.py").read_text(encoding="utf-8")
     assert "await asyncio.to_thread(cleanup_old_backups, ctx.settings)" in source, (
         "定时清理必须卸载到后台线程"
     )
@@ -119,7 +119,7 @@ def test_backup_loop_offloads_full_backup_from_event_loop():
     默认每 10 分钟一次，但大文档单轮可达数百毫秒——留在主线程就是周期性卡顿，
     且会与「用户此刻正在输入」撞车。与清理同理必须 `to_thread` + `inflight=False`。
     """
-    source = (ROOT / "src/cs_markdown_editor/app/_backup_controller.py").read_text(encoding="utf-8")
+    source = (ROOT / "src/cs_text_editor/app/_backup_controller.py").read_text(encoding="utf-8")
     assert "await asyncio.to_thread(_backup_all_tabs)" in source, (
         "定时全量备份必须卸载到后台线程"
     )
@@ -127,7 +127,7 @@ def test_backup_loop_offloads_full_backup_from_event_loop():
 
 def test_image_io_offloaded_from_event_loop():
     """远程图片的 urlopen 最长 10s，不得在事件循环线程直接执行。"""
-    source = (ROOT / "src/cs_markdown_editor/views/editor/_image.py").read_text(encoding="utf-8")
+    source = (ROOT / "src/cs_text_editor/views/editor/_image.py").read_text(encoding="utf-8")
     assert source.count("await asyncio.to_thread(_fetch_image_bytes") == 2
     assert "await asyncio.to_thread(_write)" in source
 
@@ -191,11 +191,11 @@ def test_char_width_cache_is_bounded(monkeypatch):
 def test_user_visible_failures_leave_a_log_record():
     """UI 只说「失败」不够：用户可见的失败必须同时留一条带堆栈的日志。"""
     checks = (
-        ("src/cs_markdown_editor/app/_git_controller.py", 'log.warning("Git 操作失败 op=%s", op, exc_info=err)'),
-        ("src/cs_markdown_editor/app/_file_dialogs.py", 'log.debug("复制路径到剪贴板失败 path=%s", path, exc_info=True)'),
-        ("src/cs_markdown_editor/services/recovery.py", 'log.debug("写会话哨兵失败'),
-        ("src/cs_markdown_editor/services/recovery.py", 'log.debug("会话哨兵读取/解析失败'),
-        ("src/cs_markdown_editor/views/editor/_image.py", 'log.warning("图片另存为写盘失败'),
+        ("src/cs_text_editor/app/_git_controller.py", 'log.warning("Git 操作失败 op=%s", op, exc_info=err)'),
+        ("src/cs_text_editor/app/_file_dialogs.py", 'log.debug("复制路径到剪贴板失败 path=%s", path, exc_info=True)'),
+        ("src/cs_text_editor/services/recovery.py", 'log.debug("写会话哨兵失败'),
+        ("src/cs_text_editor/services/recovery.py", 'log.debug("会话哨兵读取/解析失败'),
+        ("src/cs_text_editor/views/editor/_image.py", 'log.warning("图片另存为写盘失败'),
     )
     for rel, needle in checks:
         source = (ROOT / rel).read_text(encoding="utf-8")

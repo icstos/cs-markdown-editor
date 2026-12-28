@@ -16,8 +16,8 @@ import types
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
-from cs_markdown_editor.views.editor._replace import build_replace
+from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
+from cs_text_editor.views.editor._replace import build_replace
 
 
 class FakeRef:

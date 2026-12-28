@@ -24,11 +24,11 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views import _spans
-from cs_markdown_editor.views.line_view import LineView
-from cs_markdown_editor.views.segment_view import (
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.views import _spans
+from cs_text_editor.views.line_view import LineView
+from cs_text_editor.views.segment_view import (
     SCRIPT_SPAN_SUBSCRIPT,
     SCRIPT_SPAN_SUPERSCRIPT,
     raw_to_visible_spans,
@@ -139,8 +139,8 @@ def test_overlay_x_position_matches_prefix_width() -> None:
     """叠层横向位置 = 前缀文本实测宽度（与光标/命中测量同源）。"""
     tree = _render_line("X^2^")
     sup = _script_overlays(tree)[SCRIPT_SPAN_SUPERSCRIPT][0]
-    from cs_markdown_editor.styles import FONT_MAIN
-    from cs_markdown_editor.utils.text_layout import measure_text_width
+    from cs_text_editor.styles import FONT_MAIN
+    from cs_text_editor.utils.text_layout import measure_text_width
 
     assert float(sup.left) == pytest.approx(measure_text_width("X", FONT_MAIN, 16), abs=0.01)
 
@@ -165,7 +165,7 @@ def test_slice_and_style_transforms_preserve_script_data() -> None:
     checked = _spans.apply_checked_style([sup])
     assert getattr(checked[0], "data", None) == SCRIPT_SPAN_SUPERSCRIPT
     r2f = _spans.build_raw_to_flat_map(line, cursor_off=None)
-    from cs_markdown_editor.views.pixel_layout import _line_visual_layout
+    from cs_text_editor.views.pixel_layout import _line_visual_layout
 
     vlines = _line_visual_layout(line, 16, 900.0, cursor_raw_offset=None)
     sliced = _spans.slice_spans_for_visual_line(spans, r2f, vlines[0], ui_style())
@@ -174,6 +174,6 @@ def test_slice_and_style_transforms_preserve_script_data() -> None:
 
 
 def ui_style() -> ui.TextStyle:
-    from cs_markdown_editor.styles import _current_colors
+    from cs_text_editor.styles import _current_colors
 
     return ui.TextStyle(size=16, color=_current_colors().text)

@@ -1,9 +1,9 @@
 
-# Markdown 编辑器
+# 文本编辑器（CS Text Editor）
 
-基于 [cs-ui](https://github.com/icstos/cs-ui)（Flet 1.2 声明式组件库）与纯 Python 标准库 Markdown 解析渲染，对标 [Typora](https://typora.io/) 的**光标级所见即所得（WYSIWYG）**编辑体验。
+基于 [cs-ui](https://github.com/icstos/cs-ui)（Flet 1.2 声明式组件库）与纯 Python 原生解析渲染的**通用文本编辑器**，一份工作台同时覆盖 **Markdown 所见即所得写作、源代码编辑与任意纯文本处理**：Markdown 对标 [Typora](https://typora.io/) 的**光标级所见即所得（WYSIWYG）**体验，代码与纯文本文件按扩展名自动语法高亮、铺满编辑区，具备行号、缩进、编码与换行还原、文件对比与 Git 版本管理能力。
 
-采用 **Stack 双层架构**：底层渲染层始终以渲染样式呈现 Markdown，顶层透明 TextField 承载光标与输入。每个字符输入即时渲染到文档，光标与渲染层文字像素级对齐——彻底消除传统「源码 / 预览」双栏割裂与「段级编辑」的语法噪声跳变。
+Markdown 采用 **Stack 双层架构**：底层渲染层始终以渲染样式呈现 Markdown，顶层透明 TextField 承载光标与输入。每个字符输入即时渲染到文档，光标与渲染层文字像素级对齐——彻底消除传统「源码 / 预览」双栏割裂与「段级编辑」的语法噪声跳变。
 
 ## 特性
 
@@ -194,7 +194,7 @@ python main.py
 安装后也可通过入口命令启动：
 
 ```bash
-cs-markdown-editor
+cs-text-editor
 ```
 
 ## 快捷键
@@ -701,13 +701,13 @@ page.on_keyboard_event → KeyDispatcher.handle(e)
 ### 文件结构
 
 ```
-cs-markdown-editor/
+cs-text-editor/
 ├── main.py                  # 启动引导：把 src/ 放进 sys.path 后调用 bootstrap.run()
 ├── settings.json            # 用户设置（内容宽度、边距、字号、行高、主题、代码高亮、快捷键等）
 ├── session.json             # 会话快照（关闭时记住的标签 / 拆分布局 / 滚动位置，选配功能自动生成，不提交）
 ├── pyproject.toml           # 项目元数据与依赖
 ├── assets/                  # 应用资源（图标 / 示例图片）；字体随 cs-ui 包分发，这里不放
-└── src/cs_markdown_editor/  # 应用包（下列功能子包均在其下）
+└── src/cs_text_editor/  # 应用包（下列功能子包均在其下）
     ├── bootstrap.py         # 入口实现：字体/主题（交给 cs-ui）、page.render(App)
     ├── _paths.py            # 资源/设置路径唯一出口
     ├── styles.py            # 主题配色、段→TextStyle、标题字重、列表色阶、Border 工具

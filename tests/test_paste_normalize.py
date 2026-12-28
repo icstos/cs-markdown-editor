@@ -18,10 +18,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.models.document import BlockType, Document
-from cs_markdown_editor.services.html_to_markdown import html_to_markdown
-from cs_markdown_editor.services.paste_normalize import normalize_pasted_markdown
-from cs_markdown_editor.views.editor._cursor import build_cursor
+from cs_text_editor.models.document import BlockType, Document
+from cs_text_editor.services.html_to_markdown import html_to_markdown
+from cs_text_editor.services.paste_normalize import normalize_pasted_markdown
+from cs_text_editor.views.editor._cursor import build_cursor
 from tests.test_paste import _make_ctx, _para_line
 
 

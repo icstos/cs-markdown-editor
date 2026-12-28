@@ -29,11 +29,11 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.app import App
-from cs_markdown_editor.styles import Radius
-from cs_markdown_editor.views import _file_menu, _widgets
-from cs_markdown_editor.views._menu_items import MENU_PANEL_PAD, MENU_WIDTH
+import cs_text_editor.config.settings as cs
+from cs_text_editor.app import App
+from cs_text_editor.styles import Radius
+from cs_text_editor.views import _file_menu, _widgets
+from cs_text_editor.views._menu_items import MENU_PANEL_PAD, MENU_WIDTH
 from tests.harness import RenderHarness, invoke, walk
 
 _SANDBOX = Path(__file__).resolve().parent / ".context-menu-lazy-sandbox"
@@ -64,7 +64,7 @@ def app(monkeypatch, tmp_path):
     for name in ("alpha.md", "beta.md", "gamma.md"):
         (tmp_path / name).write_text(f"# {name}\n", encoding="utf-8")
     with patch(
-        "cs_markdown_editor.services.ui_feedback.show_snack", lambda page, msg: None
+        "cs_text_editor.services.ui_feedback.show_snack", lambda page, msg: None
     ):
         h = RenderHarness()
         h.render(App)

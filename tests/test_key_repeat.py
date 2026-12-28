@@ -23,8 +23,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.views.editor._key import build_key as build_editor_key
-from cs_markdown_editor.views.key_bindings import KeyDispatcher
+from cs_text_editor.views.editor._key import build_key as build_editor_key
+from cs_text_editor.views.key_bindings import KeyDispatcher
 
 
 class FakeRef:
@@ -213,7 +213,7 @@ def _make_dispatcher_ctx(start_li=0):
 
 
 def _make_dispatcher(actions, arrow_ref):
-    from cs_markdown_editor.views.key_bindings import KeyDispatcher
+    from cs_text_editor.views.key_bindings import KeyDispatcher
     d = KeyDispatcher(
         shortcut_mgr=type("M", (), {
             "get": lambda self, layer: {},
@@ -238,7 +238,7 @@ def _arrow_held(held=None):
     循环会立刻按「已松开」退出，测不到自驱动重复本身。
     """
     with patch(
-        "cs_markdown_editor.views.key_bindings._arrow_key_still_down",
+        "cs_text_editor.views.key_bindings._arrow_key_still_down",
         return_value=held,
     ):
         yield
@@ -419,7 +419,7 @@ def test_repeat_continues_while_key_is_held_and_stops_on_release():
         return state["down"]
 
     async def _drive():
-        with patch("cs_markdown_editor.views.key_bindings._arrow_key_still_down", _query), \
+        with patch("cs_text_editor.views.key_bindings._arrow_key_still_down", _query), \
              patch.object(KeyDispatcher, "_REPEAT_DELAY", 0.01), \
              patch.object(KeyDispatcher, "_REPEAT_INTERVAL", 0.01):
             d._start_arrow_repeat("arrowup")
@@ -447,7 +447,7 @@ def test_all_editors_share_arrow_repeat_ref():
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
-    src = (root / "src" / "cs_markdown_editor" / "app" / "_render.py").read_text(
+    src = (root / "src" / "cs_text_editor" / "app" / "_render.py").read_text(
         encoding="utf-8"
     )
     assert src.count('"arrow_repeat_ref": ctx.arrow_repeat_ref') >= 2, (

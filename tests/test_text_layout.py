@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 import ui
 
-from cs_markdown_editor.utils.text_layout import (
+from cs_text_editor.utils.text_layout import (
     _FLET_DEFAULT_LETTER_SPACING,
     _IMG_MAX,
     FONT_FILES,
@@ -185,7 +185,7 @@ def test_fonts_come_from_cs_ui():
     """
     import ui
 
-    import cs_markdown_editor.styles as styles
+    import cs_text_editor.styles as styles
 
     assert styles.FONT_MAIN == FONT_MAIN == ui.BODY_FAMILY
     assert styles.FONT_MONO == FONT_MONO == ui.monospace_family()

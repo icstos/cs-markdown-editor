@@ -24,9 +24,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.app import App
-from cs_markdown_editor.utils import event_guard
+import cs_text_editor.config.settings as cs
+from cs_text_editor.app import App
+from cs_text_editor.utils import event_guard
 from tests.harness import RenderHarness
 
 _SANDBOX = Path(__file__).resolve().parent / ".boot-sandbox"
@@ -168,7 +168,7 @@ def test_slow_resolve_logs_warning(monkeypatch, caplog):
         return None
 
     session, page = _fake_session(orig, index={7: object()})
-    with caplog.at_level(logging.WARNING, logger="cs_markdown_editor.utils.event_guard"):
+    with caplog.at_level(logging.WARNING, logger="cs_text_editor.utils.event_guard"):
         session._Session__resolve_event_control(7) is None
     assert event_guard.stats(page)["slow"] == 1
     assert any("事件控件解析慢" in r.getMessage() for r in caplog.records)
@@ -222,6 +222,6 @@ def test_install_degrades_gracefully_without_session():
 def test_guard_installed_in_bootstrap():
     """启动流程必须真的装上护栏（护栏装在 main() 里，结构上钉死）。"""
     src = (
-        Path(__file__).resolve().parents[1] / "src" / "cs_markdown_editor" / "bootstrap.py"
+        Path(__file__).resolve().parents[1] / "src" / "cs_text_editor" / "bootstrap.py"
     ).read_text(encoding="utf-8")
     assert "event_guard.install(page)" in src

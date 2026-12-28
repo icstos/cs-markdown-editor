@@ -16,10 +16,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.utils import log as ulog
-from cs_markdown_editor.views.editor._scroll import build_scroll
-from cs_markdown_editor.views.pixel_layout import LineLayoutCache
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.utils import log as ulog
+from cs_text_editor.views.editor._scroll import build_scroll
+from cs_text_editor.views.pixel_layout import LineLayoutCache
 
 
 def _synth_lines(n: int):

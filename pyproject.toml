@@ -1,13 +1,13 @@
 [project]
-name = "cs-markdown-editor"
+name = "cs-text-editor"
 version = "0.1.0"
-description = "Typora 式段级所见即所得 Markdown 编辑器，基于 cs-ui（Flet 1.2 声明式组件）与纯 Python 原生 Markdown 解析渲染"
+description = "面向 Markdown、代码与通用文本的所见即所得编辑器，基于 cs-ui（Flet 1.2 声明式组件）与纯 Python 原生解析渲染"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Shawn Chen", email = "cs@cstos.com" }]
-keywords = ["markdown", "editor", "cs-ui", "flet", "wysiwyg", "typora"]
+keywords = ["text-editor", "markdown", "code-editor", "editor", "cs-ui", "flet", "wysiwyg", "typora"]
 
 dependencies = [
     # UI 只声明 cs-ui 这一个门面：它自带受版本约束的 flet 1.2.x，
@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.scripts]
-cs-markdown-editor = "cs_markdown_editor.bootstrap:run"
+cs-text-editor = "cs_text_editor.bootstrap:run"
 
 [build-system]
 requires = ["setuptools>=77.0.3"]
@@ -59,7 +59,7 @@ filterwarnings = ["error::DeprecationWarning:flet.*"]
 
 
 [tool.flet]
-product = "CS-Markdown-Editor"
+product = "CS-Text-Editor"
 company = "ShawnChen"
 org = "com.mycompany"
 copyright = "Copyright © 2026 ShawnChen. All rights reserved."

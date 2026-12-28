@@ -24,18 +24,18 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.models.document import BlockType
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.utils.toc import (
+import cs_text_editor.config.settings as cs
+from cs_text_editor.models.document import BlockType
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.utils.toc import (
     active_entry_index,
     active_node_index,
     compute_toc,
     compute_toc_nodes,
     toc_heading_signature,
 )
-from cs_markdown_editor.views.outline_panel import OutlineFocus, OutlinePanel
-from cs_markdown_editor.views.toc import _LIST_PAD, _ROW_H, reveal_offset
+from cs_text_editor.views.outline_panel import OutlineFocus, OutlinePanel
+from cs_text_editor.views.toc import _LIST_PAD, _ROW_H, reveal_offset
 from tests.harness import RenderHarness, walk
 
 # 标题在 0 / 4 / 8 / 12 / 16 行，中间隔一段正文（一行空行 + 一行文字）
@@ -319,7 +319,7 @@ def app_harness(monkeypatch):
     if settings_path.exists():
         settings_path.unlink()
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(settings_path))
-    import cs_markdown_editor.app as app_mod
+    import cs_text_editor.app as app_mod
 
     monkeypatch.setattr(app_mod, "SAMPLE_MD", SAMPLE_MD)
 
@@ -402,7 +402,7 @@ def test_app_outline_has_no_heading_when_cursor_is_above_the_first_one(monkeypat
     if settings_path.exists():
         settings_path.unlink()
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(settings_path))
-    import cs_markdown_editor.app as app_mod
+    import cs_text_editor.app as app_mod
 
     monkeypatch.setattr(app_mod, "SAMPLE_MD", "导语\n\n# 甲\n\n正文\n")
     h = RenderHarness()

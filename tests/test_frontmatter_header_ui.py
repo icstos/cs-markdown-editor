@@ -21,13 +21,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ui import ft
 
-from cs_markdown_editor.config.settings import DEFAULT_SETTINGS
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.services.frontmatter import DEFAULT_PRESETS
-from cs_markdown_editor.services.shortcuts import ShortcutManager
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views.line_view import LineView
-from cs_markdown_editor.views.settings_dialog import SettingsDialog
+from cs_text_editor.config.settings import DEFAULT_SETTINGS
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.services.frontmatter import DEFAULT_PRESETS
+from cs_text_editor.services.shortcuts import ShortcutManager
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.views.line_view import LineView
+from cs_text_editor.views.settings_dialog import SettingsDialog
 from tests.harness import RenderHarness, invoke, walk
 
 _HEADER_MD = (
@@ -565,7 +565,7 @@ def test_frontmatter_expanded_when_default_collapsed_disabled():
 
 def _card_container(tree):
     """属性卡卡片外框 Container（1px 主题边线 + Radius.MD 圆角）。"""
-    from cs_markdown_editor.styles import Radius
+    from cs_text_editor.styles import Radius
 
     return next(
         n for n in walk(tree)

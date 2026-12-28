@@ -18,9 +18,9 @@ from pathlib import Path
 
 import ui
 
-from cs_markdown_editor._paths import assets_dir, project_root
-from cs_markdown_editor.config.settings import DEFAULT_SETTINGS
-from cs_markdown_editor.utils import text_layout
+from cs_text_editor._paths import assets_dir, project_root
+from cs_text_editor.config.settings import DEFAULT_SETTINGS
+from cs_text_editor.utils import text_layout
 
 _SRC = project_root() / "src"
 
@@ -109,7 +109,7 @@ def test_settings_carry_no_font_choice():
     """设置项里不再有字体选择：字体由框架统一提供，不给用户一个无效开关。"""
     assert "font_family" not in DEFAULT_SETTINGS
 
-    dialog_src = (_SRC / "cs_markdown_editor" / "views" / "settings_dialog.py").read_text(
+    dialog_src = (_SRC / "cs_text_editor" / "views" / "settings_dialog.py").read_text(
         encoding="utf-8"
     )
     tree = ast.parse(dialog_src)

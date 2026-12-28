@@ -15,10 +15,10 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.models.document import BlockType, Document
-from cs_markdown_editor.views._editor_helpers import split_line_clipboard
-from cs_markdown_editor.views.editor._clipboard import build_clipboard
-from cs_markdown_editor.views.editor._cursor import build_cursor
+from cs_text_editor.models.document import BlockType, Document
+from cs_text_editor.views._editor_helpers import split_line_clipboard
+from cs_text_editor.views.editor._clipboard import build_clipboard
+from cs_text_editor.views.editor._cursor import build_cursor
 from tests.test_paste import _make_ctx, _para_line
 
 # ---------------- 整行剪贴板判定（纯函数） ----------------
@@ -195,8 +195,8 @@ def test_edit_mode_ctrl_c_schedules_copy_current_line():
 def test_app_wiring_copy_current_line_and_paste_line(monkeypatch, tmp_path):
     import time
 
-    import cs_markdown_editor.config.settings as cs
-    from cs_markdown_editor.app import App
+    import cs_text_editor.config.settings as cs
+    from cs_text_editor.app import App
     from tests.harness import RenderHarness, walk
 
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(tmp_path / "settings.json"))

@@ -13,7 +13,7 @@
 `config/app_meta.py` 的版本号，不反向依赖 `app/` 或 `views/`。
 
 脚本在 `docs/` 下直接运行，Python 默认只把脚本目录放进 `sys.path`，
-所以这里显式把仓库根目录插进去——否则 `import cs_markdown_editor.styles` 会失败。
+所以这里显式把仓库根目录插进去——否则 `import cs_text_editor.styles` 会失败。
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from cmsite import set_start_anchor, set_start_size, set_start_theme  # noqa: E4
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="docs",
-        description="CS Markdown Editor 文档站点（Flet 声明式单页应用）",
+        description="CS Text Editor 文档站点（Flet 声明式单页应用）",
     )
     parser.add_argument("--port", type=int, default=8550, help="Web 端口（默认 8550，0 表示随机）")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（局域网共享用 0.0.0.0）")

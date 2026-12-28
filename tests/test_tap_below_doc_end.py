@@ -24,8 +24,8 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.views.editor import MarkdownEditor
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.views.editor import MarkdownEditor
 from tests.harness import RenderHarness, walk
 
 

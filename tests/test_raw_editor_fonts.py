@@ -23,9 +23,9 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.app import App
-from cs_markdown_editor.styles import mono_text_style
+import cs_text_editor.config.settings as cs
+from cs_text_editor.app import App
+from cs_text_editor.styles import mono_text_style
 from tests.harness import RenderHarness, walk
 
 _SANDBOX = Path(__file__).resolve().parent / ".raw-editor-fonts-sandbox"

@@ -18,10 +18,10 @@ import math
 
 from ui import ft
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.utils.segment_helpers import line_raw
-from cs_markdown_editor.views.line_view import LineView
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.utils.segment_helpers import line_raw
+from cs_text_editor.views.line_view import LineView
 from tests.harness import RenderHarness, walk
 
 

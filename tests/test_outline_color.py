@@ -28,9 +28,9 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.models.document import BlockType
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.styles import (
+from cs_text_editor.models.document import BlockType
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.styles import (
     _HEADING_WEIGHTS,
     _OUTLINE_HEADING_SIZES,
     _OUTLINE_HEADING_WEIGHTS,
@@ -40,10 +40,10 @@ from cs_markdown_editor.styles import (
     outline_heading_size,
     outline_heading_weight,
 )
-from cs_markdown_editor.utils.toc import compute_toc
-from cs_markdown_editor.views.line_view import LineView
-from cs_markdown_editor.views.segment_view import raw_to_visible_spans
-from cs_markdown_editor.views.toc import render_outline_panel
+from cs_text_editor.utils.toc import compute_toc
+from cs_text_editor.views.line_view import LineView
+from cs_text_editor.views.segment_view import raw_to_visible_spans
+from cs_text_editor.views.toc import render_outline_panel
 from tests.harness import RenderHarness, walk
 
 LEVELS = (1, 2, 3, 4, 5, 6)

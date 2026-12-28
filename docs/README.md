@@ -1,6 +1,6 @@
 # 文档站点
 
-CS Markdown Editor 的**单页介绍网站**，本身就是一个 Flet 应用——用 Flet 1.0 的
+CS Text Editor 的**单页介绍网站**，本身就是一个 Flet 应用——用 Flet 1.0 的
 声明式组件（`@ft.component` / `use_state` / `use_effect` / `page.render`）构建，
 跑在浏览器里，也可以开成桌面窗口调试。
 
@@ -182,7 +182,7 @@ python .workbuddy/probe/site_shot.py --width 430 --height 1800 --tag mobile
 
 视觉探针只改窗口尺寸不够，必须配合 `--width/--height` 让 Flet 内部窗口一起变，
 否则拍到的还是 1280 布局。另一个更隐蔽的坑：**只按标题找窗口会抓到浏览器**——
-浏览器标签标题同样是「CS Markdown Editor …」，`PrintWindow` 拍出来的是浏览器画面，
+浏览器标签标题同样是「CS Text Editor …」，`PrintWindow` 拍出来的是浏览器画面，
 墨迹占比照样 PASS，于是拿到一张「假证据」。探针现在按窗口类名 + 进程可执行名排除
 浏览器，找不到真正的应用窗口就直接 FAIL。
 

@@ -40,12 +40,12 @@ assert (ROOT / "pyproject.toml").exists(), "请在仓库内运行（需要 ../py
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
-import cs_markdown_editor.config.settings as cs  # noqa: E402
+import cs_text_editor.config.settings as cs  # noqa: E402
 
 _SANDBOX = ROOT / "tests" / ".perf-sandbox"
 _SANDBOX.mkdir(parents=True, exist_ok=True)
 
-import cs_markdown_editor.app as app_mod  # noqa: E402
+import cs_text_editor.app as app_mod  # noqa: E402
 from tests.harness import RenderHarness, walk  # noqa: E402
 
 
@@ -138,7 +138,7 @@ def run(lines: int) -> None:
         # 0.4~0.7s。本列只量“按键→模型变更→控件树提交”的同步代价。
         import asyncio
 
-        from cs_markdown_editor.models.document import BlockType
+        from cs_text_editor.models.document import BlockType
 
         doc = getattr(host, "document", None)
         enter = float("nan")
@@ -172,7 +172,7 @@ def run(lines: int) -> None:
         #         pump 渲染队列——量的是用户感知的端到端耗时。
         sw = open_ms = float("nan")
         try:
-            from cs_markdown_editor.parser import parse_markdown
+            from cs_text_editor.parser import parse_markdown
 
             host = _host(h)
             for _ in range(2):

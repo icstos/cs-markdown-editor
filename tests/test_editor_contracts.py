@@ -16,10 +16,10 @@ import dataclasses
 import re
 from pathlib import Path
 
-from cs_markdown_editor.views.editor._context import EditorContext
+from cs_text_editor.views.editor._context import EditorContext
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src" / "cs_markdown_editor"
+SRC = ROOT / "src" / "cs_text_editor"
 EDITOR = SRC / "views" / "editor"
 CONTRACTS_SRC = (EDITOR / "_contracts.py").read_text(encoding="utf-8")
 

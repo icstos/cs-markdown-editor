@@ -29,8 +29,8 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.app import App
+import cs_text_editor.config.settings as cs
+from cs_text_editor.app import App
 from tests.harness import RenderHarness, walk
 
 _SANDBOX = Path(__file__).resolve().parent / ".inline-create-sandbox"
@@ -113,7 +113,7 @@ def app(monkeypatch, tmp_path):
     _SETTINGS_FILE.unlink(missing_ok=True)
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(_SETTINGS_FILE))
     with patch(
-        "cs_markdown_editor.services.ui_feedback.show_snack", lambda page, msg: None
+        "cs_text_editor.services.ui_feedback.show_snack", lambda page, msg: None
     ):
         (tmp_path / "alpha.md").write_text("# A\n", encoding="utf-8")
         (tmp_path / "beta.md").write_text("# B\n", encoding="utf-8")
@@ -143,7 +143,7 @@ def app(monkeypatch, tmp_path):
 
 
 def test_unique_new_name_defaults_and_dedupe(tmp_path):
-    from cs_markdown_editor.services.file_ops import unique_new_name
+    from cs_text_editor.services.file_ops import unique_new_name
 
     assert unique_new_name(str(tmp_path), "file") == "新建文件.md"
     assert unique_new_name(str(tmp_path), "folder") == "新建文件夹"

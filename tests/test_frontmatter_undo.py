@@ -20,11 +20,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import cs_markdown_editor.parser as parser
-from cs_markdown_editor.core.history import EditHistory, EditorSnapshot
-from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
-from cs_markdown_editor.views._frontmatter import pairs_to_yaml, parse_yaml_pairs
-from cs_markdown_editor.views.editor._fence import build_fence
+import cs_text_editor.parser as parser
+from cs_text_editor.core.history import EditHistory, EditorSnapshot
+from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
+from cs_text_editor.views._frontmatter import pairs_to_yaml, parse_yaml_pairs
+from cs_text_editor.views.editor._fence import build_fence
 
 
 class FakeRef:

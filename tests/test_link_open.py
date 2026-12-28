@@ -28,12 +28,12 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.services import url_ops
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views import _line_helpers, rendered_line
-from cs_markdown_editor.views._line_helpers import _open_link_if_ctrl, ctrl_held
-from cs_markdown_editor.views.pixel_layout import _line_raw_offsets_x
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.services import url_ops
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.views import _line_helpers, rendered_line
+from cs_text_editor.views._line_helpers import _open_link_if_ctrl, ctrl_held
+from cs_text_editor.views.pixel_layout import _line_raw_offsets_x
 from tests.harness import RenderHarness, invoke, walk
 
 MD = "前文 [链接文字](https://example.com/a) 后文"
@@ -335,8 +335,8 @@ def _link_span_in_first_cell(h: RenderHarness) -> ft.TextSpan:
 
 
 def _render_link_table(h: RenderHarness) -> None:
-    from cs_markdown_editor.models.document import BlockType
-    from cs_markdown_editor.views import table_view as tv
+    from cs_text_editor.models.document import BlockType
+    from cs_text_editor.views import table_view as tv
 
     lines = [
         ln for ln in parse_markdown(TABLE_MD).lines if ln.block_type == BlockType.TABLE
@@ -392,7 +392,7 @@ def test_editor_accepts_shared_ctrl_ref():
     """MarkdownEditor 接受 App 传入的共享 ctrl ref 并原样交给 EditorActions。"""
     from types import SimpleNamespace
 
-    from cs_markdown_editor.views.editor import MarkdownEditor
+    from cs_text_editor.views.editor import MarkdownEditor
 
     h = RenderHarness()
     nav = SimpleNamespace(current=None)
@@ -417,7 +417,7 @@ def test_editor_without_shared_ref_still_has_local_ctrl_ref():
     """不传 ctrl_pressed_ref（单元测试 / 旧调用）→ 局部 ref 兜底，不影响其它功能。"""
     from types import SimpleNamespace
 
-    from cs_markdown_editor.views.editor import MarkdownEditor
+    from cs_text_editor.views.editor import MarkdownEditor
 
     h = RenderHarness()
     nav = SimpleNamespace(current=None)
@@ -437,7 +437,7 @@ def test_editor_without_shared_ref_still_has_local_ctrl_ref():
 
 def test_render_passes_shared_ctrl_ref_to_editor_commons():
     """单编辑器 / 拆分 / 对比的公共 props 都注入共享 ctrl ref（少一处就有一侧读不到）。"""
-    src = (ROOT / "src" / "cs_markdown_editor" / "app" / "_render.py").read_text(
+    src = (ROOT / "src" / "cs_text_editor" / "app" / "_render.py").read_text(
         encoding="utf-8"
     )
     assert src.count('"ctrl_pressed_ref": ctx.ctrl_pressed_ref') == 2

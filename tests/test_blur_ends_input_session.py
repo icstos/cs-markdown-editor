@@ -16,8 +16,8 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.models.document import Document
-from cs_markdown_editor.views.editor._raw_mode import build_raw_mode
+from cs_text_editor.models.document import Document
+from cs_text_editor.views.editor._raw_mode import build_raw_mode
 
 
 class _Ref:

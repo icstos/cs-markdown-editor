@@ -21,7 +21,7 @@ import os
 import pytest
 import ui
 
-from cs_markdown_editor.utils.font_shaper import (
+from cs_text_editor.utils.font_shaper import (
     GPOS_FEATURES,
     GSUB_FEATURES,
     Glyph,

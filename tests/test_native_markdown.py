@@ -16,8 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.models.document import SegType
-from cs_markdown_editor.parser import parse_inline, to_html
+from cs_text_editor.models.document import SegType
+from cs_text_editor.parser import parse_inline, to_html
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -325,7 +325,7 @@ def test_html_empty_input():
 
 def test_html_sample_document_smoke():
     """内置示例文档能够完整导出并包含关键结构。"""
-    from cs_markdown_editor.config.sample import SAMPLE_MD
+    from cs_text_editor.config.sample import SAMPLE_MD
 
     html = to_html(SAMPLE_MD)
     assert "<h1" in html and "<table>" in html

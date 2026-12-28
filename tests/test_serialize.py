@@ -9,8 +9,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.config.sample import SAMPLE_MD
-from cs_markdown_editor.parser import parse_markdown, serialize, to_html
+from cs_text_editor.config.sample import SAMPLE_MD
+from cs_text_editor.parser import parse_markdown, serialize, to_html
 
 
 def test_sample_md_roundtrip():

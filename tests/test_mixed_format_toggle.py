@@ -19,10 +19,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-from cs_markdown_editor.models.document import SegType
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.utils.segment_helpers import WRAP_SYNTAX
-from cs_markdown_editor.views.editor._inline_format import _compute_wrap_toggle
+from cs_text_editor.models.document import SegType
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.utils.segment_helpers import WRAP_SYNTAX
+from cs_text_editor.views.editor._inline_format import _compute_wrap_toggle
 
 
 def _toggle(raw: str, a_off: int, b_off: int, fmt: str) -> tuple[str, tuple]:

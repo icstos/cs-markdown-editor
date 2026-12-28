@@ -14,8 +14,8 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.views.editor._indent import build_indent
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.views.editor._indent import build_indent
 
 
 class _FakeCtx:

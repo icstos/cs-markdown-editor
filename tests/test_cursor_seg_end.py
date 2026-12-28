@@ -20,9 +20,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.views.pixel_layout import _line_raw_offsets_x
-from cs_markdown_editor.views.segment_view import raw_to_visible_spans
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.views.pixel_layout import _line_raw_offsets_x
+from cs_text_editor.views.segment_view import raw_to_visible_spans
 
 
 def _widths(offsets: list[float]) -> list[float]:

@@ -21,17 +21,17 @@ import pytest
 import ui
 from ui import ft
 
-import cs_markdown_editor.parser as parser
-from cs_markdown_editor.config.settings import DEFAULT_SETTINGS
-from cs_markdown_editor.models.document import BlockType, SegType
-from cs_markdown_editor.parser import MarkdownExtensions
-from cs_markdown_editor.services.export import (
+import cs_text_editor.parser as parser
+from cs_text_editor.config.settings import DEFAULT_SETTINGS
+from cs_text_editor.models.document import BlockType, SegType
+from cs_text_editor.parser import MarkdownExtensions
+from cs_text_editor.services.export import (
     _pandoc_aligned_markdown,
     _pandoc_extension_args,
 )
-from cs_markdown_editor.services.shortcuts import ACTION_REGISTRY, DEFAULT_SHORTCUTS
-from cs_markdown_editor.styles import block_text_size
-from cs_markdown_editor.text_align import (
+from cs_text_editor.services.shortcuts import ACTION_REGISTRY, DEFAULT_SHORTCUTS
+from cs_text_editor.styles import block_text_size
+from cs_text_editor.text_align import (
     ALIGN_BY_FORMAT,
     ALIGN_CENTER,
     ALIGN_CLOSE_TAG,
@@ -45,25 +45,25 @@ from cs_markdown_editor.text_align import (
     parse_align_open_tag,
     resolve_align_states,
 )
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.utils.segment_helpers import align_gutter, line_alignment
-from cs_markdown_editor.views._align_div import (
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.utils.segment_helpers import align_gutter, line_alignment
+from cs_text_editor.views._align_div import (
     compact_div_indices,
     gutter_mark_icon,
     gutter_mark_kind,
     gutter_tooltip,
     is_compact_div,
 )
-from cs_markdown_editor.views.editor._inline_format import build_inline_format
-from cs_markdown_editor.views.editor._selection_toolbar import active_formats
-from cs_markdown_editor.views.line_view import LineView
-from cs_markdown_editor.views.pixel_layout import (
+from cs_text_editor.views.editor._inline_format import build_inline_format
+from cs_text_editor.views.editor._selection_toolbar import active_formats
+from cs_text_editor.views.line_view import LineView
+from cs_text_editor.views.pixel_layout import (
     LineLayoutCache,
     _block_padding,
     _compute_wrap_width,
     _line_visual_layout,
 )
-from cs_markdown_editor.views.selection_toolbar import SELECTION_TOOLBAR_ITEMS
+from cs_text_editor.views.selection_toolbar import SELECTION_TOOLBAR_ITEMS
 from tests.harness import RenderHarness, walk
 
 
@@ -263,7 +263,7 @@ def test_reparse_document_refreshes_context_on_switch():
 
 
 def test_context_refreshes_when_tag_line_is_edited():
-    from cs_markdown_editor.parser.block import apply_text_align_context
+    from cs_text_editor.parser.block import apply_text_align_context
 
     md = '<div align="center">\n居中\n</div>\n'
     doc = parser.parse_markdown(md)
@@ -632,7 +632,7 @@ def test_render_diff_and_search_keep_tag_source_visible():
 
 
 def _editor_tree(harness: RenderHarness, document, nav: types.SimpleNamespace):
-    from cs_markdown_editor.views.editor import MarkdownEditor
+    from cs_text_editor.views.editor import MarkdownEditor
 
     return harness.render(
         MarkdownEditor,
@@ -769,7 +769,7 @@ def test_render_partner_tag_line_shows_source_not_spacer():
 def _scroll_ctx(document, *, cursor_li=None, **overrides):
     from unittest.mock import MagicMock
 
-    from cs_markdown_editor.views.editor._scroll import build_scroll
+    from cs_text_editor.views.editor._scroll import build_scroll
 
     ctx = MagicMock()
     ctx.document = document

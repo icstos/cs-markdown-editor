@@ -14,16 +14,16 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.styles import (
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.styles import (
     HR_ALPHA,
     Colors,
     get_colors,
     heading_text_color,
     hr_color,
 )
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views.line_view import LineView
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.views.line_view import LineView
 from tests.harness import RenderHarness, walk
 
 THEME_MODES: tuple[ft.ThemeMode, ...] = (ft.ThemeMode.LIGHT, ft.ThemeMode.DARK)

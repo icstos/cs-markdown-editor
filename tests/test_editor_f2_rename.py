@@ -19,8 +19,8 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.app import App
+import cs_text_editor.config.settings as cs
+from cs_text_editor.app import App
 from tests.harness import RenderHarness, walk
 
 _SANDBOX = Path(__file__).resolve().parent / ".editor-f2-rename-sandbox"
@@ -72,7 +72,7 @@ def app(monkeypatch, tmp_path):
     _SETTINGS_FILE.unlink(missing_ok=True)
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(_SETTINGS_FILE))
     with patch(
-        "cs_markdown_editor.services.ui_feedback.show_snack", lambda page, msg: None
+        "cs_text_editor.services.ui_feedback.show_snack", lambda page, msg: None
     ):
         (tmp_path / "alpha.md").write_text("# A\n", encoding="utf-8")
         (tmp_path / "beta.md").write_text("# B\n", encoding="utf-8")

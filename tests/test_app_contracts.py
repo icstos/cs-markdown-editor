@@ -9,10 +9,10 @@ import dataclasses
 import re
 from pathlib import Path
 
-from cs_markdown_editor.app._context import AppContext
+from cs_text_editor.app._context import AppContext
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src" / "cs_markdown_editor"
+SRC = ROOT / "src" / "cs_text_editor"
 APP = SRC / "app"
 CONTRACTS_SRC = (APP / "_contracts.py").read_text(encoding="utf-8")
 

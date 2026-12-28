@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ui import ft
 
-import cs_markdown_editor.config.settings as cs
+import cs_text_editor.config.settings as cs
 
 _SANDBOX = Path(__file__).resolve().parent / ".enter-perf-sandbox"
 _PARAGRAPHS = 800  # → 约 1600 行：足够触发「行视图窗口化」与「行偏移前缀和」
@@ -52,7 +52,7 @@ def app_harness(monkeypatch):
     settings_path = _SANDBOX / "settings.json"
     settings_path.unlink(missing_ok=True)
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(settings_path))
-    import cs_markdown_editor.app as app_mod
+    import cs_text_editor.app as app_mod
 
     monkeypatch.setattr(app_mod, "SAMPLE_MD", _SAMPLE)
 
@@ -113,7 +113,7 @@ def test_line_insert_does_not_remeasure_the_whole_document(app_harness, monkeypa
     测量点在 `views/pixel_layout`（行高估算与渲染共用 `_line_visual_layout`，
     内部逐段测量文本宽度），所以计数挂在那里，而不是 `_scroll` 模块。
     """
-    from cs_markdown_editor.views import pixel_layout as pl
+    from cs_text_editor.views import pixel_layout as pl
 
     calls = {"n": 0}
     real = pl.measure_text_width

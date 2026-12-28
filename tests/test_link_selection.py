@@ -21,16 +21,16 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views._editor_helpers import _build_highlight_map
-from cs_markdown_editor.views._spans import (
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.views._editor_helpers import _build_highlight_map
+from cs_text_editor.views._spans import (
     build_raw_to_flat_map,
     spans_with_selection,
 )
-from cs_markdown_editor.views.line_view import LineView
-from cs_markdown_editor.views.pixel_layout import _line_raw_offsets_x
-from cs_markdown_editor.views.segment_view import selection_highlight_bg
+from cs_text_editor.views.line_view import LineView
+from cs_text_editor.views.pixel_layout import _line_raw_offsets_x
+from cs_text_editor.views.segment_view import selection_highlight_bg
 from tests.harness import RenderHarness
 
 MD = "前文 [链接文字](https://example.com/very/long/url) 后文"
@@ -182,7 +182,7 @@ def test_editing_link_selection_with_partial_url_highlight():
 
 def _edit_vs_sel(block_src: str):
     """返回 (edit 可见文本, 拖选可见文本)：光标放在链接文字里，选区覆盖链接文字前两字。"""
-    from cs_markdown_editor.views._spans import spans_with_highlight
+    from cs_text_editor.views._spans import spans_with_highlight
 
     doc = parse_markdown(block_src)
     line = doc.lines[0]

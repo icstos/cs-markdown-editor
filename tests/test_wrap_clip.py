@@ -20,10 +20,10 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views.line_view import LineView
-from cs_markdown_editor.views.pixel_layout import (
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.views.line_view import LineView
+from cs_text_editor.views.pixel_layout import (
     _compute_wrap_width,
     _wrap_offsets_into_visual_lines,
 )
@@ -162,8 +162,8 @@ def test_wrapped_line_text_controls_visible_with_active_cursor() -> None:
 # 任务列表 / 引用：换行宽度必须扣除文本区左内缩（复选框列、引用强调条边框）
 # ---------------------------------------------------------------------------
 
-from cs_markdown_editor.styles import QUOTE_BAR_WIDTH, Spacing
-from cs_markdown_editor.views.pixel_layout import (
+from cs_text_editor.styles import QUOTE_BAR_WIDTH, Spacing
+from cs_text_editor.views.pixel_layout import (
     TASK_CHECKBOX_W,
     TASK_GUTTER,
     _block_padding,

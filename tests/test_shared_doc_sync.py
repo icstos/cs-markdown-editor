@@ -14,9 +14,9 @@ from unittest.mock import MagicMock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import cs_markdown_editor.parser as parser
-from cs_markdown_editor.app._focus_router import build_focus_router
-from cs_markdown_editor.app.autosave import AutosaveContext, autosave_all_dirty
+import cs_text_editor.parser as parser
+from cs_text_editor.app._focus_router import build_focus_router
+from cs_text_editor.app.autosave import AutosaveContext, autosave_all_dirty
 
 
 def _shared_tabs():
@@ -122,7 +122,7 @@ class TestAutosaveDedupe:
 class TestReloadSync:
     def test_reload_replaces_all_shared_copies(self, tmp_path):
         """外部重载：共享旧 doc 的所有副本统一替换 + 清脏 + 各自 bump 会话。"""
-        from cs_markdown_editor.app._file_dialogs import build_file_dialogs
+        from cs_text_editor.app._file_dialogs import build_file_dialogs
 
         target = tmp_path / "a.md"
         target.write_text("# 磁盘最新内容", encoding="utf-8")

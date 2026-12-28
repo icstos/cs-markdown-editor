@@ -15,10 +15,10 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.models.document import BlockType
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.views.editor._blocks import build_blocks
-from cs_markdown_editor.views.editor._multi_cursor import build_multi_cursor
+from cs_text_editor.models.document import BlockType
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.views.editor._blocks import build_blocks
+from cs_text_editor.views.editor._multi_cursor import build_multi_cursor
 
 
 class _FakeCtx:

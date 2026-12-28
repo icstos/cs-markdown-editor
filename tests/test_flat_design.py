@@ -24,18 +24,18 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.models.document import BlockType
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.styles import (
+from cs_text_editor.models.document import BlockType
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.styles import (
     FONT_MONO,
     Elevation,
     Radius,
     card_shadow,
     get_colors,
 )
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views import table_view as tv
-from cs_markdown_editor.views.line_view import _render_code_block, _render_math_block
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.views import table_view as tv
+from cs_text_editor.views.line_view import _render_code_block, _render_math_block
 from tests.harness import RenderHarness
 
 _LIGHT = get_colors(ft.ThemeMode.LIGHT)
@@ -247,7 +247,7 @@ def test_math_block_keeps_the_same_edging_in_both_states():
 
 def test_dialogs_keep_their_shadow():
     """浮层阴影是层级语义：对话框仍必须比正文"更高一层"。"""
-    from cs_markdown_editor.views.recovery_dialog import RecoveryDialog
+    from cs_text_editor.views.recovery_dialog import RecoveryDialog
 
     @ft.component
     def _Probe():
@@ -277,7 +277,7 @@ def test_content_flow_views_never_pass_shadow():
     浮层白名单按**文件名**列：对话框、菜单、浮动搜索都在其中。新加一个正文块
     顺手传阴影，这条会立刻红，并打印出行号。
     """
-    views = Path(__file__).resolve().parent.parent / "src/cs_markdown_editor/views"
+    views = Path(__file__).resolve().parent.parent / "src/cs_text_editor/views"
     overlay_files = {
         "_menu_items.py",
         "file_dialogs.py",
@@ -300,7 +300,7 @@ def test_content_flow_views_never_pass_shadow():
 
 def test_block_edging_is_the_single_line_source():
     """文档流块的边界来自 `block_edging`，不再各写各的不透明度。"""
-    from cs_markdown_editor.styles import block_edging
+    from cs_text_editor.styles import block_edging
 
     for colors in (_LIGHT, _DARK):
         border = block_edging(colors)
@@ -327,7 +327,7 @@ def test_scrollbar_hidden_when_idle_visible_on_hover_or_scroll():
     淡出。轨道 `track_visibility=True` 表示**跟着拇指走**——拇指不可见时轨道也不
     可见，于是静止时整条滚动条都不可见，出现时是「轨道 + 拇指」一体出现。
     """
-    from cs_markdown_editor.styles import scrollbar_theme
+    from cs_text_editor.styles import scrollbar_theme
 
     for mode in (ft.ThemeMode.LIGHT, ft.ThemeMode.DARK):
         t = scrollbar_theme(mode)

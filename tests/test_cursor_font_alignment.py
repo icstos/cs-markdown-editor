@@ -14,18 +14,18 @@ from __future__ import annotations
 
 from ui import ft
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.styles import (
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.styles import (
     FONT_BOLD,
     FONT_MAIN,
     FONT_MONO,
     block_text_size,
 )
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.utils.segment_helpers import line_raw
-from cs_markdown_editor.utils.text_layout import measure_text_width
-from cs_markdown_editor.views.line_view import LineView
-from cs_markdown_editor.views.pixel_layout import (
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.utils.segment_helpers import line_raw
+from cs_text_editor.utils.text_layout import measure_text_width
+from cs_text_editor.views.line_view import LineView
+from cs_text_editor.views.pixel_layout import (
     _block_padding,
     _compute_wrap_width,
     _line_visual_layout,

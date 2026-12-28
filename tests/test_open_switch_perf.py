@@ -36,17 +36,17 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-import cs_markdown_editor.views.global_menu as gm
-from cs_markdown_editor.app import App
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.views.editor import (
+import cs_text_editor.config.settings as cs
+import cs_text_editor.views.global_menu as gm
+from cs_text_editor.app import App
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.views.editor import (
     _WINDOW_INITIAL,
     _WINDOW_MARGIN,
     MarkdownEditor,
 )
-from cs_markdown_editor.views.editor._scroll import viewport_window_rows
-from cs_markdown_editor.views.status_bar import StatusNotice
+from cs_text_editor.views.editor._scroll import viewport_window_rows
+from cs_text_editor.views.status_bar import StatusNotice
 from tests.harness import RenderHarness, walk
 
 _SANDBOX = Path(__file__).resolve().parent / ".switch-perf-sandbox"
@@ -101,7 +101,7 @@ class _AppHarness:
         sf = _SANDBOX / "settings.json"
         sf.unlink(missing_ok=True)
         monkeypatch.setattr(cs, "SETTINGS_PATH", str(sf))
-        import cs_markdown_editor.app as app_mod
+        import cs_text_editor.app as app_mod
 
         self.mod = app_mod
         self._orig_build = app_mod.build_render

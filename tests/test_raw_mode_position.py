@@ -20,13 +20,13 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.views._editor_helpers import (
+import cs_text_editor.config.settings as cs
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.views._editor_helpers import (
     line_col_at_raw_offset,
     raw_offset_at,
 )
-from cs_markdown_editor.views.editor import MarkdownEditor
+from cs_text_editor.views.editor import MarkdownEditor
 from tests.harness import RenderHarness, walk
 
 _SANDBOX = Path(__file__).resolve().parent / ".raw-mode-position-sandbox"

@@ -2126,7 +2126,7 @@ python -m pytest tests/test_outline_active.py tests/test_outline_color.py tests/
 读图片宽高（本地 / URL），② 粘贴截图时把剪贴板位图「标准化」成 PNG 落盘。②尤其没道理——
 为了换个文件格式，先解码整帧再重编码，截图因此变大、掉画质，还多一次全帧 IO。
 
-新增 `src/cs_markdown_editor/utils/image_size.py`（**仅标准库**）：尺寸就写在文件开头的定长字段里，
+新增 `src/cs_text_editor/utils/image_size.py`（**仅标准库**）：尺寸就写在文件开头的定长字段里，
 读几十个字节即可，不需要图像库。
 
 | 能力 | 做法 |
@@ -2178,7 +2178,7 @@ python -m pytest tests/test_outline_active.py tests/test_outline_color.py tests/
 FreeType + HarfBuzz）多一层版本差——升级一次，advance 可能差半个像素，光标与文字分家。真正需要的其实
 只有「把字形算出来」这一件事，而字形数据全在字体文件里。
 
-新增 `src/cs_markdown_editor/utils/font_shaper.py`（约 1400 行，**仅标准库**）：按字体文件自己算字形，
+新增 `src/cs_text_editor/utils/font_shaper.py`（约 1400 行，**仅标准库**）：按字体文件自己算字形，
 覆盖所有**会改变 advance** 的来源。
 
 | 解析的表 | 作用 |
@@ -3341,7 +3341,7 @@ Markdown 侧同样受益：`content_padding_top`（默认 24）此前实际渲�
     + 后台 `QueueListener`** —— 调用方只 `put_nowait` 入队（O(1)，不阻塞 UI 线程），
     写盘在监听线程；`setup()` 幂等（root 已有 handler 时自动 no-op，与 flet 自带的
     env 日志配置互不打架，装不上时降级 stderr 而不拖垮应用）。位置按
-    `CS_MD_LOG_DIR` > 开发态项目内 `logs/` > 平台标准目录 解析，启动首行打印会话头。
+    `CS_TEXT_LOG_DIR` > 开发态项目内 `logs/` > 平台标准目录 解析，启动首行打印会话头。
   - `utils/diagnostics.py`（约 300 行）：`mark()` 操作时间线（有界 `deque`，内存里留
     最近 64 个动作）、`timed()` 慢操作检测、`beat()` + **卡顿看门狗**（`freeze_s=5.0`）、
     `snapshot()` 手动现场。
@@ -3367,7 +3367,7 @@ Markdown 侧同样受益：`content_padding_top`（默认 24）此前实际渲�
   `services/backup.py`、`services/recovery.py`、`config/settings.py`、`views/status_bar.py`
   的静默 `pass` 按性质分级留痕；打开 / 导出 / 读取解析 / 备份循环等关键路径包 `timed()`。
   原有刻意的容错语义（自动保存失败不阻塞切标签等）保留，只补痕迹。新增设置项
-  `log_level`（默认 `INFO`，环境变量 `CS_MD_LOG_LEVEL` 优先于设置项）。
+  `log_level`（默认 `INFO`，环境变量 `CS_TEXT_LOG_LEVEL` 优先于设置项）。
 - **真机端到端验证，三类异常全部定位成功**：
   - 报错：`logs/crash-20260919-150335-task.log`，含「异步任务异常 · _boom_async」+
     完整 traceback + 时间线 + 全线程栈；

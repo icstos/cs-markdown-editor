@@ -22,12 +22,12 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.app import App
-from cs_markdown_editor.app._file_dialogs import _move_feedback
-from cs_markdown_editor.services import file_ops
-from cs_markdown_editor.views import _line_helpers, _widgets
-from cs_markdown_editor.views._tree_selection import (
+import cs_text_editor.config.settings as cs
+from cs_text_editor.app import App
+from cs_text_editor.app._file_dialogs import _move_feedback
+from cs_text_editor.services import file_ops
+from cs_text_editor.views import _line_helpers, _widgets
+from cs_text_editor.views._tree_selection import (
     SelectMode,
     SelectionState,
     drag_payload_for,
@@ -36,7 +36,7 @@ from cs_markdown_editor.views._tree_selection import (
     remove_paths,
     selection_for_click,
 )
-from cs_markdown_editor.views._widgets import (
+from cs_text_editor.views._widgets import (
     _drag_feedback,
     _drop_payload,
     _list_item,
@@ -374,7 +374,7 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setattr(_line_helpers, "_ctrl_key_down", lambda: False)
     snacks: list[str] = []
     with patch(
-        "cs_markdown_editor.services.ui_feedback.show_snack",
+        "cs_text_editor.services.ui_feedback.show_snack",
         lambda page, msg: snacks.append(msg),
     ):
         for name in ("alpha.md", "beta.md", "gamma.md"):

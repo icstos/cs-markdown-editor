@@ -34,20 +34,20 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.services.shortcuts import (
+from cs_text_editor.services.shortcuts import (
     _INLINE_FORMAT_ACTIONS,
     ACTION_REGISTRY,
     DEFAULT_SHORTCUTS,
     normalize,
 )
-from cs_markdown_editor.views.key_bindings import _GLOBAL_ACTIONS
+from cs_text_editor.views.key_bindings import _GLOBAL_ACTIONS
 from tests.test_key_bindings import (
     evt,
     make_actions,
     make_dispatcher,
 )
 
-SRC_PATH = Path(__file__).resolve().parent.parent / "src" / "cs_markdown_editor" / "views" / "key_bindings.py"
+SRC_PATH = Path(__file__).resolve().parent.parent / "src" / "cs_text_editor" / "views" / "key_bindings.py"
 SRC = SRC_PATH.read_text(encoding="utf-8")
 TREE = ast.parse(SRC)
 

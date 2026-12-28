@@ -24,14 +24,14 @@ from pathlib import Path
 import pytest
 from ui import ft
 
-from cs_markdown_editor.config import app_meta
-from cs_markdown_editor.config.settings import DEFAULT_SETTINGS
-from cs_markdown_editor.services.shortcuts import ShortcutManager
-from cs_markdown_editor.views import settings_dialog as sd
+from cs_text_editor.config import app_meta
+from cs_text_editor.config.settings import DEFAULT_SETTINGS
+from cs_text_editor.services.shortcuts import ShortcutManager
+from cs_text_editor.views import settings_dialog as sd
 from tests.harness import RenderHarness, invoke, walk
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src" / "cs_markdown_editor"
+SRC = ROOT / "src" / "cs_text_editor"
 
 
 # ---------------------------------------------------------------------------

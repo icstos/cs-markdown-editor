@@ -17,8 +17,8 @@ from ui import ft
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.app import App
+import cs_text_editor.config.settings as cs
+from cs_text_editor.app import App
 from tests.harness import RenderHarness, walk
 
 _SANDBOX = Path(__file__).resolve().parent / ".split-focus-sandbox"

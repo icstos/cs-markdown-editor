@@ -15,10 +15,10 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.config.settings import DEFAULT_SETTINGS, load_settings
-from cs_markdown_editor.models.document import Document
-from cs_markdown_editor.parser import parse_markdown, serialize
-from cs_markdown_editor.services.frontmatter import (
+from cs_text_editor.config.settings import DEFAULT_SETTINGS, load_settings
+from cs_text_editor.models.document import Document
+from cs_text_editor.parser import parse_markdown, serialize
+from cs_text_editor.services.frontmatter import (
     BOOL_FIELDS,
     DEFAULT_PRESETS,
     HEADER_FIELDS,
@@ -42,7 +42,7 @@ from cs_markdown_editor.services.frontmatter import (
     summary_segments,
     summary_text,
 )
-from cs_markdown_editor.views.editor._format import build_format
+from cs_text_editor.views.editor._format import build_format
 
 CREATED = "2026-01-01 00:00:00"
 UPDATED = "2026-02-02 00:00:00"
@@ -259,7 +259,7 @@ def test_load_settings_deep_merges_old_settings_without_frontmatter_keys(tmp_pat
     old = {"format_frontmatter": False, "shortcuts": {}}
     path = tmp_path / "settings.json"
     path.write_text(__import__("json").dumps(old, ensure_ascii=False), encoding="utf-8")
-    import cs_markdown_editor.config.settings as cs
+    import cs_text_editor.config.settings as cs
 
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(path))
     loaded = load_settings()

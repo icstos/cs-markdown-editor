@@ -18,11 +18,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from cs_markdown_editor.models.document import Segment, SegType
-from cs_markdown_editor.parser import parse_markdown, serialize, to_html
-from cs_markdown_editor.services.shortcuts import ShortcutManager
-from cs_markdown_editor.styles import _DARK, _LIGHT, segment_style
-from cs_markdown_editor.utils.segment_helpers import (
+from cs_text_editor.models.document import Segment, SegType
+from cs_text_editor.parser import parse_markdown, serialize, to_html
+from cs_text_editor.services.shortcuts import ShortcutManager
+from cs_text_editor.styles import _DARK, _LIGHT, segment_style
+from cs_text_editor.utils.segment_helpers import (
     WRAP_SYNTAX,
     display_text,
     split_seg_for_display,

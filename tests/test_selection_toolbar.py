@@ -19,15 +19,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ui import ft
 
-from cs_markdown_editor.models.document import Document, Line
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.services.shortcuts import ACTION_REGISTRY, ShortcutManager
-from cs_markdown_editor.views.editor._selection_toolbar import (
+from cs_text_editor.models.document import Document, Line
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.services.shortcuts import ACTION_REGISTRY, ShortcutManager
+from cs_text_editor.views.editor._selection_toolbar import (
     SelectionToolbarProps,
     active_formats,
     selection_toolbar_props,
 )
-from cs_markdown_editor.views.selection_toolbar import (
+from cs_text_editor.views.selection_toolbar import (
     EDGE_GAP,
     FORMAT_KEYS,
     SELECTION_TOOLBAR_ITEMS,
@@ -297,7 +297,7 @@ def test_props_hidden_while_shift_is_held():
 
 def test_pan_start_and_end_drive_drag_flag_and_refresh():
     """拖选起止：pan_start 置拖选标志（不出浮条）→ pan_end 清标志并立即刷新（弹出）。"""
-    from cs_markdown_editor.views.editor._outward import build_outward
+    from cs_text_editor.views.editor._outward import build_outward
 
     doc = _doc_with("hello world")
     calls: list[tuple] = []
@@ -336,7 +336,7 @@ def test_pan_start_and_end_drive_drag_flag_and_refresh():
 
 def test_pan_end_without_drag_is_noop():
     """没在拖选（outward_drag_ref 为 False）时 pan_end 不重复刷新。"""
-    from cs_markdown_editor.views.editor._outward import build_outward
+    from cs_text_editor.views.editor._outward import build_outward
 
     calls: list[tuple] = []
     ctx = types.SimpleNamespace(
@@ -358,7 +358,7 @@ def test_pan_end_without_drag_is_noop():
 
 def test_key_dispatcher_shift_release_refreshes_toolbar():
     """Shift 松开（页面事件 e.shift=False）→ 同步标志并立即刷新浮条（选区完成）。"""
-    from cs_markdown_editor.views.key_bindings import KeyDispatcher
+    from cs_text_editor.views.key_bindings import KeyDispatcher
 
     calls: list[str] = []
     actions = types.SimpleNamespace(
@@ -484,12 +484,12 @@ class _FakeClipboard:
 
 def _app_harness(monkeypatch, tmp_path: Path):
     """渲染真实 App 并打开一份单行文档；返回 (harness, ctx, 文档, 文件路径)。"""
-    import cs_markdown_editor.config.settings as cs
-    from cs_markdown_editor.app import App
+    import cs_text_editor.config.settings as cs
+    from cs_text_editor.app import App
 
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(tmp_path / "settings.json"))
     monkeypatch.setattr(
-        "cs_markdown_editor.services.clipboard.get_clipboard_html_async",
+        "cs_text_editor.services.clipboard.get_clipboard_html_async",
         _no_html_available,
     )
     doc_path = tmp_path / "doc.md"

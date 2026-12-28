@@ -14,8 +14,8 @@ from unittest.mock import MagicMock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import cs_markdown_editor.parser as parser
-from cs_markdown_editor.app._file_dialogs import build_file_dialogs
+import cs_text_editor.parser as parser
+from cs_text_editor.app._file_dialogs import build_file_dialogs
 
 
 def _make_ctx():
@@ -205,7 +205,7 @@ def test_confirm_button_text_contrast_meets_aa():
     """
     import ui
 
-    from cs_markdown_editor.views.file_dialogs import (
+    from cs_text_editor.views.file_dialogs import (
         _DANGER_BG,
         _DANGER_COLOR,
         _confirm_button_colors,
@@ -220,7 +220,7 @@ def test_confirm_button_text_contrast_meets_aa():
 
 def test_dialog_secondary_button_text_contrast_meets_aa():
     """弹窗次级按钮（取消/跳过等）文字在工具栏底上 ≥ 4.5:1。"""
-    from cs_markdown_editor.styles import get_colors
+    from cs_text_editor.styles import get_colors
 
     import ui
 

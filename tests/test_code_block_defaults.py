@@ -11,9 +11,9 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.config.settings import DEFAULT_CODE_BLOCK_LANG
-from cs_markdown_editor.models.document import BlockType, Document, Line, Segment, SegType
-from cs_markdown_editor.views.editor._blocks import build_blocks
+from cs_text_editor.config.settings import DEFAULT_CODE_BLOCK_LANG
+from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
+from cs_text_editor.views.editor._blocks import build_blocks
 
 
 class FakeRef:

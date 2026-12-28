@@ -22,30 +22,30 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.parser as parser
-from cs_markdown_editor.html_image import (
+import cs_text_editor.parser as parser
+from cs_text_editor.html_image import (
     HtmlImageSpec,
     compute_image_display_size,
     format_html_image,
     parse_html_image,
     split_html_image_display,
 )
-from cs_markdown_editor.models.document import SegType
-from cs_markdown_editor.parser.selection import _wrap_partial
-from cs_markdown_editor.services.export import (
+from cs_text_editor.models.document import SegType
+from cs_text_editor.parser.selection import _wrap_partial
+from cs_text_editor.services.export import (
     _pandoc_html_image_markdown,
     _pandoc_preprocess_markdown,
 )
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.utils.segment_helpers import display_text, split_seg_for_display
-from cs_markdown_editor.utils.text_layout import image_display_size, image_fit_size
-from cs_markdown_editor.views import rendered_line
-from cs_markdown_editor.views.editor import MarkdownEditor
-from cs_markdown_editor.views.editor._image import (
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.utils.segment_helpers import display_text, split_seg_for_display
+from cs_text_editor.utils.text_layout import image_display_size, image_fit_size
+from cs_text_editor.views import rendered_line
+from cs_text_editor.views.editor import MarkdownEditor
+from cs_text_editor.views.editor._image import (
     build_image,
     build_preview_dialog,
 )
-from cs_markdown_editor.views.image_view import (
+from cs_text_editor.views.image_view import (
     MIN_IMAGE_SIZE,
     ImageView,
     _resized_size,

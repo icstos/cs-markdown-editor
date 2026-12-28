@@ -22,8 +22,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.services.shortcuts import DEFAULT_SHORTCUTS, ShortcutManager
+import cs_text_editor.config.settings as cs
+from cs_text_editor.services.shortcuts import DEFAULT_SHORTCUTS, ShortcutManager
 
 
 @pytest.fixture

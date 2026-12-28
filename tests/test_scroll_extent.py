@@ -36,15 +36,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ui.input.code import _HEADER_H, LINE_HEIGHT
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.models.document import BlockType
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.styles import block_text_size
-from cs_markdown_editor.views.editor import _WINDOW_ACTIVATE, MarkdownEditor
-from cs_markdown_editor.views.editor._render import line_padding, window_extent
-from cs_markdown_editor.views.editor._scroll import _HEIGHT_MEMO, build_scroll
-from cs_markdown_editor.views.pixel_layout import _line_visual_layout
-from cs_markdown_editor.views.table_view import _DATA_ROW_H, _HEAD_ROW_H, _TB_H
+import cs_text_editor.config.settings as cs
+from cs_text_editor.models.document import BlockType
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.styles import block_text_size
+from cs_text_editor.views.editor import _WINDOW_ACTIVATE, MarkdownEditor
+from cs_text_editor.views.editor._render import line_padding, window_extent
+from cs_text_editor.views.editor._scroll import _HEIGHT_MEMO, build_scroll
+from cs_text_editor.views.pixel_layout import _line_visual_layout
+from cs_text_editor.views.table_view import _DATA_ROW_H, _HEAD_ROW_H, _TB_H
 from tests.harness import RenderHarness, walk
 
 _SANDBOX = Path(__file__).resolve().parent / ".scroll-extent-sandbox"
@@ -112,9 +112,9 @@ def test_text_row_estimate_ignores_inline_markers():
     反查长度，保证区分度不随字体度量变化而失效）：旧写法会算出 2 个视觉行，
     正确写法必须算出 1 个，且与去掉标记的同一行逐位相同。
     """
-    from cs_markdown_editor.styles import FONT_MAIN
-    from cs_markdown_editor.utils.text_layout import measure_text_width
-    from cs_markdown_editor.views.pixel_layout import _compute_wrap_width
+    from cs_text_editor.styles import FONT_MAIN
+    from cs_text_editor.utils.text_layout import measure_text_width
+    from cs_text_editor.views.pixel_layout import _compute_wrap_width
 
     wrap = _compute_wrap_width(CONTENT_W, 0.0)  # 段落 left_pad = 0
     markers = "**加粗** 与 `代码`"
@@ -287,7 +287,7 @@ def test_window_extent_matches_prefix_sum():
 
 def _render_windowed(md: str, monkeypatch):
     """渲染一个触发窗口化的编辑器，并截获它自己那份行偏移前缀和。"""
-    import cs_markdown_editor.views.editor._scroll as scroll_mod
+    import cs_text_editor.views.editor._scroll as scroll_mod
 
     holder: dict = {}
     orig = scroll_mod._build_offset_prefix

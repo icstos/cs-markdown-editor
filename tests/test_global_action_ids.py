@@ -14,8 +14,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.services.shortcuts import ACTION_REGISTRY, DEFAULT_SHORTCUTS
-from cs_markdown_editor.views.key_bindings import _GLOBAL_ACTIONS
+from cs_text_editor.services.shortcuts import ACTION_REGISTRY, DEFAULT_SHORTCUTS
+from cs_text_editor.views.key_bindings import _GLOBAL_ACTIONS
 
 # 有意不走 ShortcutManager 的项：
 # - toggle_raw：由编辑器自身处理（EditorActions.toggle_raw）；两层默认键现在统一为

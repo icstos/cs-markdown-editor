@@ -24,9 +24,9 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.config.settings as cs
-from cs_markdown_editor.app import App
-from cs_markdown_editor.services.shortcuts import (
+import cs_text_editor.config.settings as cs
+from cs_text_editor.app import App
+from cs_text_editor.services.shortcuts import (
     ACTION_REGISTRY,
     DEFAULT_SHORTCUTS,
     normalize,
@@ -88,7 +88,7 @@ def app(monkeypatch, tmp_path):
     _SETTINGS_FILE.unlink(missing_ok=True)
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(_SETTINGS_FILE))
     with patch(
-        "cs_markdown_editor.services.ui_feedback.show_snack", lambda page, msg: None
+        "cs_text_editor.services.ui_feedback.show_snack", lambda page, msg: None
     ):
         (tmp_path / "alpha.md").write_text("# A\n", encoding="utf-8")
         (tmp_path / "beta.md").write_text("# B\n", encoding="utf-8")
@@ -250,7 +250,7 @@ def test_f2_without_focused_row_is_noop(app):
 
 def test_markdown_suffix_hidden_in_regular_state_only():
     """常态隐藏 Markdown 扩展名（.md/.markdown），非 Markdown 文件保持全名。"""
-    from cs_markdown_editor.views.sidebar import _display_file_name
+    from cs_text_editor.views.sidebar import _display_file_name
 
     assert _display_file_name("note.md") == "note"
     assert _display_file_name("note.markdown") == "note"
@@ -264,7 +264,7 @@ def test_rename_editing_visual_is_stronger_than_focus_and_normal():
     """重命名行（editing）的视觉层级明显强于聚焦行与常规行。"""
     from types import SimpleNamespace
 
-    from cs_markdown_editor.views._widgets import _list_item
+    from cs_text_editor.views._widgets import _list_item
 
     c = SimpleNamespace(link="#1677FF", surface="#FFFFFF")
     body = ft.Text("x")

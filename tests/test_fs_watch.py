@@ -18,7 +18,7 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cs_markdown_editor.services.file_tree import (
+from cs_text_editor.services.file_tree import (
     poll_fs_changes,
     scan_files,
     tree_signature,
@@ -278,7 +278,7 @@ def test_watch_ignores_hidden_and_vendor_dirs(tmp_path):
 
 def test_watch_falls_back_to_poll_without_watchdog(tmp_path, monkeypatch):
     """watchdog 不可用 → 自动回退到轮询（行为与旧实现一致）。"""
-    import cs_markdown_editor.services.file_tree as ft
+    import cs_text_editor.services.file_tree as ft
 
     monkeypatch.setattr(ft, "_watchdog_modules", lambda: None)
     (tmp_path / "a.md").write_text("x", encoding="utf-8")
@@ -309,7 +309,7 @@ def test_sidebar_uses_event_driven_watcher():
     """
     from pathlib import Path
 
-    src = Path(__file__).resolve().parent.parent / "src" / "cs_markdown_editor" / "views" / "sidebar.py"
+    src = Path(__file__).resolve().parent.parent / "src" / "cs_text_editor" / "views" / "sidebar.py"
     text = src.read_text(encoding="utf-8")
     assert "await watch_fs_changes(" in text, "侧边栏未接入事件驱动监测"
     assert "poll_fs_changes(" not in text, "侧边栏仍在直接轮询（事件驱动被绕过）"
@@ -320,7 +320,7 @@ def test_watch_reconcile_interval_is_not_fast_polling():
 
     事件驱动的价值在「空闲零开销」，若保底重算仍按秒级跑，就只是换了个名字的轮询。
     """
-    from cs_markdown_editor.services.file_tree import FS_RECONCILE_INTERVAL
+    from cs_text_editor.services.file_tree import FS_RECONCILE_INTERVAL
 
     assert FS_RECONCILE_INTERVAL >= 30.0, (
         f"自愈间隔 {FS_RECONCILE_INTERVAL}s 太短（应 ≥30s，默认 60s）"

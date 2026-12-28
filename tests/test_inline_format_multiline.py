@@ -20,12 +20,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.views.editor._inline_format import (
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.views.editor._inline_format import (
     build_inline_format,
     selection_line_ranges,
 )
-from cs_markdown_editor.views.editor._selection_toolbar import active_formats
+from cs_text_editor.views.editor._selection_toolbar import active_formats
 
 
 class _FakeCtx:

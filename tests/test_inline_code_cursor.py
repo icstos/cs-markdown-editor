@@ -26,28 +26,28 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import ui
-from cs_markdown_editor.models.document import Line
-from cs_markdown_editor.parser import parse_inline, parse_markdown, serialize
-from cs_markdown_editor.parser.html import markdown_to_html
-from cs_markdown_editor.parser.options import DEFAULT_EXTENSIONS
-from cs_markdown_editor.styles import (
+from cs_text_editor.models.document import Line
+from cs_text_editor.parser import parse_inline, parse_markdown, serialize
+from cs_text_editor.parser.html import markdown_to_html
+from cs_text_editor.parser.options import DEFAULT_EXTENSIONS
+from cs_text_editor.styles import (
     FONT_MAIN,
     FONT_MONO,
     inline_mono_font_size,
     segment_style,
 )
-from cs_markdown_editor.utils.segment_helpers import (
+from cs_text_editor.utils.segment_helpers import (
     outer_whitespace_padding,
     split_seg_for_display,
 )
-from cs_markdown_editor.utils.text_layout import measure_text_width
-from cs_markdown_editor.views._spans import build_raw_to_flat_map
-from cs_markdown_editor.views.pixel_layout import (
+from cs_text_editor.utils.text_layout import measure_text_width
+from cs_text_editor.views._spans import build_raw_to_flat_map
+from cs_text_editor.views.pixel_layout import (
     _line_raw_offsets_x,
     _seg_font_metrics,
     hit_test_line_x_raw,
 )
-from cs_markdown_editor.views.segment_view import raw_to_visible_spans
+from cs_text_editor.views.segment_view import raw_to_visible_spans
 
 
 def _span_total_width(line: Line, base: int, cursor_off: int | None) -> float:

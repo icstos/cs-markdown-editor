@@ -27,10 +27,10 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.views import table_view as tv
-from cs_markdown_editor.views._menu_items import ITEM_HEIGHT, is_separator, item_label
+from cs_text_editor.models.document import BlockType, Line, Segment, SegType
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.views import table_view as tv
+from cs_text_editor.views._menu_items import ITEM_HEIGHT, is_separator, item_label
 from tests.harness import RenderHarness, invoke, walk
 
 CONTENT_WIDTH = 800.0
@@ -790,7 +790,7 @@ def test_no_legacy_table_dependency_in_source_or_manifest():
     """源码、依赖清单与文档里都不再保留旧表格包的引用。"""
     root = Path(__file__).resolve().parents[1]
     targets = [
-        root / "src" / "cs_markdown_editor" / "views" / "table_view.py",
+        root / "src" / "cs_text_editor" / "views" / "table_view.py",
         root / "pyproject.toml",
         root / "uv.lock",
         root / "README.md",

@@ -22,17 +22,17 @@ from pathlib import Path
 
 from ui import ft
 
-import cs_markdown_editor.config.settings as cs
-import cs_markdown_editor.parser as parser
-from cs_markdown_editor.app import App
-from cs_markdown_editor.config.settings import DEFAULT_SETTINGS
-from cs_markdown_editor.models.document import SegType, new_segment
-from cs_markdown_editor.parser import MarkdownExtensions
-from cs_markdown_editor.services.export import _pandoc_extension_args
-from cs_markdown_editor.services.shortcuts import ShortcutManager
-from cs_markdown_editor.styles import FONT_BOLD, FONT_MAIN, sup_sub_font_size
-from cs_markdown_editor.views import settings_dialog as sd
-from cs_markdown_editor.views.pixel_layout import _seg_font_metrics
+import cs_text_editor.config.settings as cs
+import cs_text_editor.parser as parser
+from cs_text_editor.app import App
+from cs_text_editor.config.settings import DEFAULT_SETTINGS
+from cs_text_editor.models.document import SegType, new_segment
+from cs_text_editor.parser import MarkdownExtensions
+from cs_text_editor.services.export import _pandoc_extension_args
+from cs_text_editor.services.shortcuts import ShortcutManager
+from cs_text_editor.styles import FONT_BOLD, FONT_MAIN, sup_sub_font_size
+from cs_text_editor.views import settings_dialog as sd
+from cs_text_editor.views.pixel_layout import _seg_font_metrics
 from tests.harness import RenderHarness, invoke, walk
 
 
@@ -117,7 +117,7 @@ def test_extensions_signature_encodes_flags():
 def test_load_settings_adds_extension_defaults_for_old_file(tmp_path, monkeypatch):
     import json
 
-    import cs_markdown_editor.config.settings as cs
+    import cs_text_editor.config.settings as cs
 
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"show_footer": False}), encoding="utf-8")
@@ -439,4 +439,4 @@ def test_app_setting_change_reparses_open_documents(monkeypatch, tmp_path):
 
 # 文件路径仅用于确认测试位于项目内（同其它测试模块惯例）
 _ROOT = Path(__file__).resolve().parent.parent
-assert (_ROOT / "src" / "cs_markdown_editor" / "parser" / "options.py").is_file()
+assert (_ROOT / "src" / "cs_text_editor" / "parser" / "options.py").is_file()

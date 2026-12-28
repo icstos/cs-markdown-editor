@@ -16,8 +16,8 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from cs_markdown_editor.models.document import BlockType, Line
-from cs_markdown_editor.styles import (
+from cs_text_editor.models.document import BlockType, Line
+from cs_text_editor.styles import (
     _DARK,
     _LIGHT,
     QUOTE_BAR_WIDTH,
@@ -29,7 +29,7 @@ from cs_markdown_editor.styles import (
     quote_level,
     quote_level_color,
 )
-from cs_markdown_editor.views._block_frame import wrap_block
+from cs_text_editor.views._block_frame import wrap_block
 
 THEME_MODES: tuple[ft.ThemeMode, ...] = (ft.ThemeMode.LIGHT, ft.ThemeMode.DARK)
 

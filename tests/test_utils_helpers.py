@@ -11,16 +11,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from cs_markdown_editor.models.document import Segment, SegType
-from cs_markdown_editor.utils.file_helpers import file_name
-from cs_markdown_editor.utils.segment_helpers import (
+from cs_text_editor.models.document import Segment, SegType
+from cs_text_editor.utils.file_helpers import file_name
+from cs_text_editor.utils.segment_helpers import (
     MONO_SEGTYPES,
     PREFIX_SEGTYPES,
     WRAP_SYNTAX,
     display_text,
     split_seg_for_display,
 )
-from cs_markdown_editor.utils.table_helpers import ALIGN_RE, is_table_separator, join_row, split_row
+from cs_text_editor.utils.table_helpers import ALIGN_RE, is_table_separator, join_row, split_row
 
 
 # ---------------- 常量集合 ----------------

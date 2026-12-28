@@ -15,7 +15,7 @@ import struct
 
 import pytest
 
-from cs_markdown_editor.utils.image_size import (
+from cs_text_editor.utils.image_size import (
     clipboard_image,
     image_format,
     image_size,
@@ -188,7 +188,7 @@ class _FakeResponse:
 
 def test_read_image_size_url_reads_head_only(monkeypatch):
     """大图只读头部：不再整张下载。"""
-    from cs_markdown_editor.utils import image_size as mod
+    from cs_text_editor.utils import image_size as mod
 
     data = png_bytes(10, 8) + b"\x00" * (300 * 1024)
     resp = _FakeResponse(data)
@@ -203,7 +203,7 @@ def test_read_image_size_url_falls_back_to_full_read(monkeypatch):
 
     JPEG 单段长度上限 65535，所以用多段 APP1 把 SOF 顶到头部窗口之外。
     """
-    from cs_markdown_editor.utils import image_size as mod
+    from cs_text_editor.utils import image_size as mod
 
     filler = b"\x00" * (60 * 1024)
     padding = (b"\xff\xe1" + struct.pack(">H", 2 + len(filler)) + filler) * 3
@@ -216,7 +216,7 @@ def test_read_image_size_url_falls_back_to_full_read(monkeypatch):
 
 
 def test_read_image_size_url_error_returns_none(monkeypatch):
-    from cs_markdown_editor.utils import image_size as mod
+    from cs_text_editor.utils import image_size as mod
 
     def _boom(url, timeout=None):
         raise OSError("网络不通")

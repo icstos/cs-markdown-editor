@@ -26,8 +26,8 @@ from ui import ft
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import cs_markdown_editor.parser as parser
-from cs_markdown_editor.callout import (
+import cs_text_editor.parser as parser
+from cs_text_editor.callout import (
     CALLOUT_HEADER_PAD_BOTTOM,
     CALLOUT_HEADER_PAD_TOP,
     CALLOUT_INDENT,
@@ -46,15 +46,15 @@ from cs_markdown_editor.callout import (
     resolve_collapsed,
     toggle_collapsed_state,
 )
-from cs_markdown_editor.models.document import BlockType
-from cs_markdown_editor.parser import MarkdownExtensions
-from cs_markdown_editor.parser.block import apply_callout_context
-from cs_markdown_editor.styles import callout_accent_color, callout_bg_color
-from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views.editor import MarkdownEditor
-from cs_markdown_editor.views.editor._callout import build_callout
-from cs_markdown_editor.views.line_view import LineView
-from cs_markdown_editor.views.pixel_layout import _block_padding, _line_wrap_width
+from cs_text_editor.models.document import BlockType
+from cs_text_editor.parser import MarkdownExtensions
+from cs_text_editor.parser.block import apply_callout_context
+from cs_text_editor.styles import callout_accent_color, callout_bg_color
+from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.views.editor import MarkdownEditor
+from cs_text_editor.views.editor._callout import build_callout
+from cs_text_editor.views.line_view import LineView
+from cs_text_editor.views.pixel_layout import _block_padding, _line_wrap_width
 from tests.harness import RenderHarness, walk
 
 
@@ -668,7 +668,7 @@ def test_html_export_disabled_switch_and_code_fence_protected():
 
 def test_settings_key_for_callout_declared_and_enabled_default():
     assert parser.EXTENSION_SETTING_KEYS["callout"] == "markdown_callout"
-    from cs_markdown_editor.config.settings import DEFAULT_SETTINGS
+    from cs_text_editor.config.settings import DEFAULT_SETTINGS
 
     assert DEFAULT_SETTINGS["markdown_callout"] is True
     assert parser.extensions_from_settings({}).callout is True

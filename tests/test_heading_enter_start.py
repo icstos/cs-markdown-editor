@@ -16,9 +16,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from cs_markdown_editor.models.document import BlockType, Document
-from cs_markdown_editor.parser import parse_markdown
-from cs_markdown_editor.views.editor._cursor import build_cursor
+from cs_text_editor.models.document import BlockType, Document
+from cs_text_editor.parser import parse_markdown
+from cs_text_editor.views.editor._cursor import build_cursor
 
 
 class FakeRef:

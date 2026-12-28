@@ -32,3 +32,13 @@ def assets_dir() -> Path:
 def settings_path() -> Path:
     """返回用户设置文件位置（保持项目根 settings.json 的既有约定）。"""
     return project_root() / "settings.json"
+
+
+def data_dir() -> Path:
+    """返回软件数据目录（项目根下 data/：知识库索引库等运行期数据）。"""
+    return project_root() / "data"
+
+
+def knowledge_db_path() -> Path:
+    """返回知识库索引数据库路径：data/index.db（不落在打开的笔记文件夹内）。"""
+    return data_dir() / "index.db"

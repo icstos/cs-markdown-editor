@@ -53,3 +53,6 @@ tests/.tmp*/
 tests/.boot-sandbox/
 tests/.*-sandbox/
 tests/.scratch-*/
+
+# 运行时数据（知识库索引 data/index.db 及其 WAL 文件）不入库
+/data/

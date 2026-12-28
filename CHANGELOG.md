@@ -5,6 +5,18 @@
 
 ## [未发布]
 
+### 2026-12-28 新增：知识库索引（SQLModel + SQLite / FTS5）
+
+诉求原文：「将原有的「纯文本扫描式」知识库能力，重构为基于 SQLModel + SQLite 的索引化方案，完整支撑双向链接、内联标签、内容嵌入语法，并将全文搜索从「逐文件遍历匹配」升级为「SQLite FTS5 全文索引检索」。」
+
+- **内容与索引彻底分离**：新增 `knowledge/` 包，原始 Markdown 是唯一真值，索引库固定为 `<软件根>/data/index.db`（`_paths.data_dir()` / `knowledge_db_path()`，不落在打开的笔记目录内），删库可随时 `rebuild()` 重建；索引过程只读文件，绝不修改原笔记（测试断言字节与 mtime 不变）。
+- **数据层 `knowledge/db.py`**：SQLModel 表 `Note`（`relative_path` TEXT UNIQUE、`file_name`、`title`、`file_hash`(SHA-256)、`modified_at` REAL、`indexed_at` REAL、`size`）、`Link`（来源 / 解析目标 `target_id` / 目标名与归一化 key / `heading` / `block` / `alias` / 行号）、`Embed`、`Tag`（`(note_id, name)` 唯一）；每条连接开启 `journal_mode=WAL`、`foreign_keys=ON`、`synchronous=NORMAL`、`busy_timeout`；FTS5 虚拟表 `notefts(title, body)`，`unicode61` 分词器配合 `segment_text` 逐字切分中文/日文/韩文词元，支持任意长度中文子串检索。
+- **解析器 `knowledge/parser.py`**：纯函数 `parse_note`；支持 `[[笔记名]]`、`[[笔记名#标题]]`、`[[笔记名#^区块]]`（兼容 `[[笔记名^区块]]`）、`[[笔记名|显示别名]]`（Obsidian 约定：竖线左侧目标、右侧别名）、`![[笔记名]]`、`![[笔记名#标题]]`、`#标签`、`#父标签/子标签`（拒绝纯数字 `#2026`、`##标题`、`C#`、URL 锚点、Markdown 链接地址与 HTML 属性里的 `#`）。解析前屏蔽 YAML frontmatter、围栏代码块（``` / ~~~ 与缩进代码块）、行内代码（等长反引号，可跨行）、HTML `<!-- -->` 与 Obsidian `%% %%` 注释、反斜杠转义；屏蔽保留换行，行号与原文一一对应；首个 H1 作为标题。
+- **索引管理 `knowledge/index_manager.py`**：`index_file` 单文件增量（大小 / mtime 快速跳过 → 哈希比对 → 仅变更重解析，单事务整体替换 Note/Link/Embed/Tag/FTS 行）；`remove_file` 级联清理并把指向它的链接重置为未解析；`sync` 全库增量（新增 / 修改 / 删除，逐文件 SAVEPOINT 隔离失败）；`rebuild` 清空后全量重建作为兜底；`handle_change` 为 watchdog 回调预留接入点。链接按 Obsidian 规则解析：归一化（正斜杠 / 去 `.md` / casefold）→ 完整相对路径精确匹配 → 文件名匹配（同名取最短路径）；指向未创建笔记的链接保留 `target_id=NULL`（「待建」），目标出现后自动回填。
+- **查询层 `knowledge/query.py`**：`search_notes` 走 FTS5 `MATCH` + `bm25(title×8, body×1)` 排序，支持多词 AND、双引号精确短语、非引号词前缀匹配，命中按需读原文件生成行号与上下文摘要（索引库不保存原文；代码块 / 行内代码 / 注释内容在全文检索中可搜到）；结构化查询 `backlinks`（可含嵌入）、`outgoing_links`、`unresolved_links`、`tags` / `note_tags` / `notes_by_tag`（支持层级子标签）/ `tag_tree`、`list_notes`、`get_note_by_path`、`stats`。
+- **性能**：1000 篇笔记测试库下全文检索约 3–6ms/次（含摘要读取），未变更 `sync` 约 36ms，单文件变更同步约 42ms，全量重建约 5.4s。
+- **测试 / 文档**：新增 `tests/test_knowledge_parser.py`（45 项）、`tests/test_knowledge_index.py`（23 项）、`tests/test_knowledge_query.py`（25 项）、`tests/test_knowledge_perf.py`（1000 篇性能冒烟）；`pyproject.toml` 新增 `sqlmodel` 依赖；`AGENT.md` / `.gitignore`（忽略 `/data/`）同步更新。
+
 ### 2026-12-28 新增：扩展语法「提示卡」（GitHub Callout，`> [!NOTE]`）
 
 诉求原文：「参考图中的样式、GitHub的相关效果，实现扩展语法：提示卡……包括以下五类：NOTE / TIP / IMPORTANT / WARNING / CAUTION……类型后面跟 `-` 表示默认折叠。点击标题展开——展开与收起只是阅读时的状态，文件内容保持原样。」

@@ -9,6 +9,7 @@
   - Markdown 解析与 HTML 导出：纯标准库实现，零第三方依赖（`parser/_inline.py` 行内语法树 + `parser/html.py` 块级/行内渲染）
   - Pygments ≥ 2.19.0（代码块语法分词，`services/code_highlight.py`；惰性导入）
   - watchdog ≥ 4.0.0（外部修改检测，原生文件通知）
+  - SQLModel ≥ 0.0.22 + 标准库 `sqlite3`（知识库索引：表模型 / WAL / 外键 / FTS5 中文全文检索；索引库固定在 `<软件根>/data/index.db`，与打开的笔记文件夹分离）
 - **UI 门面约定（改 UI 前必读，事实源 `.workbuddy/probe/ui_semantics_audit.py`）**：
   - 产品代码**只 `import ui`**，不直接 import flet。`ui.ft.X` 是 cs-ui 官方暴露的 flet 原生门面，仅在 cs-ui 同名组件语义不同时使用（Switch / Checkbox / Slider / Image / Markdown / Button / MenuBar / FilePicker）；迁移映射与冲突表见 `.workbuddy/probe/migrate_to_ui.py`。
   - `ui.Row` / `ui.Column` 默认 spacing 是 8（flet 原生 10），`ui.ListView` 默认 clip_behavior 是 ANTI_ALIAS。项目里依赖原生默认值的地方都**显式传参锁住几何**（`spacing=10` / `clip_behavior=ui.ClipBehavior.HARD_EDGE`），删掉就会静默改掉全站像素。
@@ -58,6 +59,7 @@
 | 设置面板/配置项增删 | `views/settings_dialog.py`、`config/settings.py`、`app/_settings_controller.py`、`config/app_meta.py`（关于页的版本与外链唯一来源） | `README.md`、`config/settings.py` 模块文档字符串、`tests/test_settings_dialog.py` |
 | 主题配色/字号阶梯/间距常量 | `styles.py` | `README.md`「样式系统」 |
 | 搜索替换 | `views/editor/_replace.py` | `.trae/documents/搜索替换功能实现计划.md` |
+| 知识库索引（双向链接 / 内联标签 / 内容嵌入 / FTS5 全文检索） | `knowledge/`：`db.py`（SQLModel 表模型 Note/Link/Tag/Embed、引擎 PRAGMA、FTS5 虚拟表与中文分词）、`parser.py`（Wiki 链接 / 嵌入 / 标签解析，排除代码块·行内代码·注释）、`index_manager.py`（增量索引 / `sync` / `rebuild` / 删除同步 / 链接解析 / watchdog `handle_change` 接入点）、`query.py`（`search_notes` 全文检索与反链 / 出链 / 标签 / 标签树 / 统计）；`_paths.py`（`data_dir()` / `knowledge_db_path()`） | `tests/test_knowledge_parser.py`、`tests/test_knowledge_index.py`、`tests/test_knowledge_query.py`、`tests/test_knowledge_perf.py`、`CHANGELOG.md`「知识库索引」 |
 | 性能优化（大文档/重渲染/响应速度） | `views/editor/_render.py`、`views/line_view.py`（`@ft.memo`）、`views/global_menu.py`（`GlobalMenu` memo、`has_file`）、`views/outline_panel.py`（大纲行按行对象缓存）、`views/_row_cache.py`（`RowCache`：编辑器行 + 侧边栏文件树行）、`views/sidebar.py`（文件树行复用 + 稳定代理）、`views/status_bar.py`（`StatusNotice` observable）、`views/editor/_scroll.py`（`_HEIGHT_MEMO`、`viewport_window_rows`）、`views/editor/__init__.py`（`_WINDOW_*`）、`tests/test_enter_perf.py`、`tests/test_open_switch_perf.py`、`parser/reparse.py`、`app/_file_io_ops.py`（`_persist_document`）、`services/file_tree.py`（`watch_fs_changes`） | 本文件「8. 性能预算与复算」、`README.md`「响应速度与资源占用」、`tests/test_render_memo.py`、`tests/test_nonblocking_io.py`、`tests/test_open_switch_perf.py` |
 | 原文模式（源码编辑） | `views/editor/_raw_mode.py`、`views/raw_editor.py` | `README.md` |
 | 可编辑文本类型（扩展名/语言映射/编码与换行还原） | `utils/text_formats.py`、`services/document_loader.py`、`parser/plain.py`、`services/file_io.py`（`read_text_detailed`） | `tests/test_plain_text_docs.py`、`.workbuddy/probe/plain_doc_shot.py`、`README.md`「文件与导出」 |

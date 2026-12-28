@@ -112,6 +112,12 @@ DEFAULT_SETTINGS: Settings = {
     "markdown_subscript": True,
     "markdown_text_align": True,
     "markdown_callout": True,
+    # ============ 行内日期底色 ============
+    # 分别控制日期（2026-12-27）与日期时间（2026-12-27 14:58:42）文本的浅蓝
+    # 底色（键名映射唯一真相：utils.date_syntax.DATE_HIGHLIGHT_SETTING_KEYS）。
+    # 关闭后该类文本按普通文本显示；默认开启。
+    "date_highlight": True,
+    "datetime_highlight": True,
     # 日志级别：DEBUG / INFO / WARNING / ERROR。改动后下次启动生效，
     # 也可用环境变量 CS_TEXT_LOG_LEVEL 覆盖（启动最早期即生效）。
     "log_level": "INFO",

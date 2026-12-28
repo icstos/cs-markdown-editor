@@ -445,6 +445,9 @@ def LineView(
     # 即使行 raw 与段数不变（如整行只有一个 `^2^`），也让 ft.memo 失效并
     # 按新语义重渲染。LineView 内部不读取此值，仅作 memo 触发用。
     extensions_sig: int = 0,
+    # 日期底色失效 prop（utils.date_syntax.date_highlight_signature）：切换日期 /
+    # 日期时间浅蓝底色开关时让 ft.memo 失效重渲染。内部不读取，仅作 memo 触发用。
+    date_highlight_sig: int = 0,
     # 块级文本对齐上下文签名（内容行生效对齐 / 标签行角色），仅作 memo
     # 失效触发用：LineView 内部按行字段（line.text_align / align_role）渲染。
     align_sig: str = "",

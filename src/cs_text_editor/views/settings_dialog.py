@@ -38,6 +38,7 @@ from cs_text_editor.styles import (
     card_shadow,
     get_colors,
 )
+from cs_text_editor.utils.date_syntax import DATE_HIGHLIGHT_SETTING_KEYS
 from cs_text_editor.views.frontmatter_settings import PresetEditor
 
 # ---- 语义色（与 views/status_bar.py 的状态色一致）----
@@ -509,6 +510,39 @@ def _extensions_card(
     )
 
 
+def _date_highlight_card(
+    c: Colors, settings: dict, on_update: Callable[[str, object], None]
+) -> ui.Control:
+    """日期底色卡片：日期与日期时间两个独立开关。
+
+    设置键名取自 `utils.date_syntax.DATE_HIGHLIGHT_SETTING_KEYS`（与渲染层唯一同源）。
+    两类底色仅作用于行内文本样式，不改变文档源码与排版宽度。
+    """
+    date_key = DATE_HIGHLIGHT_SETTING_KEYS["date"]
+    datetime_key = DATE_HIGHLIGHT_SETTING_KEYS["datetime"]
+    return _card(
+        c,
+        title="日期底色",
+        desc="为日期类文本添加浅蓝底色，与常规文本轻度区分；关闭后按普通文本显示。",
+        controls=[
+            _switch_row(
+                c,
+                "日期",
+                bool(settings.get(date_key, True)),
+                lambda e, key=date_key: on_update(key, bool(e.control.value)),
+                desc="2026-12-27 显示浅蓝底色",
+            ),
+            _switch_row(
+                c,
+                "日期时间",
+                bool(settings.get(datetime_key, True)),
+                lambda e, key=datetime_key: on_update(key, bool(e.control.value)),
+                desc="2026-12-27 14:58:42 显示浅蓝底色",
+            ),
+        ],
+    )
+
+
 def _edit_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui.Control:
     c = get_colors(theme_mode)
     presets = normalize_presets(settings.get("frontmatter_presets"))
@@ -554,6 +588,7 @@ def _edit_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui.Contr
                 ],
             ),
             _extensions_card(c, settings, on_update),
+            _date_highlight_card(c, settings, on_update),
             _card(
                 c,
                 title="文档头文件",

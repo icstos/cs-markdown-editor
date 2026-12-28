@@ -42,6 +42,10 @@ from cs_text_editor.models.document import BlockType, Document, SegType
 from cs_text_editor.parser.block import apply_callout_context
 from cs_text_editor.services.knowledge_service import get_knowledge_service, resolve_vault_root
 from cs_text_editor.styles import _current_colors
+from cs_text_editor.utils.date_syntax import (
+    date_highlight_from_settings,
+    set_active_date_highlight,
+)
 from cs_text_editor.utils.line_index import LineIndex
 from cs_text_editor.views import _align_div
 from cs_text_editor.views._row_cache import RowCache
@@ -278,6 +282,9 @@ def MarkdownEditor(
     # show_toolbar prop:None 时回落到 settings,False 时强制隐藏(用于右侧拆分编辑器)
     show_toolbar = show_toolbar if show_toolbar is not None else settings.get("show_toolbar", True)
     word_wrap = settings.get("word_wrap", True)
+    # 日期底色开关：同步到 utils.date_syntax 当前生效配置（行内渲染装饰读取）。
+    # 与扩展语法同一模式：渲染热点不逐层透传配置，行视图靠 date_highlight_sig 失效。
+    set_active_date_highlight(date_highlight_from_settings(settings))
     # 扩展语法开关签名（含文本对齐）：切换扩展语法后对齐布局变化，
     # 需清空按旧布局算出的拖拽命中 / 行高缓存（行视图本身由 extensions_sig prop 失效）
     _extensions_layout_sig = parser.extensions_signature(parser.extensions_from_settings(settings))

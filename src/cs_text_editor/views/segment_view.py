@@ -37,7 +37,11 @@ from cs_text_editor.styles import (
     prefix_style,
     segment_style,
 )
-from cs_text_editor.utils.date_syntax import iter_date_runs
+from cs_text_editor.utils.date_syntax import (
+    DateHighlightConfig,
+    active_date_highlight,
+    iter_date_runs,
+)
 from cs_text_editor.utils.segment_helpers import (
     PREFIX_SEGTYPES,
     display_text,
@@ -442,9 +446,12 @@ def _copy_span(span: ui.TextSpan, text: str, style: ui.TextStyle) -> ui.TextSpan
 def decorate_date_spans(
     spans: list[ui.TextSpan],
     colors: Colors | None = None,
+    config: DateHighlightConfig | None = None,
 ) -> list[ui.TextSpan]:
     """给日期 / 日期时间文本叠加浅蓝底色（纯装饰层：不改文本内容与长度）。
 
+    - config：日期底色开关（默认取当前生效配置，由编辑器按 settings 同步）；
+      两类都关闭时原样返回；
     - 仅处理尚无背景色的 span：行内代码 / 公式 / ==高亮== / 选区 / 搜索命中
       自带底色，优先级更高，不被日期底色覆盖；
     - 拆分保留 data / on_click / tooltip；样式除 bgcolor 外不变，因此像素测量、
@@ -452,6 +459,9 @@ def decorate_date_spans(
     - 幂等：日期 span 已带 bgcolor，再次调用不会重复拆分。
     """
     c = _current_colors() if colors is None else colors
+    cfg = active_date_highlight() if config is None else config
+    if not (cfg.date or cfg.datetime):
+        return spans
     result: list[ui.TextSpan] = []
     for span in spans:
         text = span.text or ""
@@ -459,7 +469,7 @@ def decorate_date_spans(
         if style is None or style.bgcolor is not None or "-" not in text:
             result.append(span)
             continue
-        runs = iter_date_runs(text)
+        runs = iter_date_runs(text, cfg)
         if not any(is_date for _part, is_date in runs):
             result.append(span)
             continue

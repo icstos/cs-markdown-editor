@@ -70,6 +70,10 @@ from cs_text_editor.parser.options import (
     extensions_signature,
 )
 from cs_text_editor.services.frontmatter import presets_from_settings
+from cs_text_editor.utils.date_syntax import (
+    date_highlight_from_settings,
+    date_highlight_signature,
+)
 from cs_text_editor.views import _align_div
 from cs_text_editor.views._block_frame import line_key
 from cs_text_editor.views._editor_helpers import _outward_eol_selected
@@ -224,6 +228,10 @@ def build_line_controls(
     # 扩展语法失效签名（上标/下标/文本对齐开关）：作为 LineView/TableView 的 memo 触发 prop
     _ext_obj = extensions_from_settings(ctx.settings)
     extensions_sig = extensions_signature(_ext_obj)
+    # 日期底色失效签名（日期 / 日期时间开关）：同样作为行视图 / 表格的 memo 触发 prop
+    date_highlight_sig = date_highlight_signature(
+        date_highlight_from_settings(ctx.settings)
+    )
     # 块级文本对齐容器上下文：编辑任何行（尤其标签行）后整篇重算，内容行的
     # 生效对齐写入 line.text_align / 标签行写入 block_type / align_* 字段。
     apply_text_align_context(document.lines, extensions=_ext_obj)
@@ -327,6 +335,7 @@ def build_line_controls(
                     # 主题失效 prop：切换主题时让 ft.memo 失效，重新取色
                     theme_mode=theme_mode,
                     extensions_sig=extensions_sig,
+                    date_highlight_sig=date_highlight_sig,
                     # 单元格内超链接 Ctrl+左键打开 / 普通左键进编辑：与行内链接
                     # 同一套 Ctrl 判定（views._line_helpers.ctrl_held）
                     ctrl_pressed_ref=ctrl_pressed_ref,
@@ -366,6 +375,8 @@ def build_line_controls(
                 "theme_mode": theme_mode,
                 # 扩展语法失效 prop：切换上标/下标开关时重渲染（内部不读取）
                 "extensions_sig": extensions_sig,
+                # 日期底色失效 prop：切换日期 / 日期时间底色开关时重渲染（内部不读取）
+                "date_highlight_sig": date_highlight_sig,
                 # 块级文本对齐上下文签名（内容行生效对齐 / 标签行角色）：上下文变化时让 memo 失效
                 "align_sig": (
                     f"{line.text_align}|{line.align_role}|{line.align_kind}|"

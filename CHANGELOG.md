@@ -5,6 +5,13 @@
 
 ## [未发布]
 
+### 2026-12-28 新增：日期 / 日期时间底色独立开关（设置 → 编辑 → 日期底色）
+
+- **设置项**：`config/settings.py::DEFAULT_SETTINGS` 新增 `date_highlight` / `datetime_highlight`（默认开启）；键名映射唯一真相为 `utils.date_syntax.DATE_HIGHLIGHT_SETTING_KEYS`，设置面板「日期底色」卡片提供两个独立开关（含 `2026-12-27` / `2026-12-27 14:58:42` 示例说明），旧 `settings.json` 缺键自动补默认值。
+- **配置模型**：`utils/date_syntax.py` 新增 `DateHighlightConfig` / `date_highlight_from_settings` / `active_date_highlight` / `set_active_date_highlight` / `date_highlight_signature`（与 `parser.options` 扩展语法同一模式，非布尔值回退默认开启）；`iter_date_runs` 支持按配置过滤类别（只开日期时日期时间整体不高亮）。
+- **渲染与失效**：`MarkdownEditor` 渲染期按 `settings` 同步生效配置；`LineView` / `TableView` 新增 `date_highlight_sig` memo 失效 prop（由 `_render.py` 计算并逐行/逐表下发），切换开关即时重渲染、不改源码与排版宽度。
+- **测试**：`tests/test_date_highlight.py` 新增配置映射 / 签名 / 分类过滤 / 显式及生效配置渲染 / 设置面板开关 / 真实 App 端到端即时切换（26 passed）；全量测试与 `ruff check` 通过。
+
 ### 2026-12-28 新增：日期 / 日期时间浅蓝底色
 
 - **识别口径**：新增纯函数模块 `utils/date_syntax.py`（`DATE_TIME_RE` / `iter_date_runs`），识别 `YYYY-MM-DD` 与 `YYYY-MM-DD HH:MM:SS`（兼容 ISO `T` 分隔），约束月/日/时分秒范围与数字边界，输出长度守恒的 `(片段, 是否日期)` 序列。

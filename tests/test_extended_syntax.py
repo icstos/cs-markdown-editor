@@ -85,6 +85,7 @@ def test_settings_keys_are_declared_once():
         "superscript": "markdown_superscript",
         "subscript": "markdown_subscript",
         "text_align": "markdown_text_align",
+        "callout": "markdown_callout",
     }
     for key in keys.values():
         assert key in DEFAULT_SETTINGS
@@ -105,11 +106,12 @@ def test_extensions_from_settings_defaults_and_overrides():
 
 
 def test_extensions_signature_encodes_flags():
-    assert parser.extensions_signature(MarkdownExtensions(True, True, True)) == 7
-    assert parser.extensions_signature(MarkdownExtensions(False, True, True)) == 6
-    assert parser.extensions_signature(MarkdownExtensions(True, False, True)) == 5
-    assert parser.extensions_signature(MarkdownExtensions(True, True, False)) == 3
-    assert parser.extensions_signature(MarkdownExtensions(False, False, False)) == 0
+    assert parser.extensions_signature(MarkdownExtensions(True, True, True, True)) == 15
+    assert parser.extensions_signature(MarkdownExtensions(False, True, True, True)) == 14
+    assert parser.extensions_signature(MarkdownExtensions(True, False, True, True)) == 13
+    assert parser.extensions_signature(MarkdownExtensions(True, True, False, True)) == 11
+    assert parser.extensions_signature(MarkdownExtensions(True, True, True, False)) == 7
+    assert parser.extensions_signature(MarkdownExtensions(False, False, False, False)) == 0
 
 
 def test_load_settings_adds_extension_defaults_for_old_file(tmp_path, monkeypatch):
@@ -124,6 +126,7 @@ def test_load_settings_adds_extension_defaults_for_old_file(tmp_path, monkeypatc
     assert loaded["markdown_superscript"] is True
     assert loaded["markdown_subscript"] is True
     assert loaded["markdown_text_align"] is True
+    assert loaded["markdown_callout"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -333,6 +336,15 @@ def test_settings_edit_panel_has_extension_card_and_switches():
             types.SimpleNamespace(control=types.SimpleNamespace(value=False)),
         )
         assert ("markdown_subscript", False) in calls
+
+        callout = _switch_in_row(tree, "提示卡")
+        assert callout.value is True
+        harness.interact(
+            invoke,
+            callout.on_change,
+            types.SimpleNamespace(control=types.SimpleNamespace(value=False)),
+        )
+        assert ("markdown_callout", False) in calls
 
         assert "图片大小" not in texts
 

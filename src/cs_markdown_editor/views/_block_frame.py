@@ -11,6 +11,7 @@ from collections.abc import Callable
 
 import ui
 
+from cs_markdown_editor.callout import callout_outer_padding
 from cs_markdown_editor.models.document import BlockType, Line
 from cs_markdown_editor.styles import (
     QUOTE_BAR_WIDTH,
@@ -83,6 +84,7 @@ def wrap_block(
     highlight_current: bool = True,
     gutter: ui.Control | None = None,
     gutter_width: float = 0.0,
+    callout_collapsed: bool = False,
 ) -> ui.Control:
     """包一层块级容器：缩进、引用边框、当前行高亮、跳转脉冲高亮、diff 背景着色。
 
@@ -118,6 +120,7 @@ def wrap_block(
         pad_v = Spacing.LG if line.block_type == BlockType.HR else Spacing.XS
     c = _current_colors()
     pad_left = 0
+    pad_top = pad_bottom = pad_v
 
     # diff 背景着色：作为最底层背景包裹（在 flash/current 之前）
     if diff_mark:
@@ -154,7 +157,17 @@ def wrap_block(
     if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
         pad_left = line.level * 20
     elif line.block_type == BlockType.QUOTE:
-        content = _quote_wrappers(content, line, c)
+        if getattr(line, "callout_role", ""):
+            # 提示卡：替换引用条样式，卡片底色由 render 层提供（顶部 / 底部
+            # 透明间距与卡片内部内边距同测量口径 `callout_total_padding`）。
+            from cs_markdown_editor.views import _callout as _callout_views
+
+            content = _callout_views.wrap_callout_content(
+                content, line, collapsed=callout_collapsed
+            )
+            pad_top, pad_bottom = callout_outer_padding(line)
+        else:
+            content = _quote_wrappers(content, line, c)
 
     # 块级文本对齐容器的左侧对齐槽：槽列固定宽 + 内容列自适应剩余宽度。
     # 放在引用强调条之外（块最左缘）、当前行高亮之类包裹之内侧层之下。
@@ -172,7 +185,7 @@ def wrap_block(
     kwargs: dict = {
         "key": line_key(line),
         "content": content,
-        "padding": ui.Padding.only(left=pad_left, top=pad_v, bottom=pad_v),
+        "padding": ui.Padding.only(left=pad_left, top=pad_top, bottom=pad_bottom),
         "margin": ui.Margin.all(0),
         "ink": False,
     }

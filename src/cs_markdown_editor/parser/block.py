@@ -45,6 +45,11 @@ from cs_markdown_editor.parser.options import (
     MarkdownExtensions,
     active_extensions,
 )
+from cs_markdown_editor.callout import (
+    CALLOUT_KINDS,
+    CalloutHeader,
+    parse_callout_header,
+)
 from cs_markdown_editor.text_align import resolve_align_states
 from cs_markdown_editor.utils.table_helpers import is_table_separator
 
@@ -332,6 +337,7 @@ def parse_markdown(
     if not out:
         out.append(_build_line("", extensions))
     apply_text_align_context(out, extensions=extensions)
+    apply_callout_context(out, extensions=extensions)
     return new_document(out)
 
 
@@ -435,3 +441,142 @@ def apply_text_align_context(
         if len(_ALIGN_APPLY_CACHE) >= 8:
             _ALIGN_APPLY_CACHE.clear()
         _ALIGN_APPLY_CACHE[cache_key] = (sig, states)
+
+
+# ---------------------------------------------------------------------------
+# 提示卡（GitHub callout）上下文
+# ---------------------------------------------------------------------------
+
+#: 行上的提示卡字段（顺序与 `_CalloutRecord` 一致）。
+_CALLOUT_FIELDS: tuple[str, ...] = (
+    "callout_kind",
+    "callout_role",
+    "callout_title",
+    "callout_fold",
+    "callout_header_uid",
+    "callout_owner",
+    "callout_end",
+    "callout_last",
+)
+
+#: 非提示卡行的默认提示卡字段值。
+_CALLOUT_DEFAULT: tuple = ("", "", "", False, -1, -1, -1, False)
+
+#: 提示卡上下文应用缓存：id(lines) → (行 uid 元组 + raw 元组 + 开关签名, 每行记录)。
+_CALLOUT_APPLY_CACHE: dict[
+    int, tuple[tuple[tuple[int, ...], tuple[str, ...], bool], list[tuple]]
+] = {}
+
+
+def _quote_content(line: Line) -> str:
+    """引用行去掉一层 ``> `` 前缀后的内容源码（用于识别提示卡首行）。"""
+    raw = line.raw
+    segs = line.segments
+    if segs and segs[0].seg_type == SegType.QUOTE_PREFIX:
+        prefix_len = len(segs[0].raw)
+        if prefix_len <= len(raw):
+            return raw[prefix_len:]
+    return raw.lstrip(">").lstrip()
+
+
+def _resolve_callout_records(
+    lines: list[Line] | tuple[Line, ...], enabled: bool
+) -> list[tuple]:
+    """计算整篇每行的提示卡上下文记录（纯扫描，不改行）。
+
+    规则见 `callout.py` 模块文档：引用块首行（前一行不是引用行）且层级为 1
+    的 ``[!type]`` 才是提示卡首行；其后连续的层级 1 引用行都归入卡片正文。
+    """
+    n = len(lines)
+    records: list[tuple] = [_CALLOUT_DEFAULT] * n
+    if not enabled or n == 0:
+        return records
+    i = 0
+    while i < n:
+        line = lines[i]
+        if line.block_type != BlockType.QUOTE or line.level != 1:
+            i += 1
+            continue
+        # 必须是引用块首行：前一行不是引用行
+        if i > 0 and lines[i - 1].block_type == BlockType.QUOTE:
+            i += 1
+            continue
+        header: CalloutHeader | None = parse_callout_header(_quote_content(line))
+        if header is None or header.kind not in CALLOUT_KINDS:
+            i += 1
+            continue
+        j = i + 1
+        while (
+            j < n
+            and lines[j].block_type == BlockType.QUOTE
+            and lines[j].level == 1
+        ):
+            j += 1
+        end = j - 1
+        header_uid = line.uid
+        records[i] = (
+            header.kind,
+            "header",
+            header.title,
+            header.folded,
+            header_uid,
+            i,
+            end,
+            end == i,
+        )
+        for k in range(i + 1, j):
+            records[k] = (
+                header.kind,
+                "body",
+                "",
+                False,
+                header_uid,
+                i,
+                end,
+                k == end,
+            )
+        i = j
+    return records
+
+
+def apply_callout_context(
+    lines: list[Line] | tuple[Line, ...],
+    *,
+    extensions: MarkdownExtensions | None = None,
+) -> None:
+    """按提示卡语法刷新每行的提示卡上下文（静默更新，不触发 observable 通知）。
+
+    - 提示卡首行行写入 ``callout_role="header"`` / ``callout_kind`` /
+      ``callout_title`` / ``callout_fold`` / ``callout_header_uid`` /
+      ``callout_owner``（自身行下标）/ ``callout_end`` / ``callout_last``；
+    - 正文行写入 ``callout_role="body"`` / ``callout_kind`` / ``callout_header_uid`` /
+      ``callout_owner`` / ``callout_end`` / ``callout_last``；
+    - 其余行（含曾经是提示卡、现在不是的行）重置为默认值。
+
+    **不改行源码、块类型与 segments**：提示卡只是渲染层语义，序列化结果恒等于
+    原文。解析时（``parse_markdown``）与编辑期（editor 每次渲染前）都调用本函数：
+    编辑任意行（插入 / 删除引用行、改 ``[!type]``）都会改变卡片范围，必须整篇重算。
+    """
+    ext = active_extensions() if extensions is None else extensions
+    enabled = bool(getattr(ext, "callout", True))
+    sig = (
+        tuple(line.uid for line in lines),
+        tuple(line.raw for line in lines),
+        enabled,
+    )
+    cache_key = id(lines)
+    cached = _CALLOUT_APPLY_CACHE.get(cache_key)
+    if cached is not None and cached[0] == sig:
+        records = cached[1]
+    else:
+        records = _resolve_callout_records(lines, enabled)
+        if len(_CALLOUT_APPLY_CACHE) >= 8:
+            _CALLOUT_APPLY_CACHE.clear()
+        _CALLOUT_APPLY_CACHE[cache_key] = (sig, records)
+    sa = object.__setattr__
+    for line, record in zip(lines, records):
+        current = tuple(getattr(line, name) for name in _CALLOUT_FIELDS)
+        if current == record:
+            continue
+        for name, value in zip(_CALLOUT_FIELDS, record):
+            sa(line, name, value)

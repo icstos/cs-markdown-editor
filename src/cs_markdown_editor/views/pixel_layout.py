@@ -35,6 +35,11 @@ from dataclasses import dataclass
 import ui
 
 from cs_markdown_editor.models.document import BlockType, Line, Segment, SegType
+from cs_markdown_editor.callout import (
+    CALLOUT_INDENT,
+    CALLOUT_PAD_RIGHT,
+    callout_total_padding,
+)
 from cs_markdown_editor.styles import (
     FONT_BOLD,
     FONT_MAIN,
@@ -170,7 +175,7 @@ class LineLayoutCache:
         text_h = base * self._line_height
         pad_top, pad_bottom, left_pad = _block_padding(line)
         is_fence = line.block_type in FENCE_BLOCK_TYPES
-        wrap_width = _compute_wrap_width(cw, left_pad)
+        wrap_width = _line_wrap_width(line, cw)
         if self._zero_height is not None and self._zero_height(li):
             # 收起的对齐容器标签行：渲染态不占行（键位 0 高、无视觉行），
             # 命中 / 滚动 / 选区 Y 坐标与「该行不存在」等价（落在相邻内容行上）。
@@ -324,12 +329,33 @@ def _block_padding(line: Line) -> tuple[float, float, float]:
             left += TASK_GUTTER
         return (_PAD_V, _PAD_V, left)
     if line.block_type == BlockType.QUOTE:
+        if getattr(line, "callout_role", ""):
+            # 提示卡：左侧缩进与引用同宽（强调条 + 内边距）；上下总内边距 = 外侧
+            # 透明间距 + 卡片内边距（与 wrap_block / _callout 口径一致）。
+            pad_top, pad_bottom = callout_total_padding(line)
+            return (pad_top, pad_bottom, gutter + CALLOUT_INDENT)
         return (_PAD_V, _PAD_V, gutter + (line.level or 1) * _QUOTE_INDENT)
     if line.block_type == BlockType.HR:
         return (8.0, 8.0, 0.0)
     # 围栏岛屿（CODE/TABLE/MATH/TOC）：pixel_layout 用估算占位高度，
     # 实际高度由原生编辑器决定。hit_test 主要服务普通行，围栏块点击由原生控件处理。
     return (_PAD_V, _PAD_V, gutter)
+
+
+def _line_right_pad(line: Line) -> float:
+    """行的右内边距（px）：提示卡卡片左右都有内边距；其余块只计左缩进。"""
+    if getattr(line, "callout_role", ""):
+        return float(CALLOUT_PAD_RIGHT)
+    return 0.0
+
+
+def _line_wrap_width(line: Line, content_width: float | None) -> float:
+    """行可用文本宽度 = content_width - 左缩进 - 右内边距（保底 50，无限宽不换行）。"""
+    _, _, left_pad = _block_padding(line)
+    return _compute_wrap_width(
+        0.0 if content_width is None else content_width,
+        left_pad + _line_right_pad(line),
+    )
 
 
 def _compute_wrap_width(content_width: float, left_pad: float) -> float:

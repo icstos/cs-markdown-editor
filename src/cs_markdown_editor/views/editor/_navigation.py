@@ -165,9 +165,8 @@ def build_navigation(ctx: NavigationEnv):
             if layout is not None:
                 return layout.visual_lines
         from cs_markdown_editor.views.pixel_layout import (
-            _block_padding,
-            _compute_wrap_width,
             _line_visual_layout,
+            _line_wrap_width,
         )
         if not (0 <= li < len(ctx.document.lines)):
             return None
@@ -175,9 +174,7 @@ def build_navigation(ctx: NavigationEnv):
         if _is_fence(line):
             return None
         base = block_text_size(line.block_type, line.level, ctx.body_font_size)
-        _, _, left_pad = _block_padding(line)
-        cw = ctx.content_width if ctx.content_width is not None else float("inf")
-        wrap_width = _compute_wrap_width(cw, left_pad)
+        wrap_width = _line_wrap_width(line, ctx.content_width)
         return _line_visual_layout(
             line, base, wrap_width,
             cursor_raw_offset=cursor_off, line_height=ctx.line_height,

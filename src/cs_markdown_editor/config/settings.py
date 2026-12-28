@@ -110,13 +110,14 @@ DEFAULT_SETTINGS: Settings = {
     # 外部修改检测：编辑期间监听原文件 mtime 变化，发现外部修改时弹出重载确认
     "detect_external_changes": True,
     # ============ Markdown 扩展语法 ============
-    # 上标 X^2^ / 下标 H~2~O / 文本对齐 <div align="center">
+    # 上标 X^2^ / 下标 H~2~O / 文本对齐 <div align="center"> / 提示卡 > [!NOTE]
     # （键名映射唯一真相：parser.options.EXTENSION_SETTING_KEYS）。
     # 关闭后对应语法按原始文本显示与导出，行源码不变；默认开启
     # （兼容历史行为与老 settings.json 缺键）。
     "markdown_superscript": True,
     "markdown_subscript": True,
     "markdown_text_align": True,
+    "markdown_callout": True,
     # 日志级别：DEBUG / INFO / WARNING / ERROR。改动后下次启动生效，
     # 也可用环境变量 CS_MD_LOG_LEVEL 覆盖（启动最早期即生效）。
     "log_level": "INFO",

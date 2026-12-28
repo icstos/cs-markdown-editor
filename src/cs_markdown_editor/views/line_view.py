@@ -16,7 +16,7 @@ from collections.abc import Callable
 
 import ui
 
-from cs_markdown_editor.models.document import BlockType, Line
+from cs_markdown_editor.models.document import BlockType, Line, SegType
 from cs_markdown_editor.styles import (
     FONT_MAIN,
     FONT_MONO,
@@ -32,15 +32,14 @@ from cs_markdown_editor.styles import (
 )
 from cs_markdown_editor.utils.line_index import LineIndex
 from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES, align_gutter
-from cs_markdown_editor.views import _align_div, _block_frame, _frontmatter
+from cs_markdown_editor.views import _align_div, _block_frame, _callout as _callout_views, _frontmatter
 from cs_markdown_editor.views.code_block import render_code_block as _render_code_block
 from cs_markdown_editor.views.cursor_layer import cursor_text_field
 from cs_markdown_editor.views.pixel_layout import (
-    _block_padding,
-    _compute_wrap_width,
     _find_vline_for_raw,
     _line_family,
     _line_visual_layout,
+    _line_wrap_width,
     _seg_font_metrics,
     _value_linear_width,
 )
@@ -140,9 +139,7 @@ def _cursor_overlay(
         visual_lines = precomputed_vlines
         wrap_width = precomputed_wrap_width
     else:
-        _, _, left_pad = _block_padding(line)
-        cw = content_width if content_width is not None else float("inf")
-        wrap_width = _compute_wrap_width(cw, left_pad)
+        wrap_width = _line_wrap_width(line, content_width)
         visual_lines = _line_visual_layout(
             line,
             base,
@@ -456,6 +453,11 @@ def LineView(
     # 本行是标签行、且配对的另一条标签行正处于光标激活态 → 本行也展开显示源码
     # （容器语法成对完整可见，见 views/_align_div.is_compact_div）。
     align_partner_current: bool = False,
+    # 提示卡标题行是否处于收起态（仅标题行有效）：控制折叠箭头朝向与卡片底部圆角；
+    # 正文被收起时装配层整行跳过（不构造 LineView），此处只管标题行外观。
+    callout_collapsed: bool = False,
+    # 提示卡标题点击切换展开 / 收起（仅可折叠卡片）：回调参数为事件时刻现查的行号。
+    on_callout_toggle: Callable[[int], None] | None = None,
     # 光标输入（激活行用）
     on_cursor_change: Callable[[str], None] | None = None,
     on_cursor_submit: Callable[[str], None] | None = None,
@@ -723,6 +725,46 @@ def LineView(
         )
     # HR 激活态：fall through 到下方普通文本路径（显示 --- 源码 + 光标，可编辑）
 
+    # ============ 提示卡标题行（非激活态：图标 + 标题 + 折叠箭头）============
+    # 激活态（光标进入标题行）跳过本分支，走普通文本路径显示 `[!type] 标题` 源码；
+    # 搜索命中 / 向外选区时同样走普通文本路径，保留命中高亮与选区可见。
+    if (
+        line.callout_role == "header"
+        and not is_active
+        and outward_range is None
+        and not search_hits
+    ):
+        _prefix_len = 0
+        if line.segments and line.segments[0].seg_type == SegType.QUOTE_PREFIX:
+            _prefix_len = len(line.segments[0].raw)
+
+        def _on_callout_toggle(li: Callable[[], int] = _li) -> None:
+            if on_callout_toggle is not None:
+                on_callout_toggle(li())
+
+        def _on_callout_edit(li: Callable[[], int] = _li, off: int = _prefix_len) -> None:
+            if on_tap is not None:
+                on_tap(li(), off)
+
+        header_ctl = _callout_views.render_callout_header(
+            line,
+            base,
+            line_height,
+            collapsed=callout_collapsed,
+            on_toggle=_on_callout_toggle if on_callout_toggle is not None else None,
+            on_edit=_on_callout_edit if on_tap is not None else None,
+        )
+        return _block_frame.wrap_block(
+            header_ctl,
+            line,
+            base,
+            is_current_line=is_current_line,
+            is_flash=is_flash,
+            on_size_change=_size_cb,
+            diff_mark=diff_mark,
+            callout_collapsed=callout_collapsed,
+        )
+
     # ============ 目录 [toc] ============
     if line.block_type == BlockType.TOC:
         # 目录卡片：与侧边栏大纲面板**同一套取色口**——文字与色条都走
@@ -837,9 +879,7 @@ def LineView(
     cursor_off_val = effective_cursor_off if is_active else None
     shared_vlayout: tuple[float, list] | None = None
     if is_active:
-        _, _, left_pad = _block_padding(line)
-        cw = content_width if content_width is not None else float("inf")
-        shared_ww = _compute_wrap_width(cw, left_pad)
+        shared_ww = _line_wrap_width(line, content_width)
         shared_vlines = _line_visual_layout(
             line,
             base,
@@ -939,9 +979,7 @@ def LineView(
         if shared_vlayout is not None:
             sec_ww, sec_vlines = shared_vlayout
         else:
-            _, _, left_pad = _block_padding(line)
-            cw = content_width if content_width is not None else float("inf")
-            sec_ww = _compute_wrap_width(cw, left_pad)
+            sec_ww = _line_wrap_width(line, content_width)
             sec_vlines = _line_visual_layout(
                 line,
                 base,
@@ -1080,6 +1118,7 @@ def LineView(
         ),
         gutter=gutter_ctl,
         gutter_width=gutter_w,
+        callout_collapsed=callout_collapsed,
     )
 
 

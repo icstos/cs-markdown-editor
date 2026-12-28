@@ -24,6 +24,7 @@ import html
 import re
 from urllib.parse import unquote
 
+from cs_markdown_editor.callout import callout_label, parse_callout_header
 from cs_markdown_editor.html_image import HtmlImageSpec, parse_html_image
 from cs_markdown_editor.parser._inline import (
     InlineEnv,
@@ -558,6 +559,30 @@ class _HtmlRenderer:
                 index += 1
                 continue
             break
+        ext = active_extensions() if self.extensions is None else self.extensions
+        header = (
+            parse_callout_header(quote_lines[0])
+            if (getattr(ext, "callout", True) and quote_lines)
+            else None
+        )
+        if header is not None:
+            # GitHub 风格提示卡：标准 markdown-alert DOM 结构（类名与 GitHub 一致），
+            # 标题为自定义标题（支持行内 Markdown）或类型默认标题。
+            title = header.title or callout_label(header.kind)
+            body_lines = quote_lines[1:]
+            body_html = self.render_blocks(body_lines, tight=False) if body_lines else ""
+            classes = f"markdown-alert markdown-alert-{header.kind}"
+            if header.folded:
+                classes += " markdown-alert-folded"
+            attrs = f' data-callout="{header.kind}"'
+            if header.folded:
+                attrs += ' data-collapsed="true"'
+            return (
+                f'<div class="{classes}"{attrs}>\n'
+                f'<p class="markdown-alert-title">{self.inline(title)}</p>\n'
+                f"{body_html}</div>\n",
+                index,
+            )
         inner = self.render_blocks(quote_lines, tight=False)
         return f"<blockquote>\n{inner}</blockquote>\n", index
 

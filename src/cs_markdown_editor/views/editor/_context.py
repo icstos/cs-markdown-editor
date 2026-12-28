@@ -119,6 +119,8 @@ class EditorContext:
     secondary_cursors_version: int
     # 图片选中态：(行身份 uid, 段下标) | None；跨图片互斥，点击正文 / 光标进入行时清除
     selected_image: tuple[int, int] | None
+    # 提示卡折叠状态记录：{首行 uid: (记录时的 fold_default, collapsed)}（缺失=用默认）
+    callout_flips: dict[int, tuple[bool, bool]]
     # 代码块"外部请求进入编辑态"：(目标行, 序号, 初始光标偏移) | None。
     # 方向键在代码块相邻行按到边界时由 _navigation 写入，LineView 透传给 code_block，
     # 组件按"序号变化即新请求"消费一次。
@@ -146,6 +148,7 @@ class EditorContext:
     set_secondary_cursors: Callable[[list[tuple[int, int, int]]], None]
     set_secondary_cursors_version: Callable[[int], None]
     set_selected_image: Callable[[tuple[int, int] | None], None]
+    set_callout_flips: Callable[[dict[int, tuple[bool, bool]]], None]
     # 请求 li 行的代码块进入编辑态并把光标放在 off（方向键跨界进入）
     set_code_enter: Callable[[int, int], None]
     set_selection_toolbar_tick: Callable[[int], None]
@@ -384,6 +387,9 @@ class EditorContext:
     on_image_zoom: Callable[[int, int], None] = field(default=lambda *a: None)
     on_image_resize: Callable[[int, int, int, int], None] = field(default=lambda *a: None)
     clear_image_selection: Callable[[], None] = field(default=lambda: None)
+
+    # callout 组（提示卡标题点击切换展开 / 收起）
+    on_callout_toggle: Callable[[int], None] = field(default=lambda *a: None)
     # async：True 已处理图片粘贴（调用方跳过文本粘贴），False 剪贴板无图片
     paste_image_from_clipboard: Callable[..., Awaitable[bool]] = field(
         default=_noop_awaitable
@@ -498,6 +504,8 @@ _WIRING_SLOTS: frozenset[str] = frozenset({
     "on_image_action", "paste_image_from_clipboard",
     "on_image_select", "on_image_edit", "on_image_zoom", "on_image_resize",
     "clear_image_selection",
+    # callout 组
+    "on_callout_toggle",
     # selection toolbar 组
     "run_selection_toolbar_action", "refresh_selection_toolbar",
     # multi_cursor 组

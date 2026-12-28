@@ -150,6 +150,24 @@ class Line:
     # 配对标签行下标（开头行 → 闭合行；闭合行 → 开头行；其余 -1）。
     # 光标进入任一标签行时，配对的另一行一并展开显示源码（容器语法成对完整可见）。
     align_partner: int = field(default=-1, compare=False)
+    # ---- 提示卡（GitHub callout）上下文，由 `parser.block.apply_callout_context` 整篇现算 ----
+    # callout_kind：所属提示卡类型（note/tip/important/warning/caution），""=不是提示卡；
+    # callout_role："header"=卡片首行（[!type] 标题行）/ "body"=正文行 / ""=非提示卡；
+    # callout_title：首行的自定义标题（""=用类型默认标题）；
+    # callout_fold：首行类型后的 `-`（默认折叠）；
+    # callout_header_uid：所属提示卡首行的行 uid（折叠状态键）；
+    # callout_owner：所属提示卡首行的行下标；
+    # callout_end：首行记录卡片末行下标；
+    # callout_last：本行是否卡片末行（底部圆角 / 外侧间距）。
+    # 这些字段不参与相等比较（上下文随文档其它行变化，不应影响行自身身份判断）。
+    callout_kind: str = field(default="", compare=False)
+    callout_role: str = field(default="", compare=False)
+    callout_title: str = field(default="", compare=False)
+    callout_fold: bool = field(default=False, compare=False)
+    callout_header_uid: int = field(default=-1, compare=False)
+    callout_owner: int = field(default=-1, compare=False)
+    callout_end: int = field(default=-1, compare=False)
+    callout_last: bool = field(default=False, compare=False)
     uid: int = field(default_factory=lambda: next(_LINE_UIDS), compare=False, repr=False)
 
 @dataclass
@@ -253,6 +271,14 @@ def new_line(
     _sa(obj, "align_kind", "")
     _sa(obj, "align_empty", False)
     _sa(obj, "align_partner", -1)
+    _sa(obj, "callout_kind", "")
+    _sa(obj, "callout_role", "")
+    _sa(obj, "callout_title", "")
+    _sa(obj, "callout_fold", False)
+    _sa(obj, "callout_header_uid", -1)
+    _sa(obj, "callout_owner", -1)
+    _sa(obj, "callout_end", -1)
+    _sa(obj, "callout_last", False)
     _sa(obj, "uid", next(_LINE_UIDS))
     _sa(obj, "segments", ObservableList(obj, "segments", segments))
     return obj

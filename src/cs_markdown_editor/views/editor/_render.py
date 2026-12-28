@@ -62,8 +62,9 @@ Python 侧 `controls` 列表里的控件对象仍是全量构造的——实测 
 from collections.abc import Callable
 from typing import Any
 
+from cs_markdown_editor.callout import collapse_view
 from cs_markdown_editor.models.document import BlockType
-from cs_markdown_editor.parser.block import apply_text_align_context
+from cs_markdown_editor.parser.block import apply_callout_context, apply_text_align_context
 from cs_markdown_editor.parser.options import (
     extensions_from_settings,
     extensions_signature,
@@ -226,6 +227,7 @@ def build_line_controls(
     # 块级文本对齐容器上下文：编辑任何行（尤其标签行）后整篇重算，内容行的
     # 生效对齐写入 line.text_align / 标签行写入 block_type / align_* 字段。
     apply_text_align_context(document.lines, extensions=_ext_obj)
+    apply_callout_context(document.lines, extensions=_ext_obj)
     # 块级文本对齐容器标签行（渲染态收起判定）：收起的行不产生行控件（不占行），
     # 对齐提示由块首内容行左侧对齐槽的轻量图标承担（见 views/_align_div）。
     # diff 对比视图判定：对比编辑器总是传入 diff_marks / diff_gaps 字典（可能为空）
@@ -250,6 +252,18 @@ def build_line_controls(
             in_diff_view=_in_diff_view,
         )
 
+    # 提示卡（GitHub callout）收起视图：收起的标题行下标集合 + 被隐藏的正文行集合。
+    # 单一判据出口（callout.collapse_view）：滚动估算 / 布局缓存 / 高度失效签名共用。
+    callout_collapsed_headers, callout_hidden_bodies = collapse_view(
+        document.lines,
+        cursor_li=cursor_li,
+        flips=getattr(ctx, "callout_flips", None),
+        search_hits=ctx.search_hits,
+        in_diff_view=_in_diff_view,
+    )
+    _hidden_callout_bodies = set(callout_hidden_bodies)
+    _collapsed_callout_headers = set(callout_collapsed_headers)
+
     win_lo, win_hi = resolve_window(document, window)
 
     line_controls: list = []
@@ -272,6 +286,11 @@ def build_line_controls(
         if _compact_align_div_at(i):
             # 收起的对齐容器标签行（渲染态不占行）：不产生列表项；对齐提示由对齐块
             # 首条内容行左侧对齐槽里的轻量图标承担（下方 LineView 的 align_mark）。
+            i += 1
+            continue
+        if i in _hidden_callout_bodies:
+            # 收起的提示卡正文行：渲染态不显示（卡片刻意为阅读状态，文件内容保持原样）。
+            # 高度估算 / 布局缓存同口径记 0；光标进入正文行时自动展开（见 collapse_view）。
             i += 1
             continue
         if line.block_type == BlockType.TABLE:
@@ -368,6 +387,13 @@ def build_line_controls(
                     secondary_cursor_lines=_secondary_lines,
                     in_diff_view=_in_diff_view,
                 ),
+                # 提示卡：仅收起态的标题行拿到 True（其余行恒 False，不击穿 memo）
+                "callout_collapsed": (
+                    i in _collapsed_callout_headers
+                    if getattr(line, "callout_role", "") == "header"
+                    else False
+                ),
+                "on_callout_toggle": stable_cbs["on_callout_toggle"],
                 "on_cursor_change": ctx.handle_char_input if is_act else None,
                 "on_cursor_submit": ctx.on_submit if is_act else None,
                 "on_cursor_focus": ctx.on_cursor_focus if is_act else None,

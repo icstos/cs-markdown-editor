@@ -92,6 +92,9 @@ class Colors:
     muted_strong: str = "#5C6573"
     highlight_bg: str = "#FBF2A8"  # ==高亮== 背景（Typora 式柔和荧光笔黄）
     supsub_fg: str = "#5C6573"  # 上下标文字色（亮色下达到 WCAG AA，小字号也看得清）
+    # 提示卡（GitHub callout）配色：类型 → 强调色（图标 / 标题 / 左强调条）与卡片底色
+    callout_accent: dict[str, str] = field(default_factory=dict)
+    callout_bg: dict[str, str] = field(default_factory=dict)
     # 搜索匹配段高亮（区别于 ==高亮== 语法，独立 token 便于单独调色）
     search_match_bg: str = "#FFE082"  # 搜索匹配段背景（亮黄）
     search_match_fg: str = "#1F2329"  # 搜索匹配段文字
@@ -130,6 +133,20 @@ _LIGHT = Colors(
     quote_fg="#595959",
     quote_bar="#DDE0E6",     # 偏冷中性灰，去黄感
     quote_bg="#EEF4FC",      # 极浅蓝底（引用整块背景）
+    callout_accent={
+        "note": "#0969DA",        # 蓝 · 提示关注
+        "tip": "#1A7F37",         # 绿 · 有帮助的建议
+        "important": "#8250DF",   # 紫 · 关键必读
+        "warning": "#D97706",     # 橙 · 警告风险
+        "caution": "#CF222E",     # 红 · 负面后果
+    },
+    callout_bg={
+        "note": "#EAF2FE",
+        "tip": "#E8F5EC",
+        "important": "#F2ECFD",
+        "warning": "#FFF4E2",
+        "caution": "#FDECEC",
+    },
     code_block_bg="#F6F8FA", # GitHub 风格浅灰
     code_block_fg="#1F2329",
     hover="#F0F7FF",         # 浅蓝 hover
@@ -181,6 +198,20 @@ _DARK = Colors(
     quote_fg="#B0B8C1",
     quote_bar="#353B43",     # 偏暖中性灰
     quote_bg="#1D2733",      # 暗蓝灰底（引用整块背景）
+    callout_accent={
+        "note": "#58A6FF",
+        "tip": "#3FB950",
+        "important": "#BC8CFF",
+        "warning": "#D29922",
+        "caution": "#F85149",
+    },
+    callout_bg={
+        "note": "#13243A",
+        "tip": "#14291F",
+        "important": "#241B33",
+        "warning": "#2E2115",
+        "caution": "#321A1C",
+    },
     code_block_bg="#1A1D22", # 代码块底，与 surface 一致
     code_block_fg="#E6EDF3",
     hover="#1F242B",         # 偏暖 hover
@@ -226,6 +257,18 @@ def get_colors(mode: ui.ThemeMode | str | None) -> Colors:
     if mode == ui.ThemeMode.DARK:
         return _DARK
     return _LIGHT
+
+
+def callout_accent_color(kind: str, c: Colors | None = None) -> str:
+    """提示卡类型 → 强调色（图标 / 标题 / 左侧边条）；未知类型回退链接色。"""
+    colors = _current_colors() if c is None else c
+    return colors.callout_accent.get(kind, colors.link)
+
+
+def callout_bg_color(kind: str, c: Colors | None = None) -> str:
+    """提示卡类型 → 卡片底色；未知类型回退引用底色。"""
+    colors = _current_colors() if c is None else c
+    return colors.callout_bg.get(kind, colors.quote_bg)
 
 
 def cs_color_scheme(mode: ui.ThemeMode | str | None) -> ui.ColorScheme:

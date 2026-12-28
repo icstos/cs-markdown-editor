@@ -65,10 +65,9 @@ from cs_markdown_editor.views.image_view import ImageView
 from cs_markdown_editor.views.pixel_layout import (
     TASK_CHECKBOX_W,
     VisualLine,
-    _block_padding,
-    _compute_wrap_width,
     _line_raw_offsets_x,
     _line_visual_layout,
+    _line_wrap_width,
     hit_test_line_x_raw,
 )
 from cs_markdown_editor.views.segment_view import selection_highlight_bg
@@ -173,9 +172,7 @@ def RenderedLine(
             if precomputed_vlayout is not None:
                 _vlayout_cache[0] = precomputed_vlayout
             else:
-                _, _, left_pad = _block_padding(line)
-                cw = content_width if content_width is not None else float("inf")
-                ww = _compute_wrap_width(cw, left_pad)
+                ww = _line_wrap_width(line, content_width)
                 offsets = _get_offsets()
                 vlines = _line_visual_layout(
                     line, base, ww,
@@ -678,9 +675,7 @@ def RenderedLine(
                         weight=ui.FontWeight.BOLD,
                     )
             # 约束 Markdown 宽度到 wrap_width（减去前缀宽度），让长公式行原生换行
-            _, _, left_pad = _block_padding(line)
-            cw = content_width if content_width is not None else float("inf")
-            full_ww = _compute_wrap_width(cw, left_pad)
+            full_ww = _line_wrap_width(line, content_width)
             prefix_w = measure_text_width(prefix_display, FONT_MAIN, base) if prefix_display else 0.0
             md_w = full_ww - prefix_w if full_ww != float("inf") else float("inf")
             content = ui.Row(
@@ -698,9 +693,7 @@ def RenderedLine(
             )
         else:
             # 约束 Markdown 宽度到 wrap_width，让长公式行原生换行
-            _, _, left_pad = _block_padding(line)
-            cw = content_width if content_width is not None else float("inf")
-            full_ww = _compute_wrap_width(cw, left_pad)
+            full_ww = _line_wrap_width(line, content_width)
             if full_ww != float("inf"):
                 # 外层 Container 占满全宽（高亮背景铺满整行），内层约束 Markdown 到 wrap_width 换行
                 content = ui.Container(

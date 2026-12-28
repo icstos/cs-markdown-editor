@@ -43,6 +43,7 @@ import ui
 from ui.input.code import _HEADER_H as _CODE_HEADER_H
 from ui.input.code import LINE_HEIGHT as _CODE_LINE_HEIGHT
 
+from cs_markdown_editor.callout import is_hidden_callout_body
 from cs_markdown_editor.models.document import BlockType
 from cs_markdown_editor.styles import block_text_size
 from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
@@ -54,8 +55,8 @@ from cs_markdown_editor.views._editor_helpers import _build_offset_prefix
 from cs_markdown_editor.views.editor._contracts import ScrollEnv
 from cs_markdown_editor.views.pixel_layout import (
     _block_padding,
-    _compute_wrap_width,
     _line_visual_layout,
+    _line_wrap_width,
     hit_test_line_x_raw,
 )
 from cs_markdown_editor.views.table_view import _DATA_ROW_H, _HEAD_ROW_H, _TB_H
@@ -258,6 +259,25 @@ def build_scroll(ctx: ScrollEnv):
             ),
         )
 
+    def _is_hidden_callout_body(li: int) -> bool:
+        """该行是否为收起的提示卡正文行（渲染态不占行 → 估算高度 0）。
+
+        与装配层 `views.editor._render` 跳过正文行控件的判定同一口径
+        （`callout.is_hidden_callout_body`）：渲染 / 行高估算 / 布局缓存三处一致。
+        """
+        return is_hidden_callout_body(
+            ctx.document.lines,
+            li,
+            cursor_li=ctx.cursor_li,
+            flips=ctx.callout_flips,
+            search_hits=ctx.search_hits,
+            in_diff_view=(
+                ctx.diff_marks is not None
+                or ctx.diff_gaps is not None
+                or bool(ctx.diff_side)
+            ),
+        )
+
     def on_line_size_change(li: int, height: float):
         """LineView on_size_change 回调：缓存行实际渲染高度。
 
@@ -296,6 +316,9 @@ def build_scroll(ctx: ScrollEnv):
         line = ctx.document.lines[li]
         # 收起的对齐容器标签行：渲染态不占行（0 高），也不吃实测高度缓存里的旧值
         if line.block_type == BlockType.ALIGN_DIV and _is_compact_align_div(li):
+            return 0.0
+        # 收起的提示卡正文行：渲染态不显示（0 高），同样不吃实测高度缓存里的旧值
+        if _is_hidden_callout_body(li):
             return 0.0
         cache = ctx.line_heights_ref.current
         cached = cache.get(li)
@@ -358,11 +381,10 @@ def build_scroll(ctx: ScrollEnv):
         # 宽度被系统性高估，行被算成多一个视觉行（实测 1600 行文档总高高估 73%），
         # 于是滚动条长度随行被实测而逐级回落、拇指跟着跳。布局算法与渲染共用一份，
         # 估算值与实测值一致，总高从一开始就对。
-        _, _, left_pad = _block_padding(line)
-        cw = ctx.content_width if ctx.content_width is not None else float("inf")
-        wrap_width = _compute_wrap_width(cw, left_pad)
+        wrap_width = _line_wrap_width(line, ctx.content_width)
         vlines = _line_visual_layout(line, base, wrap_width)
-        return len(vlines) * base * ctx.line_height + 4
+        pad_top, pad_bottom, _left = _block_padding(line)
+        return len(vlines) * base * ctx.line_height + pad_top + pad_bottom
 
     def _offset_prefix() -> list[float]:
         """行偏移前缀和（O(n) 一次性构建，后续 O(1)/O(log n) 复用）。
@@ -541,7 +563,9 @@ def build_scroll(ctx: ScrollEnv):
                 ctx.line_height,
                 ctx.body_font_size,
                 fence_height=_estimate_line_height,
-                zero_height=_is_compact_align_div,
+                zero_height=lambda li: (
+                    _is_compact_align_div(li) or _is_hidden_callout_body(li)
+                ),
             )
         return ctx.layout_cache_ref.current
 
@@ -609,8 +633,7 @@ def build_scroll(ctx: ScrollEnv):
         base = block_text_size(line.block_type, line.level, ctx.body_font_size)
         pad_top, _pad_bottom, left_pad = _block_padding(line)
         text_h = base * ctx.line_height
-        cw = ctx.content_width if ctx.content_width is not None else float("inf")
-        wrap_width = _compute_wrap_width(cw, left_pad)
+        wrap_width = _line_wrap_width(line, ctx.content_width)
         visual_lines = _line_visual_layout(
             line, base, wrap_width,
             cursor_raw_offset=None,  # 浏览态：所有标记折叠

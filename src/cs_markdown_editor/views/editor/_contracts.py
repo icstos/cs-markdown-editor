@@ -120,6 +120,7 @@ class ScrollEnv(Protocol):
     """
 
     body_font_size: float
+    callout_flips: dict[int, tuple[bool, bool]]
     content_padding_top: int
     content_width: float
     cursor_base: Callable[..., Any]
@@ -392,6 +393,18 @@ class ImageEnv(Protocol):
     set_outward_sel: Callable[..., None]
     set_selected_image: Callable[..., None]
     undo_push_pending: Any
+
+
+class CalloutEnv(Protocol):
+    """提示卡交互 的依赖契约（build_callout 实际读取的 7 个字段）。"""
+
+    callout_flips: dict[int, tuple[bool, bool]]
+    cursor_li: int | None
+    document: Document
+    outward_sel_ref: ui.Ref
+    set_callout_flips: Callable[..., Any]
+    set_cursor: Callable[..., Any]
+    set_outward_sel: Callable[..., Any]
 
 
 class MultiCursorEnv(Protocol):

@@ -42,6 +42,7 @@ SIGNATURE_ENV = {
     "build_focus": "FocusEnv",
     "build_key": "KeyEnv",
     "build_image": "ImageEnv",
+    "build_callout": "CalloutEnv",
     "build_multi_cursor": "MultiCursorEnv",
     "build_replace": "ReplaceEnv",
     "build_selection_toolbar": "SelectionToolbarEnv",

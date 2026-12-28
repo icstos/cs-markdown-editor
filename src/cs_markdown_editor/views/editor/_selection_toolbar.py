@@ -52,7 +52,7 @@ from cs_markdown_editor.views.editor._inline_format import (
 from cs_markdown_editor.views.pixel_layout import (
     VisualLine,
     _block_padding,
-    _compute_wrap_width,
+    _line_wrap_width,
     _find_vline_for_raw,
     _line_visual_layout,
 )
@@ -147,9 +147,7 @@ def _anchor_visual_lines(ctx, line: Line) -> list[VisualLine]:
     构建，大文档首帧就是几百毫秒的卡顿。这里与渲染层同一套参数现算当前行。
     """
     base = block_text_size(line.block_type, line.level, ctx.body_font_size)
-    _pad_top, _pad_bottom, left_pad = _block_padding(line)
-    cw = ctx.content_width if ctx.content_width is not None else float("inf")
-    wrap_width = _compute_wrap_width(cw, left_pad)
+    wrap_width = _line_wrap_width(line, ctx.content_width)
     return _line_visual_layout(
         line, base, wrap_width, cursor_raw_offset=None, line_height=ctx.line_height
     )

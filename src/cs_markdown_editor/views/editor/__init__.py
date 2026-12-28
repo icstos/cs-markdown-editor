@@ -40,8 +40,11 @@ from cs_markdown_editor.styles import _current_colors
 from cs_markdown_editor.utils.line_index import LineIndex
 from cs_markdown_editor.views import _align_div
 from cs_markdown_editor.views._row_cache import RowCache
+from cs_markdown_editor.callout import collapse_view
+from cs_markdown_editor.parser.block import apply_callout_context
 from cs_markdown_editor.views.editor._actions import build_actions
 from cs_markdown_editor.views.editor._blocks import build_blocks
+from cs_markdown_editor.views.editor._callout import build_callout
 from cs_markdown_editor.views.editor._clipboard import build_clipboard
 from cs_markdown_editor.views.editor._context import EditorContext
 from cs_markdown_editor.views.editor._cursor import build_cursor
@@ -450,6 +453,8 @@ def MarkdownEditor(
     secondary_cursors_version, set_secondary_cursors_version = ui.use_state(0)
     # 图片选中态：(行身份 uid, 段下标) | None；跨图片互斥，点击正文 / 光标激活行时清除
     selected_image, set_selected_image = ui.use_state(None)
+    # 提示卡折叠状态：{首行 uid: (记录时的 fold_default, collapsed)}（纯阅读状态）
+    callout_flips, set_callout_flips = ui.use_state({})
     # Alt 键状态(用于点击分发:Alt+Click 切换副光标)
     alt_pressed_ref = ui.use_ref(False)
     # 粘贴进行中标志:Ctrl+V 时 KeyDispatcher 置 True,handle_char_input 检测到
@@ -560,6 +565,7 @@ def MarkdownEditor(
         secondary_cursors=secondary_cursors,
         secondary_cursors_version=secondary_cursors_version,
         selected_image=selected_image,
+        callout_flips=callout_flips,
         # 代码块外部进入请求 (目标行, 序号, 初始光标偏移) | None
         code_enter_state=code_enter_state,
         # 选区悬浮工具条：重定位信号（见 _selection_toolbar 模块 docstring）
@@ -586,6 +592,7 @@ def MarkdownEditor(
         set_secondary_cursors=set_secondary_cursors,
         set_secondary_cursors_version=set_secondary_cursors_version,
         set_selected_image=set_selected_image,
+        set_callout_flips=set_callout_flips,
         set_code_enter=_request_code_enter,
         set_selection_toolbar_tick=set_selection_toolbar_tick,
         # Refs
@@ -646,6 +653,7 @@ def MarkdownEditor(
     focus_cbs = build_focus(ctx)
     key_cbs = build_key(ctx)
     image_cbs = build_image(ctx)
+    callout_cbs = build_callout(ctx)
     multi_cursor_cbs = build_multi_cursor(ctx)
     replace_cbs = build_replace(ctx)
     selection_toolbar_cbs = build_selection_toolbar(ctx)
@@ -675,6 +683,7 @@ def MarkdownEditor(
         focus_cbs,
         key_cbs,
         image_cbs,
+        callout_cbs,
         multi_cursor_cbs,
         replace_cbs,
         selection_toolbar_cbs,
@@ -813,6 +822,27 @@ def MarkdownEditor(
     # LineLayoutCache 全部要作废（与行数 / 换行宽度 / 扩展语法开关变化同一路径）。
     # 集合只在光标进出标签行、该行出现搜索命中 / diff 标记时变化，常规光标移动
     # （内容行之间）不触发，不付出整表重算成本。
+    # 提示卡（GitHub callout）收起视图签名：收起的正文行在「隐藏（0 高、无行控件）」
+    # 与「显示」之间切换时，行高缓存 / 偏移前缀和 / LineLayoutCache 全部要作废。
+    # 计算前先整篇刷新提示卡上下文（编辑任意行都可能改变卡片范围）。
+    if effective_raw_mode:
+        _hidden_callout_sig: tuple[int, ...] = ()
+    else:
+        apply_callout_context(
+            document.lines, extensions=parser.extensions_from_settings(settings or {})
+        )
+        _collapsed_headers_sig, _hidden_callout_sig = collapse_view(
+            document.lines,
+            cursor_li=cursor_li,
+            flips=callout_flips,
+            search_hits=ctx.search_hits,
+            in_diff_view=(
+                ctx.diff_marks is not None
+                or ctx.diff_gaps is not None
+                or bool(ctx.diff_side)
+            ),
+        )
+
     _compact_div_sig = (
         ()
         if effective_raw_mode
@@ -839,6 +869,7 @@ def MarkdownEditor(
             viewport_w,
             _extensions_layout_sig,
             _compact_div_sig,
+            _hidden_callout_sig,
         ],
     )
 
@@ -1032,6 +1063,7 @@ def MarkdownEditor(
         "on_image_edit": image_cbs["on_image_edit"],
         "on_image_zoom": image_cbs["on_image_zoom"],
         "on_image_resize": image_cbs["on_image_resize"],
+        "on_callout_toggle": callout_cbs["on_callout_toggle"],
     }
     _STABLE_CB_KEYS = (
         "on_tap", "on_pan_start", "on_pan_update", "on_pan_end", "on_toggle_task",
@@ -1042,6 +1074,7 @@ def MarkdownEditor(
         "on_line_size_change", "on_extend_outward", "on_clear_outward",
         "on_hit_test_x", "on_hit_test_xy", "on_double_tap", "on_image_action",
         "on_image_select", "on_image_edit", "on_image_zoom", "on_image_resize",
+        "on_callout_toggle",
     )
     _stable_cbs = ui.use_memo(
         lambda: {k: _make_stable_cb(_cb_ref, k) for k in _STABLE_CB_KEYS},

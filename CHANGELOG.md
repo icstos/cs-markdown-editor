@@ -5,6 +5,20 @@
 
 ## [未发布]
 
+### 2026-12-28 新增：扩展语法「提示卡」（GitHub Callout，`> [!NOTE]`）
+
+诉求原文：「参考图中的样式、GitHub的相关效果，实现扩展语法：提示卡……包括以下五类：NOTE / TIP / IMPORTANT / WARNING / CAUTION……类型后面跟 `-` 表示默认折叠。点击标题展开——展开与收起只是阅读时的状态，文件内容保持原样。」
+
+- **语法**：引用块首行写 `> [!note]`（大小写不敏感；五种 `note` / `tip` / `important` / `warning` / `caution`），其后连续的层级 1 引用行是卡片正文；`[!tip] 标题` 的后续文字即自定义标题（缺省用类型名 Note / Tip / Important / Warning / Caution）；`[!warning]-` 紧跟 `-` 表示默认折叠。非引用块首行 / 非五种类型 / 嵌套引用 / 代码块内均按普通引用或原文保留；提示卡只是渲染语义，行 `raw` / 块类型 / 序列化完全不变。
+- **纯语法模块** `callout.py`：`parse_callout_header` / `format_callout_header` / `CALLOUT_KINDS` / `CALLOUT_LABELS`；折叠状态换算 `resolve_collapsed`（过期翻转记录随 `-` 标记变化自动失效）/ `toggle_collapsed_state`；整篇收起视图 `collapse_view` / `effective_collapsed` / `is_hidden_callout_body`（光标进入正文自动展开、对比视图 / 搜索命中强制展开）；几何口径 `callout_outer_padding` / `callout_total_padding`。
+- **解析上下文**：`parser/block.py::apply_callout_context`（缓存签名 = uid 元组 + raw 元组 + 开关）整篇刷新行字段：首行 `callout_role="header"` / `callout_kind` / `callout_title` / `callout_fold` / `callout_header_uid` / `callout_owner` / `callout_end` / `callout_last`，正文行 `role="body"`；编辑任意行（改 `[!type]` / 插删引用行）后在编辑器每次渲染前重算；`parse_markdown` / `reparse_document` 同步调用。
+- **渲染**：`views/_callout.py` + `views/_block_frame.py` → 类型浅色底 + 左侧 4px 类型强调条 + 6px 圆角 + 内侧 padding 的连续卡片（行间无透明缝；首行 / 末行圆角与外侧 8px 透明间距）；标题行非激活态渲染图标 + 类型色标题 + 折叠箭头（`callout_collapsed` 控制箭头 / 底部圆角），激活态（光标进入）/ 搜索命中 / 向外选区回退普通文本路径显示 `[!type] 标题` 源码；正文行仍由 LineView 正常渲染（完整行内 Markdown 与编辑能力不变）。
+- **配色**：`styles.py` 亮 / 暗主题新增 `callout_accent` / `callout_bg`（蓝 / 绿 / 紫 / 橙 / 红）与 `callout_accent_color` / `callout_bg_color`。
+- **交互**：`views/editor/_callout.py::build_callout`（`on_callout_toggle` 装配槽）——可折叠卡片点击标题切换展开 / 收起，只改 `callout_flips` 阅读状态（不 push_history、不标脏、文件不变）；收起时若光标在正文里先退出编辑并清除选区；不可折叠卡片点击标题进入该行源码编辑。
+- **布局 / 测量**：隐藏的正文行在装配层跳过、高度估算 0、`LineLayoutCache.zero_height` 同口径；`_hidden_callout_sig` 加入 `reset_line_heights` 失效依赖；收起 / 展开即重算高度缓存。`_block_padding` 提示卡行返回 `callout_total_padding` 与左缩进 15；新增 `_line_wrap_width`（左缩进 + 右内边距）统一全部换行宽度入口（`line_view` / `rendered_line` / `pixel_layout` / `cursor` / `navigation` / `scroll` / `selection_toolbar`）。
+- **扩展语法开关**：`MarkdownExtensions.callout`（`markdown_callout`，默认开启）；设置 → 编辑 →「扩展语法」新增「提示卡」开关；关闭后不识别提示卡（按普通引用 / 字面导出），签名扩展为 4 位（`15` = 全开）。
+- **HTML 导出**：GitHub 风格 `<div class="markdown-alert markdown-alert-{kind}" data-callout="{kind}">` + `<p class="markdown-alert-title">标题</p>` + 正文；折叠卡片附加 `markdown-alert-folded` 与 `data-collapsed="true"`；导出 CSS 自带亮 / 暗主题提示卡样式；开关关闭时退回普通 `<blockquote>`。
+- **测试 / 文档**：新增 `tests/test_callout_syntax.py`（26 项：语法 / 上下文 / 折叠 / 几何 / LineView / MarkdownEditor 端到端 / 导出 / 设置）；`tests/test_extended_syntax.py` 同步新增 `callout` 键 / 签名 / 设置开关断言；README / AGENT / docs 站点内容更新。
 ### 2026-12-28 重构：自定义文本对齐改用 HTML `<div align="…">` 格式
 
 诉求原文：「彻底重构自定义文本对齐语法的支持，采用HTML的格式（完全去除现有的 :<居左显示的文字<: 形式的对齐）语法相关的内容与解析逻辑，面向开发阶段的代码设计，去除所有为旧版本的兼容、冗余元素。HTML支持逻辑如下：1、HTML标准格式为：<div align="xxx">，对齐能力覆盖 center / left / right 三种，大小写不敏感；当改动到文本对齐方式（比如：选中文本后的弹出的悬浮工具栏）时，配置文本段为HTML格式对齐」

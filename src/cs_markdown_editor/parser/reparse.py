@@ -29,7 +29,11 @@ from cs_markdown_editor.parser._engine import (
     _RE_HR,
     _RE_MATH_BLOCK,
 )
-from cs_markdown_editor.parser.block import _build_line, apply_text_align_context
+from cs_markdown_editor.parser.block import (
+    _build_line,
+    apply_callout_context,
+    apply_text_align_context,
+)
 from cs_markdown_editor.parser.options import MarkdownExtensions
 
 
@@ -241,6 +245,7 @@ def reparse_document(
         reparse_line_atomic(line, line.raw, notify=False, extensions=extensions)
         count += 1
     apply_text_align_context(document.lines, extensions=extensions)
+    apply_callout_context(document.lines, extensions=extensions)
     if count:
         document.notify()
     return count

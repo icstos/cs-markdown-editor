@@ -86,17 +86,12 @@ def _vline_signature(ctx, line, off: int) -> tuple[int, int] | None:
     if _is_fence(line):
         return None
     from cs_markdown_editor.views.pixel_layout import (
-        _block_padding,
-        _compute_wrap_width,
         _find_vline_for_raw,
         _line_visual_layout,
+        _line_wrap_width,
     )
     base = block_text_size(line.block_type, line.level, getattr(ctx, "body_font_size", 16))
-    _, _, left_pad = _block_padding(line)
-    cw = getattr(ctx, "content_width", None)
-    if cw is None:
-        cw = float("inf")
-    wrap_width = _compute_wrap_width(cw, left_pad)
+    wrap_width = _line_wrap_width(line, getattr(ctx, "content_width", None))
     vlines = _line_visual_layout(
         line, base, wrap_width, cursor_raw_offset=off,
         line_height=getattr(ctx, "line_height", 1.6),

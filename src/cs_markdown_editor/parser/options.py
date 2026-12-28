@@ -4,7 +4,7 @@
 
 对外接口：
 - MarkdownExtensions：扩展语法开关（不可变值对象，逐项可查、可复算）
-- DEFAULT_EXTENSIONS：默认配置（上标 / 下标 / 文本对齐均开启）
+- DEFAULT_EXTENSIONS：默认配置（上标 / 下标 / 文本对齐 / 提示卡均开启）
 - EXTENSION_SETTING_KEYS：字段名 → settings.json 键名映射（唯一真相）
 - extensions_from_settings(settings) -> MarkdownExtensions：设置字典 → 配置
 - active_extensions() -> MarkdownExtensions：当前生效配置
@@ -33,6 +33,7 @@ EXTENSION_SETTING_KEYS: Final[dict[str, str]] = {
     "superscript": "markdown_superscript",
     "subscript": "markdown_subscript",
     "text_align": "markdown_text_align",
+    "callout": "markdown_callout",
 }
 
 
@@ -44,11 +45,13 @@ class MarkdownExtensions:
         superscript: 是否解析上标 ``X^2^``。
         subscript: 是否解析下标 ``H~2~O``。
         text_align: 是否解析块级文本对齐容器 ``<div align="…">``（left/center/right/justify）。
+        callout: 是否解析 GitHub 风格提示卡 ``> [!NOTE]``（note/tip/important/warning/caution）。
     """
 
     superscript: bool = True
     subscript: bool = True
     text_align: bool = True
+    callout: bool = True
 
 
 #: 默认扩展语法配置：全部开启（与历史行为一致，老设置缺键不回退）。
@@ -85,11 +88,12 @@ def extensions_from_settings(settings: Mapping[str, object] | None) -> MarkdownE
         superscript=flag("superscript"),
         subscript=flag("subscript"),
         text_align=flag("text_align"),
+        callout=flag("callout"),
     )
 
 
 def extensions_signature(extensions: MarkdownExtensions | None = None) -> int:
-    """把配置编码为 3 位整数签名（1=上标，2=下标，4=文本对齐）。
+    """把配置编码为 4 位整数签名（1=上标，2=下标，4=文本对齐，8=提示卡）。
 
     供渲染层（``LineView.extensions_sig`` / ``TableView.extensions_sig``）做
     memo 失效触发：切换开关时即使行 ``raw`` 与段数不变，也能让缓存的行视图
@@ -101,4 +105,5 @@ def extensions_signature(extensions: MarkdownExtensions | None = None) -> int:
         int(ext.superscript)
         | (int(ext.subscript) << 1)
         | (int(ext.text_align) << 2)
+        | (int(ext.callout) << 3)
     )

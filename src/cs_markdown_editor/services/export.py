@@ -384,6 +384,26 @@ mark { background: #fff8c5; padding: 0.1em 0.2em; border-radius: 3px; }
 ul, ol { padding-left: 1.6em; }
 li { margin: 0.3em 0; }
 li input[type="checkbox"] { margin-right: 0.4em; }
+.markdown-alert {
+  margin: 1em 0;
+  padding: 0.55em 1em 0.55em 0.9em;
+  border-left: 4px solid #0969da;
+  border-radius: 6px;
+  background: #eaf2fe;
+}
+.markdown-alert > :first-child { margin-top: 0; }
+.markdown-alert > :last-child { margin-bottom: 0; }
+.markdown-alert-title { margin: 0 0 0.35em; font-weight: 600; color: #0969da; }
+.markdown-alert-note { border-left-color: #0969da; background: #eaf2fe; }
+.markdown-alert-note .markdown-alert-title { color: #0969da; }
+.markdown-alert-tip { border-left-color: #1a7f37; background: #e8f5ec; }
+.markdown-alert-tip .markdown-alert-title { color: #1a7f37; }
+.markdown-alert-important { border-left-color: #8250df; background: #f2ecfd; }
+.markdown-alert-important .markdown-alert-title { color: #8250df; }
+.markdown-alert-warning { border-left-color: #d97706; background: #fff4e2; }
+.markdown-alert-warning .markdown-alert-title { color: #d97706; }
+.markdown-alert-caution { border-left-color: #cf222e; background: #fdecec; }
+.markdown-alert-caution .markdown-alert-title { color: #cf222e; }
 @media (prefers-color-scheme: dark) {
   body { background: #0d1117; color: #c9d1d9; }
   h1, h2, h3, h4, h5, h6 { color: #f0f6fc; }
@@ -394,6 +414,17 @@ li input[type="checkbox"] { margin-right: 0.4em; }
   pre { background: #161b22; border-color: #30363d; }
   pre code { color: #c9d1d9; }
   blockquote { background: #161b22; border-left-color: #30363d; color: #8b949e; }
+  .markdown-alert { background: #161b22; }
+  .markdown-alert-note { background: #13243a; border-left-color: #58a6ff; }
+  .markdown-alert-note .markdown-alert-title { color: #58a6ff; }
+  .markdown-alert-tip { background: #14291f; border-left-color: #3fb950; }
+  .markdown-alert-tip .markdown-alert-title { color: #3fb950; }
+  .markdown-alert-important { background: #241b33; border-left-color: #bc8cff; }
+  .markdown-alert-important .markdown-alert-title { color: #bc8cff; }
+  .markdown-alert-warning { background: #2e2115; border-left-color: #d29922; }
+  .markdown-alert-warning .markdown-alert-title { color: #d29922; }
+  .markdown-alert-caution { background: #321a1c; border-left-color: #f85149; }
+  .markdown-alert-caution .markdown-alert-title { color: #f85149; }
   th { background: #161b22; }
   tr:nth-child(2n) { background: #161b22; }
   th, td { border-color: #30363d; }

@@ -5,6 +5,13 @@
 
 ## [未发布]
 
+### 2026-12-28 测试清理：移除冗余样板与失效断言，复用测试辅助
+
+- **共用夹具辅助**：`tests/harness.py` 新增 `Ref` 与 `texts()`，替换 8 个测试文件中重复的 `_Ref` 桩类与 7 个文件中的 `_texts()` 文本提取函数。
+- **移除冗余/失效测试**：删除与 `test_sidebar_file_tree.py` 重复的 3 条 `collect_text_paths` 用例（补充嵌套/空树用例到 file_tree）；删除未被引用的 `_flat_names` / `_line_at` / `run_all` 死辅助；修复 `test_event_guard.py` 两处漏写 `assert` 的空表达式断言；强化 `test_boot_smoke.py::test_editor_actions_published`：通过 Ctrl+/ 切换源码模式并断言状态栏文案；消除 52 个测试文件中的 `if __name__ == "__main__"` 手动运行样板与 128 个文件中已被 `pyproject.toml` 的 `pythonpath` 覆盖的 `sys.path.insert` 样板。
+- **修复环境相关失败**：`test_plain_text_docs` 改为断言代码块头部的语言文本值与复制/折叠 tooltip（不再依赖已变更的语言选择器 tooltip）；`test_table_view_native` 仅在 `uv.lock` 存在时纳入依赖检查。
+- **注释清理**：更新 `test_sidebar_search` / `test_sidebar_file_tree` 中已迁移模块的过时路径与兼容措辞，清理 `test_autosave` / `test_extended_syntax` / `test_native_markdown` / `tests/harness.py` 等处的历史兼容说明；`ruff check .` 全仓通过。
+
 ### 2026-12-28 重构：清理旧版本兼容代码与重复实现（面向开发阶段）
 
 - **移除历史兼容层**：删除旧索引库 `ALTER TABLE` 补列迁移（`knowledge/db.py`）；移除旧版快捷键迁移 `_migrate_shortcuts` / `shortcuts_schema`（`config/settings.py`，同步删除 `tests/test_shortcuts_migration.py`）；移除 `RenderedLine._on_pan_start` 的旧回调回退、侧边栏拖拽载荷的旧单路径字符串兼容、`force_save_doc` 的同步 handler 兼容包层（默认实现改为协程 no-op，`page.run_task` 直接调度）；清理 `Note.kind` 的空值兜底。

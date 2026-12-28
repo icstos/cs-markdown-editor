@@ -14,6 +14,7 @@ from cs_text_editor.services import knowledge_service
 from cs_text_editor.views.completion_popup import CompletionPopup
 from cs_text_editor.views.outline_panel import OutlineFocus, OutlinePanel
 from tests.harness import RenderHarness, walk
+from tests.harness import texts as _texts
 
 
 def _wait_until(harness: RenderHarness, predicate, timeout: float = 4.0) -> bool:  # type: ignore[no-untyped-def]
@@ -27,8 +28,6 @@ def _wait_until(harness: RenderHarness, predicate, timeout: float = 4.0) -> bool
     return False
 
 
-def _texts(harness: RenderHarness) -> list[str]:
-    return [str(t.value) for t in walk(harness.tree) if isinstance(t, ft.Text)]
 
 
 def _tab(harness: RenderHarness, key: str):  # type: ignore[no-untyped-def]

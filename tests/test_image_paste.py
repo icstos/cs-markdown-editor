@@ -14,11 +14,8 @@
 
 import asyncio
 import os
-import sys
 import types
 from unittest.mock import AsyncMock, MagicMock, patch
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ui import ft
 

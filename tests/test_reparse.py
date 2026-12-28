@@ -12,10 +12,7 @@
 不依赖 UI 层。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.parser import (
     parse_markdown,
@@ -204,11 +201,3 @@ def test_reparse_line_clears_lang_on_non_code():
     # 代码块 reparse 仍保留 lang
     reparse_line(doc.lines[0], "```js\nnew\n```")
     assert doc.lines[0].lang == "js"
-
-
-if __name__ == "__main__":
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for t in tests:
-        t()
-        print(f"PASS {t.__name__}")
-    print(f"\n所有 reparse 测试通过 ✅ ({len(tests)} 项)")

@@ -12,13 +12,7 @@
   * 快照在修改前捕获（撤销恢复的是修改前状态）
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 import cs_text_editor.parser as parser
 from cs_text_editor.core.history import EditHistory, EditorSnapshot
@@ -240,7 +234,3 @@ def test_code_block_unfocused_also_records_history():
     assert len(history.undo) == 1
     assert history.undo[0].markdown == "```python\nprint(1)\n```"
     assert doc.lines[0].segments[0].text == "print(2)"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

@@ -32,7 +32,6 @@ from cs_text_editor.services.export import (
 from cs_text_editor.services.shortcuts import ACTION_REGISTRY, DEFAULT_SHORTCUTS
 from cs_text_editor.styles import block_text_size
 from cs_text_editor.text_align import (
-    ALIGN_BY_FORMAT,
     ALIGN_CENTER,
     ALIGN_CLOSE_TAG,
     ALIGN_FORMAT_NAMES,
@@ -256,7 +255,7 @@ def test_reparse_document_refreshes_context_on_switch():
     parser.reparse_document(doc, extensions=disabled)
     assert doc.lines[0].block_type == BlockType.PARAGRAPH
     assert doc.lines[1].text_align == ""
-    assert all(ln.raw == raw for ln, raw in zip(doc.lines, md.split("\n")))
+    assert all(ln.raw == raw for ln, raw in zip(doc.lines, md.split("\n"), strict=True))
     parser.reparse_document(doc, extensions=MarkdownExtensions(text_align=True))
     assert doc.lines[0].block_type == BlockType.ALIGN_DIV
     assert doc.lines[1].text_align == "center"

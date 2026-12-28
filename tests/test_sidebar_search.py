@@ -1,26 +1,17 @@
 """侧边栏搜索增强功能测试。
 
 覆盖：
-- views.sidebar._build_query_regex：4 选项组合编译正则
-  （普通子串/大小写/整词/正则/无效正则）
-- views.sidebar._match_lines：行级匹配返回 offset+长度，多匹配行返回多区间
-- views.sidebar._search_in_file：单文件搜索边界（超大文件跳过/读取失败/超长行）
-- services.file_tree.collect_text_paths：嵌套树扁平化提取可编辑文本路径
+- services.search：查询正则编译 / 行级匹配 / 单文件搜索边界
 - views.sidebar._build_preview_spans：高亮预览 spans 构造
-- 跳转链路向后兼容：jump_to(li, off=None) 退化为 off=0
+- views.editor._scroll.jump_to：行内定位（off 缺省为行首）与围栏块回退浏览态
 
 不依赖 UI 渲染，用 MagicMock 注入 ctx，纯函数直接调用验证返回结构。
 jump_to 测试 mock ft.context.page 避免无 Flet 上下文报错。
 """
 
-import os
-import sys
 import types
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from cs_text_editor.services.file_tree import collect_text_paths
 from cs_text_editor.services.search import (
     MAX_FILE_SIZE,
     MAX_PER_FILE,
@@ -175,45 +166,6 @@ def test_search_in_file_respects_max_per_file(tmp_path):
     assert len(results) == MAX_PER_FILE
 
 
-# ---- collect_text_paths：嵌套树扁平化 ----
-
-
-def test_collect_text_paths_flattens_tree():
-    """嵌套树扁平化提取所有可编辑文本路径（深度优先）。"""
-    tree = [
-        ("dir", "docs", [
-            ("file", "a.md", "/abs/docs/a.md"),
-            ("dir", "sub", [
-                ("file", "b.md", "/abs/docs/sub/b.md"),
-            ]),
-        ]),
-        ("file", "c.md", "/abs/c.md"),
-    ]
-    paths = collect_text_paths(tree)
-    assert paths == ["/abs/docs/a.md", "/abs/docs/sub/b.md", "/abs/c.md"]
-
-
-def test_collect_text_paths_filters_binary():
-    """扫描是全类型的，collect_text_paths 必须过滤掉图片等二进制文件。"""
-    tree = [
-        ("dir", "docs", [
-            ("file", "a.md", "/abs/docs/a.md"),
-            ("file", "b.png", "/abs/docs/b.png"),
-            ("file", "c.py", "/abs/docs/c.py"),
-        ]),
-        ("file", "d.md", "/abs/d.md"),
-        ("file", "e.json", "/abs/e.json"),
-    ]
-    paths = collect_text_paths(tree)
-    # .py / .json 现在也是可编辑文本 → 参与跨文件搜索
-    assert paths == ["/abs/docs/a.md", "/abs/docs/c.py", "/abs/d.md", "/abs/e.json"]
-
-
-def test_collect_text_paths_empty_tree():
-    """空树返回 []。"""
-    assert collect_text_paths([]) == []
-
-
 # ---- _build_preview_spans：高亮预览 ----
 
 
@@ -270,12 +222,12 @@ def test_build_preview_spans_empty_raw():
     assert isinstance(text, ft.Text)
 
 
-# ---- 跳转链路向后兼容：jump_to(li, off=None) ----
+# ---- 跳转链路：jump_to(li, off=None) ----
 
 
 @patch("cs_text_editor.views.editor._scroll.ui")
 def test_jump_to_off_none_uses_zero(mock_ft):
-    """off=None 退化为 off=0（向后兼容大纲等仅传 li 的调用方）。"""
+    """off 缺省时跳到行首（offset=0）。"""
     from cs_text_editor.models.document import BlockType
     ctx = MagicMock()
     line = MagicMock()

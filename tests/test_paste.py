@@ -14,13 +14,7 @@
 build_multi_cursor(ctx)["paste_to_multi_cursors"]，验证文档状态 + 标志重置。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._cursor import build_cursor
@@ -580,7 +574,3 @@ def test_multi_cursor_paste_smart_replaces_selection():
     assert doc.lines[0].raw == "aX"
     # li=1：选区 [1,3) 替换 "bb" 为 "Y"：raw[:1]+"Y"+raw[3:] = "b"+"Y"+"" = "bY"
     assert doc.lines[1].raw == "bY"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

@@ -2,7 +2,7 @@
 
 覆盖五层承诺：
 1. 解析默认：上标 / 下标映射到 SUPERSCRIPT / SUBSCRIPT 段，可组合其它格式。
-2. 配置映射：settings 键 → MarkdownExtensions（缺键 / 非布尔按开启兼容）。
+2. 配置映射：settings 键 → MarkdownExtensions（缺键 / 非布尔按默认开启处理）。
 3. 开关语义：显式关闭后语法按原始文本保留（解析 / 序列化 / HTML 导出一致）；
    关闭上标不影响下标与删除线 `~~...~~`，反之亦然。
 4. 生效配置与整篇重解析：active 配置驱动默认解析入口；reparse_document 保留
@@ -64,7 +64,7 @@ def test_default_parses_superscript_and_subscript():
 
 
 def test_default_extensions_enable_both():
-    assert parser.DEFAULT_EXTENSIONS == MarkdownExtensions(True, True)
+    assert MarkdownExtensions(True, True) == parser.DEFAULT_EXTENSIONS
     assert parser.active_extensions() == parser.DEFAULT_EXTENSIONS
 
 
@@ -99,7 +99,7 @@ def test_extensions_from_settings_defaults_and_overrides():
         {"markdown_superscript": False, "markdown_subscript": True}
     )
     assert got == MarkdownExtensions(superscript=False, subscript=True)
-    # 非布尔 / 损坏值按默认开启兼容，不因脏配置静默关掉语法
+    # 非布尔 / 损坏值回退默认开启，不因脏配置静默关掉语法
     assert parser.extensions_from_settings(
         {"markdown_superscript": "false", "markdown_subscript": 0}
     ) == MarkdownExtensions(True, True)
@@ -226,7 +226,7 @@ def test_reparse_document_updates_segments_in_place():
     assert count == 2
     # 行身份 / 行号 / 源码 / 脏标记均不变
     assert list(doc.lines) == lines_before
-    assert all(a is b for a, b in zip(doc.lines, lines_before))
+    assert all(a is b for a, b in zip(doc.lines, lines_before, strict=True))
     assert [line.raw for line in doc.lines] == raw_before
     assert doc.dirty is False
     assert all(

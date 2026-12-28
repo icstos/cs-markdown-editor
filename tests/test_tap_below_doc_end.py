@@ -16,13 +16,9 @@
 
 from __future__ import annotations
 
-import sys
 import types
-from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.views.editor import MarkdownEditor

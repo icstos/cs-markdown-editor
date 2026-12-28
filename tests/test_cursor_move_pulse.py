@@ -21,12 +21,8 @@ key 变化 → 重建 + use_effect 重聚焦 → Flutter 光标以不透明相�
 - 打字路径 handle_char_input：不递增 nav_seq（IME 组合态安全）
 """
 
-import os
-import sys
 import types
 from unittest.mock import patch
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._cursor import build_cursor

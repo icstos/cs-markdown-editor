@@ -25,15 +25,11 @@
 - 渲染出的 ListView：`cache_extent` 覆盖整个已构建窗口，且 padding 与前缀和自洽。
 """
 
-import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from ui.input.code import _HEADER_H, LINE_HEIGHT
 
 import cs_text_editor.config.settings as cs

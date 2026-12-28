@@ -7,12 +7,8 @@
 - 激活态仍走源码编辑分支（原行为不变），横线分支只在非激活态渲染。
 """
 
-import sys
-from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.styles import (
@@ -76,7 +72,7 @@ def _contrast(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
 
 def _composite(foreground: str, alpha: float, background: str) -> tuple[int, int, int]:
     fg, bg = _rgb(foreground), _rgb(background)
-    return tuple(round(alpha * f + (1 - alpha) * b) for f, b in zip(fg, bg))
+    return tuple(round(alpha * f + (1 - alpha) * b) for f, b in zip(fg, bg, strict=True))
 
 
 def _is_light_hr(c: Colors) -> bool:

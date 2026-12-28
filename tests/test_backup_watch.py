@@ -13,12 +13,8 @@ watchdog 缺失时自动落到 5 秒轮询回退，对话框同样到达（行�
 """
 
 import asyncio
-import os
-import sys
 import time
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.app._backup_controller import _FileChange, build_backup_controller
 

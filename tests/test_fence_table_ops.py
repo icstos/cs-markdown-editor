@@ -19,11 +19,7 @@
 `_do_*` 与 `_cell_context_items`），否则测的是另一种调用方式，等于没测。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import BlockType, Document, SegType
 from cs_text_editor.parser import parse_markdown

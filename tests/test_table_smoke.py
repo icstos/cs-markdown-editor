@@ -12,10 +12,7 @@ parse_markdown 既有行为：分隔行不创建为独立 Line（被跳过），
 不依赖 UI 层（flet），仅验证 utils.table_helpers 与 parser 的数据链路。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.utils.table_helpers import (
@@ -143,15 +140,3 @@ def test_set_align_writes_marker_not_semantic_string():
     bad_sep = join_row(["center", "right"])
     assert not is_table_separator(bad_sep), f"semantic str wrongly recognized: {bad_sep!r}"
     print("PASS test_set_align_writes_marker_not_semantic_string")
-
-
-if __name__ == "__main__":
-    test_join_row_format()
-    test_separator_raw_recognized()
-    test_header_preserves_content()
-    test_three_table_lines_structure()
-    test_parse_markdown_table_behavior()
-    test_parse_markdown_preserves_alignment()
-    test_multi_column_join()
-    test_set_align_writes_marker_not_semantic_string()
-    print("\n所有表格创建冒烟测试通过 ✅")

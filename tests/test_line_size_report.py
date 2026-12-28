@@ -17,14 +17,9 @@
 
 from __future__ import annotations
 
-import sys
 import types
-from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from ui import ft
 
 from cs_text_editor.models.document import new_line

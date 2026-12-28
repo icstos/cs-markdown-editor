@@ -19,14 +19,11 @@
 
 from __future__ import annotations
 
-import sys
 import time
 import types
 from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.services import url_ops
@@ -34,18 +31,11 @@ from cs_text_editor.utils.line_index import LineIndex
 from cs_text_editor.views import _line_helpers, rendered_line
 from cs_text_editor.views._line_helpers import _open_link_if_ctrl, ctrl_held
 from cs_text_editor.views.pixel_layout import _line_raw_offsets_x
-from tests.harness import RenderHarness, invoke, walk
+from tests.harness import Ref, RenderHarness, invoke, walk
 
 MD = "前文 [链接文字](https://example.com/a) 后文"
 URL = "https://example.com/a"
 ROOT = Path(__file__).resolve().parent.parent
-
-
-class _Ref:
-    """最小 Ref 桩。"""
-
-    def __init__(self, current: bool = False) -> None:
-        self.current = current
 
 
 def _line():
@@ -66,16 +56,16 @@ def _link_text_raw_off(line) -> int:
 def test_ctrl_held_prefers_physical_key_over_ref(monkeypatch):
     """物理键查询有结果时以它为准（不信任可能过期的 ref）。"""
     monkeypatch.setattr(_line_helpers, "_ctrl_key_down", lambda: True)
-    assert ctrl_held(_Ref(False)) is True
+    assert ctrl_held(Ref(False)) is True
     monkeypatch.setattr(_line_helpers, "_ctrl_key_down", lambda: False)
-    assert ctrl_held(_Ref(True)) is False  # ref 残留 True 也不能误开
+    assert ctrl_held(Ref(True)) is False  # ref 残留 True 也不能误开
 
 
 def test_ctrl_held_falls_back_to_ref_when_unknown(monkeypatch):
     """物理键查询不可用（非 Windows）→ 回退 KeyDispatcher 维护的 ref。"""
     monkeypatch.setattr(_line_helpers, "_ctrl_key_down", lambda: None)
-    assert ctrl_held(_Ref(True)) is True
-    assert ctrl_held(_Ref(False)) is False
+    assert ctrl_held(Ref(True)) is True
+    assert ctrl_held(Ref(False)) is False
     assert ctrl_held(None) is False
 
 
@@ -113,7 +103,7 @@ def test_stale_ctrl_ref_does_not_hijack_plain_click(monkeypatch):
     monkeypatch.setattr(url_ops, "open_url", lambda u: opened.append(u) or True)
     monkeypatch.setattr(_line_helpers, "_ctrl_key_down", lambda: False)
 
-    assert _open_link_if_ctrl(None, line, _link_text_raw_off(line), _Ref(True)) is False
+    assert _open_link_if_ctrl(None, line, _link_text_raw_off(line), Ref(True)) is False
     assert opened == []
 
 
@@ -144,7 +134,7 @@ def test_rendered_line_ctrl_tap_opens_and_does_not_move_cursor(monkeypatch):
         base_size=16,
         content_width=800.0,
         # 故意传 ref=False：物理键为 True 时仍应打开（拆分非焦点侧 / ref 未同步场景）
-        ctrl_pressed_ref=_Ref(False),
+        ctrl_pressed_ref=Ref(False),
         on_tap=lambda li, off: taps.append((li, off)),
     )
     assert isinstance(gd, ft.GestureDetector)
@@ -173,7 +163,7 @@ def test_rendered_line_plain_tap_moves_cursor_and_does_not_open(monkeypatch):
         index,
         base_size=16,
         content_width=800.0,
-        ctrl_pressed_ref=_Ref(False),
+        ctrl_pressed_ref=Ref(False),
         on_tap=lambda li, off: taps.append((li, off)),
     )
     offsets = _line_raw_offsets_x(line, 16, None)
@@ -396,7 +386,7 @@ def test_editor_accepts_shared_ctrl_ref():
 
     h = RenderHarness()
     nav = SimpleNamespace(current=None)
-    shared = _Ref(False)
+    shared = Ref(False)
     try:
         h.render(
             MarkdownEditor,

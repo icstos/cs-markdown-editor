@@ -6,10 +6,7 @@
 - 粘贴到其他 markdown 编辑器可保持表格格式
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import BlockType, Line
 
@@ -85,8 +82,3 @@ def test_copy_single_header_only():
     lines = [_table_line("| only header |")]
     md = _table_md(lines, 0)
     assert md == "| only header |"
-
-
-if __name__ == "__main__":
-    import pytest
-    pytest.main([__file__, "-v"])

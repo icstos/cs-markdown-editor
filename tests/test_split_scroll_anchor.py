@@ -20,14 +20,11 @@ Flutter 不复用元素 → **切换拆分时两个视口都会重建**，`ListV
 用上"能在这里钉死。
 """
 
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App

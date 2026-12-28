@@ -15,13 +15,7 @@ Bug 根因：空列表按回车转常规行时 cursor_li 不变（同一行）�
 use_effect 触发聚焦新 TextField。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 import cs_text_editor.parser as parser
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
@@ -377,7 +371,3 @@ def test_nonempty_uo_list_enter_splits():
     assert len(doc.lines) == 2
     # cursor_li 变为 li+1（触发 use_effect 聚焦）
     assert ("set_cursor_li", 1) in calls
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

@@ -9,10 +9,7 @@
 - 空单元格 → 不换行空格 span
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ui import ft
 
@@ -129,8 +126,3 @@ def test_nested_bold_italic():
     span = next(s for s in spans if s.text == "bold italic")
     assert span.style.weight == ft.FontWeight.BOLD
     assert span.style.italic is True
-
-
-if __name__ == "__main__":
-    import pytest
-    pytest.main([__file__, "-v"])

@@ -22,7 +22,7 @@ from cs_text_editor.bootstrap import (  # noqa: E402
     run,
 )
 
-__all__ = ["main", "run", "_dpi_scale", "_heartbeat"]
+__all__ = ["_dpi_scale", "_heartbeat", "main", "run"]
 
 if __name__ == "__main__":
     run()

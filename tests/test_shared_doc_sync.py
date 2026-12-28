@@ -7,12 +7,8 @@
 - reload_external：外部重载 → 所有共享副本统一替换新 document + 清脏
 """
 
-import os
-import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cs_text_editor.parser as parser
 from cs_text_editor.app._focus_router import build_focus_router
@@ -152,19 +148,3 @@ class TestReloadSync:
         assert parser.serialize(new_tabs[1]["document"]) == "# 磁盘最新内容"
         # 左右两个副本各自重建编辑器
         assert ctx.bump_tab_session.call_count == 2
-
-
-if __name__ == "__main__":
-    d = TestDirtySync()
-    d.test_edit_left_marks_both_copies_dirty()
-    d.test_independent_docs_not_synced()
-    d.test_clean_side_reports_false_syncs_too()
-    a = TestAutosaveDedupe()
-    import pathlib
-    import tempfile
-    tmp = pathlib.Path(tempfile.mkdtemp())
-    a.test_shared_copies_saved_once()
-    a.test_independent_docs_saved_each()
-    r = TestReloadSync()
-    r.test_reload_replaces_all_shared_copies(tmp)
-    print("\n所有共享 document 同步测试通过 ✅")

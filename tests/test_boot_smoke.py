@@ -10,14 +10,11 @@
 - 主题切换、侧边栏开合等窗口级动作
 """
 
-import sys
 import types
 from pathlib import Path
 
 import pytest
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App
@@ -87,12 +84,13 @@ def test_keyboard_dispatcher_bound(app_harness):
 
 
 def test_editor_actions_published(app_harness):
-    """编辑器必须把 EditorActions 上抛给 App：能路由编辑动作即证明已装配。
-
-    Ctrl+Home 走 KeyDispatcher → EditorActions.move_doc_start，无编辑器动作时
-    该按键会被静默丢弃（不会抛异常），故以「派发不炸」+ 后续编辑动作生效为准。
-    """
-    press(app_harness, "Home", ctrl=True)
+    """编辑器必须把 EditorActions 上抛给 App：Ctrl+/ 切换源码模式并同步状态栏。"""
+    h = app_harness
+    press(h, "/", ctrl=True)
+    values = text_values(h)
+    assert "源码: 开" in values, "Ctrl+/ 未路由到编辑器 toggle_raw 或状态栏未同步"
+    press(h, "/", ctrl=True)
+    assert "源码: 关" in text_values(h)
 
 
 # ---------------- 全局动作 ----------------

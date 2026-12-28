@@ -10,19 +10,11 @@
 不递增 nav_seq（不重建 TextField → 不会被聚焦 effect 拉回焦点）。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import Document
 from cs_text_editor.views.editor._raw_mode import build_raw_mode
-
-
-class _Ref:
-    def __init__(self, current=None):
-        self.current = current
+from tests.harness import Ref
 
 
 def _make_ctx(suppressed: bool = False):
@@ -31,10 +23,10 @@ def _make_ctx(suppressed: bool = False):
         document=Document(lines=[]),
         raw_draft="",
         raw_mode=False,
-        selection_text_ref=_Ref(""),
-        suppress_blur=_Ref(suppressed),
-        cursor_focused_ref=_Ref(True),
-        undo_push_pending=_Ref(False),
+        selection_text_ref=Ref(""),
+        suppress_blur=Ref(suppressed),
+        cursor_focused_ref=Ref(True),
+        undo_push_pending=Ref(False),
         on_editor_blur=lambda: calls.append("on_editor_blur"),
         on_editor_focus=lambda: calls.append("on_editor_focus"),
         end_input_session=lambda **kw: calls.append(("end_input_session", kw)),

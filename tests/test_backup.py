@@ -13,11 +13,8 @@ import datetime
 import json
 import os
 import stat
-import sys
 import time
 from unittest.mock import MagicMock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
@@ -1070,7 +1067,3 @@ class TestBackupRecoveryFlow:
         assert len(infos) == 2
         bodies = {rc.load_backup_content(i.backup_path)[0] for i in infos}
         assert bodies == {"a content", "b content"}
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

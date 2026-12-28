@@ -8,6 +8,7 @@
 from ui import ft
 
 from tests.harness import RenderHarness
+from tests.harness import texts as _texts
 
 
 @ft.component
@@ -25,8 +26,6 @@ def _Counter():
     )
 
 
-def _texts(h: RenderHarness) -> list[str]:
-    return [c.value for c in h.find(lambda n: isinstance(n, ft.Text))]
 
 
 def test_render_produces_tree():

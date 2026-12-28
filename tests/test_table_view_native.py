@@ -17,15 +17,12 @@
 （`tests/harness.py` 进程内渲染），不复制实现细节。
 """
 
-import sys
 import types
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.models.document import BlockType, Line, Segment, SegType
 from cs_text_editor.parser import parse_markdown
@@ -792,12 +789,14 @@ def test_no_legacy_table_dependency_in_source_or_manifest():
     targets = [
         root / "src" / "cs_text_editor" / "views" / "table_view.py",
         root / "pyproject.toml",
-        root / "uv.lock",
         root / "README.md",
         root / "AGENT.md",
         root / "docs" / "cmsite" / "_content.py",
         root / "docs" / "cmsite" / "_sections.py",
     ]
+    uv_lock = root / "uv.lock"
+    if uv_lock.exists():
+        targets.append(uv_lock)
     for path in targets:
         text = path.read_text(encoding="utf-8").lower()
         assert "datatable2" not in text, f"{path.name} 仍引用旧表格包"

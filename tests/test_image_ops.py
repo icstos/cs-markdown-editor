@@ -10,11 +10,7 @@
 不依赖 UI 层（ctx 用 stub 注入）。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.parser import parse_markdown, reparse_line_atomic
 from cs_text_editor.views.editor._image import (

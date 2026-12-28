@@ -13,7 +13,6 @@
 """
 
 import os
-import sys
 import time
 import types
 from pathlib import Path
@@ -21,8 +20,6 @@ from unittest.mock import patch
 
 import pytest
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App

@@ -5,10 +5,7 @@ tab_is_dirty / tab_paths / doc_has_text / is_blank_untitled / tab_display_name�
 不依赖 UI 层（flet 组件渲染），仅验证纯计算逻辑。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.app._tab_helpers import (
     doc_has_text,
@@ -223,30 +220,3 @@ def test_tab_display_name_diff_one_path():
     """diff 标签仅一侧有路径。"""
     tab = _diff_tab(left_path="/a.md", right_path=None)
     assert tab_display_name(tab) == "a.md ⟷ 未命名"
-
-
-if __name__ == "__main__":
-    test_tab_is_dirty_editor_clean()
-    test_tab_is_dirty_editor_dirty()
-    test_tab_is_dirty_diff_both_clean()
-    test_tab_is_dirty_diff_left_dirty()
-    test_tab_is_dirty_diff_right_dirty()
-    test_tab_paths_editor_no_path()
-    test_tab_paths_editor_with_path()
-    test_tab_paths_diff_both_paths()
-    test_tab_paths_diff_one_path()
-    test_tab_paths_diff_no_paths()
-    test_doc_has_text_empty()
-    test_doc_has_text_blank_lines()
-    test_doc_has_text_with_content()
-    test_is_blank_untitled_true()
-    test_is_blank_untitled_with_path()
-    test_is_blank_untitled_dirty()
-    test_is_blank_untitled_with_text()
-    test_is_blank_untitled_diff_always_false()
-    test_tab_display_name_editor_with_path()
-    test_tab_display_name_editor_no_path()
-    test_tab_display_name_diff_both_paths()
-    test_tab_display_name_diff_no_paths()
-    test_tab_display_name_diff_one_path()
-    print("\n所有 _tab_helpers 单元测试通过 ✅")

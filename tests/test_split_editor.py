@@ -5,12 +5,8 @@
 否则运行时读到 ctx.set_active_pane 是自身 → RecursionError。
 """
 
-import os
-import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cs_text_editor.parser as parser
 from cs_text_editor.app._split_editor import build_split_editor
@@ -327,27 +323,3 @@ class TestSplitScrollAnchor:
         ctx.session = 1
         build_split_editor(ctx)["toggle_split_editor"]()
         assert ctx.set_split_scroll.call_args[0][0] == ((0, 15), (0, 15))
-
-
-if __name__ == "__main__":
-    t = TestSetActivePaneNoRecursion()
-    t.test_set_active_pane_after_slot_overwrite_no_recursion()
-    t.test_set_diff_active_pane_after_slot_overwrite_no_recursion()
-    t.test_same_value_noop()
-    s = TestToggleSplit()
-    s.test_split_on_opens_current_file_copy_in_right_group()
-    s.test_split_on_clean_tab_copy_not_dirty()
-    s.test_split_on_blank_untitled_yields_blank_right_tab()
-    s.test_toggle_off_merges_right_tabs_to_left()
-    a = TestSplitScrollAnchor()
-    a.test_split_on_anchor_uses_new_session_and_old_reading_line()
-    a.test_split_on_reads_focused_pane_nav()
-    a.test_split_on_nav_not_ready_publishes_none()
-    a.test_split_on_nav_raises_publishes_none()
-    s.test_split_off_reads_left_nav_even_when_right_focused()
-    z = TestSetActivePaneSyncsActiveIndex()
-    z.test_focus_right_syncs_active_index_to_right_group()
-    z.test_focus_left_syncs_active_index_to_left_group()
-    z.test_focus_already_matching_index_does_not_rerender()
-    z.test_out_of_range_group_index_ignored()
-    print("\n所有 _split_editor 单元测试通过 ✅")

@@ -7,16 +7,11 @@
   `selection_toolbar_props`、动作分发 `build_selection_toolbar`。
 """
 
-import os
-import sys
 import time
 import types
 from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from ui import ft
 
 from cs_text_editor.models.document import Document, Line

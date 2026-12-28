@@ -12,11 +12,8 @@
 
 import asyncio
 import os
-import sys
 import time
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.services.file_tree import (
     poll_fs_changes,
@@ -277,7 +274,7 @@ def test_watch_ignores_hidden_and_vendor_dirs(tmp_path):
 
 
 def test_watch_falls_back_to_poll_without_watchdog(tmp_path, monkeypatch):
-    """watchdog 不可用 → 自动回退到轮询（行为与旧实现一致）。"""
+    """watchdog 不可用 → 自动回退到轮询监控。"""
     import cs_text_editor.services.file_tree as ft
 
     monkeypatch.setattr(ft, "_watchdog_modules", lambda: None)

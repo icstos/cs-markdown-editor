@@ -35,7 +35,6 @@
   "聚焦触发第二次渲染、光标在那一次补发"的时序。
 """
 
-import sys
 import types
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -49,11 +48,6 @@ from ui.input.code import (
     highlight_lines,
 )
 
-# flet 自己就是用它把 Dart 侧上报的属性写回服务端控件的（见 `Session.apply_patch`）。
-from tests._flet_internals import patch_dataclass
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from cs_text_editor.models.document import BlockType
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.styles import FONT_MONO, Spacing, get_colors
@@ -61,6 +55,9 @@ from cs_text_editor.utils.line_index import LineIndex
 from cs_text_editor.views import _block_frame
 from cs_text_editor.views import code_block as blk
 from cs_text_editor.views import line_view as lv
+
+# flet 自己就是用它把 Dart 侧上报的属性写回服务端控件的（见 `Session.apply_patch`）。
+from tests._flet_internals import patch_dataclass
 from tests.harness import RenderHarness, walk
 
 # 含空行、缩进、字符串，覆盖"空行行盒高度"与多类语义色
@@ -1510,7 +1507,6 @@ def test_stale_tap_position_is_not_reused_by_another_row():
         h.interact(rows[0].on_click, types.SimpleNamespace(name="click"))
         assert _edit_fields(h), "无可用坐标也应能进入编辑态"
         assert _edit_fields(h)[0].selection is None, "过期快照被误用为光标位置"
-
 
 
 # ==================== 8. 桌面编辑器交互强化 ====================

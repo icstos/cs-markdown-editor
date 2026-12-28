@@ -6,11 +6,7 @@ Ctrl+0~6 标题、编辑态导航、浏览/编辑层快捷键分发）。
 不启动 Flet 页面，用 mock actions_ref / page_ref / shortcut_mgr。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
@@ -1425,8 +1421,3 @@ def test_git_escape_ignores_modified_escape():
     d, app_calls, _ = make_dispatcher(actions, app_calls, git_escape_ret=True)
     d.handle(evt("escape", ctrl=True))
     assert "git_escape" not in app_calls
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
-

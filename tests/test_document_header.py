@@ -10,10 +10,7 @@
 
 import os
 import re
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.config.settings import DEFAULT_SETTINGS, load_settings
 from cs_text_editor.models.document import Document
@@ -43,6 +40,7 @@ from cs_text_editor.services.frontmatter import (
     summary_text,
 )
 from cs_text_editor.views.editor._format import build_format
+from tests.harness import Ref
 
 CREATED = "2026-01-01 00:00:00"
 UPDATED = "2026-02-02 00:00:00"
@@ -285,16 +283,12 @@ def test_load_settings_deep_merges_old_settings_without_frontmatter_keys(tmp_pat
 # 3. 格式化动作接入
 # ---------------------------------------------------------------------------
 
-class _Ref:
-    def __init__(self, value=None):
-        self.current = value
-
 
 def _make_ctx(doc: Document, *, settings: dict, file_path: str | None = None,
               raw_mode: bool = False, raw_draft: str = ""):
     calls: list = []
     ctx = types.SimpleNamespace(
-        restoring=_Ref(False),
+        restoring=Ref(False),
         raw_mode=raw_mode,
         raw_draft=raw_draft,
         document=doc,
@@ -440,9 +434,3 @@ def test_format_raw_mode_adds_and_updates_header():
     drafted2 = [c[1] for c in calls2 if isinstance(c, tuple) and c[0] == "set_raw_draft"][-1]
     assert "更新时间: 2000-01-01 00:00:00" not in drafted2
     assert f"创建时间: {CREATED}" in drafted2
-
-
-if __name__ == "__main__":
-    import pytest
-
-    pytest.main([__file__, "-v"])

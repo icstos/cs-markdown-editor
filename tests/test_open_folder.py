@@ -12,12 +12,8 @@ asyncio.run 直接驱动（与 test_autosave 一致，不引入 pytest-asyncio�
 
 import asyncio
 import json
-import os
-import sys
 import types
 from unittest.mock import AsyncMock, MagicMock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
@@ -179,7 +175,3 @@ def test_open_folder_cancel_does_nothing(tmp_path):
 
     assert ctx.settings == before
     assert snacks == []
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

@@ -14,12 +14,8 @@
 4. `build_raw_to_flat_map` 与 spans 同一真源，平铺位置与可见字符逐一对齐。
 """
 
-import sys
-from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.utils.line_index import LineIndex

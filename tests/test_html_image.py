@@ -13,14 +13,10 @@
 
 from __future__ import annotations
 
-import sys
 import types
-from pathlib import Path
 
 import ui
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.parser as parser
 from cs_text_editor.html_image import (
@@ -51,8 +47,7 @@ from cs_text_editor.views.image_view import (
     _resized_size,
 )
 from tests._image_bytes import png_bytes
-from tests.harness import RenderHarness, walk
-
+from tests.harness import Ref, RenderHarness, walk
 
 # ---------------------------------------------------------------------------
 # 1. html_image 纯函数
@@ -472,10 +467,6 @@ def test_image_view_drag_commits_once_with_final_size():
 # 6. 图片工厂：选择 / 清除 / 编辑 / 缩放 / 预览弹窗
 # ---------------------------------------------------------------------------
 
-class _Ref:
-    def __init__(self, value=None):
-        self.current = value
-
 
 def _image_ctx(lines):
     ctx = types.SimpleNamespace()
@@ -483,10 +474,10 @@ def _image_ctx(lines):
     ctx.file_path = None
     ctx.clipboard_ref = None
     ctx.picker_ref = None
-    ctx.outward_sel_ref = _Ref(None)
+    ctx.outward_sel_ref = Ref(None)
     ctx.cursor_li = None
     ctx.selected_image = None
-    ctx.undo_push_pending = _Ref(False)
+    ctx.undo_push_pending = Ref(False)
     state = {"history": 0, "dirty": 0, "selected": [], "taps": [], "outward": []}
     ctx.push_history = lambda: state.__setitem__("history", state["history"] + 1)
     ctx.mark_dirty = lambda: state.__setitem__("dirty", state["dirty"] + 1)

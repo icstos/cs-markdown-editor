@@ -15,14 +15,9 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
 import ui
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.utils.line_index import LineIndex

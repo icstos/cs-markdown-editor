@@ -12,11 +12,7 @@
 - 工具条激活态 `active_formats` 跨行「全部已包裹才点亮」。
 """
 
-import os
-import sys
 from types import SimpleNamespace
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 

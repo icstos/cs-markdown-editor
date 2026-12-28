@@ -8,11 +8,7 @@
 - 多次行修改合并为一次历史记录，无实际变化时不产生历史记录。
 """
 
-import os
-import sys
 from types import SimpleNamespace
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.views.editor._indent import build_indent

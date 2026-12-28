@@ -8,13 +8,9 @@
 - 多级嵌套引用逐层包裹：外层 H1 → 内层 H(lvl)，底色只挂最外层。
 """
 
-import sys
 from dataclasses import replace
-from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.models.document import BlockType, Line
 from cs_text_editor.styles import (

@@ -26,13 +26,10 @@
    - 小文档与对比模式不窗口化（行为与优化前逐字一致）
 """
 
-import sys
 from pathlib import Path
 
 import pytest
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 from cs_text_editor.models.document import (

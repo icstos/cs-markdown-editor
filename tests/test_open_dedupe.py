@@ -6,12 +6,8 @@
 走同步降级路径（page 未就绪 → _do_sync_load），用真实临时文件验证完整流程。
 """
 
-import os
-import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cs_text_editor.app as app
 import cs_text_editor.parser as parser
@@ -161,14 +157,3 @@ class TestGroupOpenDedupe:
         fields = ctx.append_and_activate.call_args[0][0]
         assert fields.get("display_name") is None
         assert fields["file_path"] == str(f)
-
-
-if __name__ == "__main__":
-    import pathlib
-    import tempfile
-    tmp = pathlib.Path(tempfile.mkdtemp())
-    TestGroupOpenDedupe().test_same_group_reopen_activates_existing(tmp)
-    TestGroupOpenDedupe().test_other_group_open_creates_independent_copy(tmp)
-    TestGroupOpenDedupe().test_focused_group_existing_tab_activated_not_duplicated(tmp)
-    TestGroupOpenDedupe().test_blank_reused_in_target_group_only(tmp)
-    print("\n所有组内去重打开测试通过 ✅")

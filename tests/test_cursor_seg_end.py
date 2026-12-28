@@ -13,12 +13,7 @@ raw 偏移示例（'前文==高亮==后文'）：
     开始 == 在 offset 2,3；结束 == 在 offset 6,7
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.views.pixel_layout import _line_raw_offsets_x
@@ -177,7 +172,3 @@ def test_last_seg_highlight_end_marker_visible():
     widths = _char_widths(line, base=16, cursor_off=8)
     assert widths[6] > 0, "末段结束 == 第一个字符应展开"
     assert widths[7] > 0, "末段结束 == 第二个字符应展开"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

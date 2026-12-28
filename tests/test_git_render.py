@@ -18,18 +18,15 @@ Git 侧的真实异步任务由控制器的集成测试（``tests/test_git_contr
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
-from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App
 from tests._flet_internals import Component
 from tests.harness import RenderHarness, walk
+from tests.harness import texts as _texts
 
 _SANDBOX = Path(__file__).resolve().parent / ".git-render-sandbox"
 _SANDBOX.mkdir(parents=True, exist_ok=True)
@@ -80,15 +77,6 @@ def _components(h: RenderHarness, name: str) -> list:
         for n in walk(h.tree)
         if isinstance(n, Component) and getattr(n.fn, "__name__", "") == name
     ]
-
-
-def _texts(h: RenderHarness) -> list[str]:
-    out: list[str] = []
-    for n in walk(h.tree):
-        value = getattr(n, "value", None)
-        if isinstance(n, ft.Text) and isinstance(value, str):
-            out.append(value)
-    return out
 
 
 # ---------------------------------------------------------------------------

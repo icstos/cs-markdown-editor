@@ -20,13 +20,9 @@
 """
 
 import itertools
-import sys
-from pathlib import Path
 
 import pytest
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.models.document import BlockType
 from cs_text_editor.parser import parse_markdown

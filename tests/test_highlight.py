@@ -11,12 +11,7 @@
 - 工具栏 tooltip：动态读取快捷键显示
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.models.document import Segment, SegType
 from cs_text_editor.parser import parse_markdown, serialize, to_html
@@ -202,7 +197,3 @@ def test_highlight_shortcut_no_conflict():
     conflicts = mgr.conflicts("edit")
     highlight_targets = [t for t in conflicts if t[2] == "format_highlight"]
     assert not highlight_targets, f"高亮快捷键冲突: {highlight_targets}"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

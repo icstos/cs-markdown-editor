@@ -7,17 +7,15 @@
 - 不经状态栏的切换（EditorActions.toggle_raw，对应 Ctrl+/）也会同步到状态栏。
 """
 
-import sys
 from pathlib import Path
 
 import pytest
 from ui import ft
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App
 from tests.harness import RenderHarness, walk
+from tests.harness import texts as _texts
 
 _SANDBOX = Path(__file__).resolve().parent / ".status-raw-sandbox"
 _SANDBOX.mkdir(parents=True, exist_ok=True)
@@ -27,13 +25,6 @@ _SETTINGS_FILE = _SANDBOX / "settings.json"
 @pytest.fixture(autouse=True)
 def _isolate_settings(monkeypatch):
     monkeypatch.setattr(cs, "SETTINGS_PATH", str(_SETTINGS_FILE))
-
-
-def _texts(h) -> list[str]:
-    return [
-        n.value for n in walk(h.tree)
-        if isinstance(n, ft.Text) and isinstance(getattr(n, "value", None), str)
-    ]
 
 
 def _raw_toggle(h):
@@ -105,9 +96,6 @@ def test_status_bar_raw_toggle_roundtrip():
     finally:
         h.dispose()
 
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
 
 def _split_toggle(h):
     for b in h.buttons():

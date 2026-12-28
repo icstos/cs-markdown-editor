@@ -19,7 +19,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
-import sys
 import threading
 import time
 import types
@@ -27,11 +26,10 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 import cs_text_editor.app as app_mod
 import cs_text_editor.app._file_io_ops as fio
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
+from tests.harness import Ref
 
 _MAIN = threading.main_thread()
 
@@ -54,11 +52,6 @@ def _restore_page_context():
         _context_page.set(prev)
 
 
-class _Ref:
-    def __init__(self, value=None) -> None:
-        self.current = value
-
-
 def _doc(text: str = "hello") -> Document:
     line = Line(block_type=BlockType.PARAGRAPH, raw=text)
     line.segments = [Segment(SegType.TEXT, text, text)]
@@ -78,17 +71,17 @@ def _fake_ctx(tmp_path: Path, *, tab: dict | None = None):
     tabs = [tab]
     status: list[tuple] = []
     ctx = types.SimpleNamespace(
-        active_index_ref=_Ref(0),
-        tabs_ref=_Ref(tabs),
+        active_index_ref=Ref(0),
+        tabs_ref=Ref(tabs),
         set_tabs=lambda ts: None,
         settings={"detect_external_changes": False, "backup_enabled": True, "recent_files": []},
         set_file_dialog=lambda d: None,
         show_snack=lambda msg: None,
         set_status_message=lambda msg, kind="info": status.append((msg, kind)),
-        picker_holder=_Ref(None),
+        picker_holder=Ref(None),
         bump_fs_version=lambda: None,
         update_setting=lambda k, v: None,
-        is_diff_tab_ref=_Ref(False),
+        is_diff_tab_ref=Ref(False),
         document=tab["document"],
         file_path=tab["file_path"],
         status=status,

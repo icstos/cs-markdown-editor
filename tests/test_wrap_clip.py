@@ -12,19 +12,20 @@ Bug：编辑换行的行时，视觉行末尾的字符会被遮挡。两层根�
 只需禁止裁切）。
 """
 
-import sys
-from pathlib import Path
 from typing import Any
 
 from ui import ft
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from cs_text_editor.parser import parse_markdown
+from cs_text_editor.styles import QUOTE_BAR_WIDTH, Spacing
 from cs_text_editor.utils.line_index import LineIndex
 from cs_text_editor.views.line_view import LineView
 from cs_text_editor.views.pixel_layout import (
+    TASK_CHECKBOX_W,
+    TASK_GUTTER,
+    _block_padding,
     _compute_wrap_width,
+    _line_visual_layout,
     _wrap_offsets_into_visual_lines,
 )
 from tests.harness import RenderHarness, walk
@@ -161,14 +162,6 @@ def test_wrapped_line_text_controls_visible_with_active_cursor() -> None:
 # ---------------------------------------------------------------------------
 # 任务列表 / 引用：换行宽度必须扣除文本区左内缩（复选框列、引用强调条边框）
 # ---------------------------------------------------------------------------
-
-from cs_text_editor.styles import QUOTE_BAR_WIDTH, Spacing
-from cs_text_editor.views.pixel_layout import (
-    TASK_CHECKBOX_W,
-    TASK_GUTTER,
-    _block_padding,
-    _line_visual_layout,
-)
 
 _TASK_TEXT = (
     "- [ ] 任务列表项里也有很长的一段文字，用来验证列表行在拆分模式下编辑换行时"

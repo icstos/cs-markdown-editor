@@ -12,11 +12,7 @@
 - 点击命中：浏览态引用行点击内容起点映射到 raw_off=2（跳过前缀）
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.parser.block import parse_markdown

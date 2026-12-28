@@ -18,14 +18,10 @@
 
 from __future__ import annotations
 
-import sys
 import types
 from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from ui import ft
 
 import cs_text_editor.config.settings as cs
@@ -238,15 +234,6 @@ def _focused_uid(h) -> int | None:
             continue
         if node._state.last_kwargs.get("is_current_line"):
             return node._state.last_kwargs["line"].uid
-    return None
-
-
-def _line_at(h, uid: int) -> object | None:
-    for node in h.find(lambda n: type(n).__name__ == "Component"):
-        if getattr(getattr(node, "fn", None), "__name__", "") != "LineView":
-            continue
-        if node._state.last_kwargs["line"].uid == uid:
-            return node._state.last_kwargs["line"]
     return None
 
 

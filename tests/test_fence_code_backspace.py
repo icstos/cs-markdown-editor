@@ -7,13 +7,7 @@
 - 越界行号 → 返回 False
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._fence import build_fence
@@ -163,7 +157,3 @@ def test_replaces_correct_line_preserves_others():
     assert doc.lines[1].raw == ""
     # 光标定位到被删行（li=1）
     assert ("set_cursor", 1, 0) in calls
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

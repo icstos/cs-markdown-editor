@@ -13,17 +13,11 @@
 
 from __future__ import annotations
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from cs_text_editor.models.document import BlockType, Document
 from cs_text_editor.services.html_to_markdown import html_to_markdown
 from cs_text_editor.services.paste_normalize import normalize_pasted_markdown
 from cs_text_editor.views.editor._cursor import build_cursor
 from tests.test_paste import _make_ctx, _para_line
-
 
 # ---------------- 纯规范化：只统一换行符，保留原生空行 ----------------
 

@@ -13,10 +13,6 @@ Bug 根因（已修复）：旧 _apply_outward_wrap 用 raw 字符串匹配外�
 斜体，unwrap 成 `*加粗*`（丢失加粗）。修复改为基于 Segment.marks 判断。
 """
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 from cs_text_editor.models.document import SegType

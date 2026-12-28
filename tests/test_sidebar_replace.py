@@ -11,10 +11,6 @@
 不依赖 UI 渲染，纯函数直接调用验证返回结构。
 """
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 from cs_text_editor.services.search import (

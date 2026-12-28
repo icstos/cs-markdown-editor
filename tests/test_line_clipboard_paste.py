@@ -9,11 +9,7 @@
 """
 
 import asyncio
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import BlockType, Document
 from cs_text_editor.views._editor_helpers import split_line_clipboard

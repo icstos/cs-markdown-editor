@@ -9,12 +9,8 @@
 """
 
 import ast
-import os
-import sys
 import tomllib
 from pathlib import Path
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import SegType
 from cs_text_editor.parser import parse_inline, to_html
@@ -295,7 +291,7 @@ def test_html_reference_links():
 
 
 def test_html_raw_html_is_escaped():
-    """原始 HTML 按文本转义输出（与旧导出 escape=True 行为一致）。"""
+    """原始 HTML 按文本转义输出（导出安全口径 escape=True）。"""
     assert to_html("<div>raw</div>") == "<p>&lt;div&gt;raw&lt;/div&gt;</p>\n"
 
 

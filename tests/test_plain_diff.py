@@ -17,10 +17,7 @@
 """
 
 import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 from ui import ft
@@ -35,15 +32,10 @@ from cs_text_editor.views import code_block as blk
 from cs_text_editor.views.code_block import diff_line_palette
 from cs_text_editor.views.diff_view import compute_changed_ranges, compute_diff_for_editors
 from cs_text_editor.views.editor import MarkdownEditor
-from tests.harness import RenderHarness, walk
+from tests.harness import Ref, RenderHarness, walk
 
 LEFT = "import os\n\ndef main():\n    print('hi')\n    return 0\n"
 RIGHT = "import os\nimport sys\n\ndef main():\n    print('hello')\n    return 0\n"
-
-
-class _Ref:
-    def __init__(self, current=None):
-        self.current = current
 
 
 # ============================ 1. 解析按类型分派 ============================
@@ -115,10 +107,10 @@ class _DiffCtx:
     """build_diff_controller 需要的最小装配（DiffEnv 的 12 个字段）。"""
 
     def __init__(self, tabs, compare_source):
-        self.tabs_ref = _Ref(list(tabs))
-        self.active_index_ref = _Ref(0)
-        self.active_index_left_ref = _Ref(0)
-        self.diff_active_pane_ref = _Ref(0)
+        self.tabs_ref = Ref(list(tabs))
+        self.active_index_ref = Ref(0)
+        self.active_index_left_ref = Ref(0)
+        self.diff_active_pane_ref = Ref(0)
         self.compare_source = compare_source
         self.snacks: list[str] = []
         self.appended: list[dict] = []

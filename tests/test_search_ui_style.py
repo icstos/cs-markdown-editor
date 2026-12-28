@@ -12,19 +12,15 @@
 """
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 from ui import ft
 
-from tests._flet_internals import Component
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App
 from cs_text_editor.styles import Radius, get_colors
+from tests._flet_internals import Component
 from tests.harness import RenderHarness, walk
 
 _SANDBOX = Path(__file__).resolve().parent / ".search-style-sandbox"

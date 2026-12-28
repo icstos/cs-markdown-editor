@@ -8,13 +8,7 @@ Bug：光标在标题行首（raw 偏移 0，前缀 "# " 之前）按回车无�
 完整移到新行，光标移到新行行首，与普通段落行首回车一致。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.models.document import BlockType, Document
 from cs_text_editor.parser import parse_markdown
@@ -115,7 +109,3 @@ def test_heading_enter_middle_splits_into_heading_and_paragraph():
     assert doc.lines[1].block_type == BlockType.PARAGRAPH
     assert doc.lines[1].raw == "题"
     assert ("set_cursor_li", 1) in calls
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

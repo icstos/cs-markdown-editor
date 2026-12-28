@@ -24,11 +24,7 @@
 以及大文件编辑态的单层分支（`uses_simple_edit`，性能关键路径）。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 from ui import ft
@@ -479,9 +475,11 @@ def test_plain_doc_has_no_header_row():
     assert "Python" not in values  # 语言标签同理
 
     md = _render_plain_block(5, is_plain_doc=False)
-    assert _has_tooltip(md, "选择代码语言") is True
+    md_values = {getattr(n, "value", None) for n in walk(md)}
+    assert "Python" in md_values
     assert _has_tooltip(md, "复制代码") is True
-    assert "5 行" in {getattr(n, "value", None) for n in walk(md)}
+    assert _has_tooltip(md, "折叠") is True
+    assert "5 行" in md_values
 
 
 def test_plain_doc_block_is_flush_with_viewport():

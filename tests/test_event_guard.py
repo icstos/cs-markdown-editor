@@ -16,13 +16,10 @@
 from __future__ import annotations
 
 import logging
-import sys
 import types
 from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App
@@ -55,9 +52,9 @@ def _resolve(h):
 
 def _fake_session(orig_resolve, index=None, with_patch=False, patch_cb=None):
     session = types.SimpleNamespace()
-    setattr(session, "_Session__resolve_event_control", orig_resolve)
+    session._Session__resolve_event_control = orig_resolve
     if index is not None:
-        setattr(session, "_Session__index", index)
+        session._Session__index = index
     if with_patch:
         session.patch_control = patch_cb or (lambda *a, **k: None)
         session.get_page_patch = lambda *a, **k: None
@@ -144,7 +141,7 @@ def test_positive_cache_skips_original_and_revalidates_identity():
         calls.append(cid)
         return idx.get(cid)
 
-    session, page = _fake_session(orig, index=idx)
+    session, _ = _fake_session(orig, index=idx)
     assert session._Session__resolve_event_control(7) is ctrl
     assert calls == [7]
     # 第二次同 ID：缓存命中，不再调原实现
@@ -169,7 +166,7 @@ def test_slow_resolve_logs_warning(monkeypatch, caplog):
 
     session, page = _fake_session(orig, index={7: object()})
     with caplog.at_level(logging.WARNING, logger="cs_text_editor.utils.event_guard"):
-        session._Session__resolve_event_control(7) is None
+        assert session._Session__resolve_event_control(7) is None
     assert event_guard.stats(page)["slow"] == 1
     assert any("事件控件解析慢" in r.getMessage() for r in caplog.records)
 

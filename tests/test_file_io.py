@@ -6,9 +6,6 @@
 """
 
 import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
@@ -200,7 +197,3 @@ def test_delete_missing_raises(tmp_path):
 def test_reveal_missing_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         file_ops.reveal_in_explorer(str(tmp_path / "nope"))
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

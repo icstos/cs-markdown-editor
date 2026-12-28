@@ -9,11 +9,7 @@ Alt+Click 多光标、Alt+Shift+Click 列光标、围栏块点击、公式编辑
 本测试用最小 mock ctx 覆盖每个分支的**决策结果**（调用哪些槽、不改哪些槽）。
 """
 
-import sys
 import types
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._cursor import build_cursor

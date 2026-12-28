@@ -4,10 +4,7 @@
 偏移约定为行级 raw 偏移（与 editor 光标/选区偏移一致）。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import BlockType, Line
 from cs_text_editor.parser.selection import extract_outward_text
@@ -79,17 +76,3 @@ def test_extract_with_syntax():
     """选区含 Markdown 语法标记：保留完整 raw。"""
     lines = _make_doc("**bold** text")
     assert extract_outward_text(lines, 0, 0, 0, 8) == "**bold**"
-
-
-if __name__ == "__main__":
-    test_extract_single_line_partial()
-    test_extract_single_line_full()
-    test_extract_single_line_empty()
-    test_extract_multi_line_adjacent()
-    test_extract_multi_line_with_middle()
-    test_extract_multi_line_full()
-    test_extract_invalid_a_li()
-    test_extract_invalid_b_li()
-    test_extract_empty_lines()
-    test_extract_with_syntax()
-    print("\n所有 extract_outward_text 单元测试通过 ✅")

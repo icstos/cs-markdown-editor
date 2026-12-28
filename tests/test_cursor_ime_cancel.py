@@ -12,13 +12,7 @@ composing 英文残留编辑区）。
 - 正常 composing 追加不受影响：last_value="v" + value="vb" → 文档追加 "b"
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._cursor import build_cursor
@@ -240,7 +234,3 @@ def test_same_value_ignored():
     assert session["last_value"] == "你vb"
     # mark_dirty 不被调用
     assert "mark_dirty" not in calls
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

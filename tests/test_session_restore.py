@@ -18,13 +18,10 @@
 """
 
 import json
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App
@@ -681,7 +678,3 @@ def test_behavior_settings_tab_renders_restore_session_switch(sandbox_settings):
         assert True in [n.value for n in walk(tree) if isinstance(n, ft.Switch)]
     finally:
         h.dispose()
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

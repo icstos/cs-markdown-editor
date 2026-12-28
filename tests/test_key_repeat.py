@@ -15,13 +15,9 @@
 """
 
 import asyncio
-import os
-import sys
 import types
 from contextlib import contextmanager
 from unittest.mock import patch
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.views.editor._key import build_key as build_editor_key
 from cs_text_editor.views.key_bindings import KeyDispatcher

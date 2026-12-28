@@ -4,12 +4,7 @@
 行内格式动态映射。不依赖 UI 层。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.services.shortcuts import (
     ACTION_REGISTRY,
@@ -278,7 +273,3 @@ def test_action_registry_defaults_match_default_shortcuts():
     for a in ACTION_REGISTRY:
         for layer, combo in a.default.items():
             assert DEFAULT_SHORTCUTS[layer][a.id] == combo, f"{a.id}.{layer}"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

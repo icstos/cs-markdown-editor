@@ -7,10 +7,7 @@ apply_inline_format_to_selections / delete_selections。
 这是选区复制/剪切/删除/格式化链路的回归安全网。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.parser import (
     apply_inline_format_to_selections,
@@ -321,11 +318,3 @@ def test_delete_preserves_heading_prefix():
     assert new_lines[0].block_type.name == "HEADING", "block_type lost"
     assert "标" in new_lines[0].raw, f"raw={new_lines[0].raw!r}"
     assert "行" in new_lines[0].raw, f"raw={new_lines[0].raw!r}"
-
-
-if __name__ == "__main__":
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for t in tests:
-        t()
-        print(f"PASS {t.__name__}")
-    print(f"\n所有选区操作测试通过 ✅ ({len(tests)} 项)")

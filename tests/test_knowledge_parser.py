@@ -13,7 +13,7 @@ class TestWikiLinks:
     def test_basic_link_forms(self) -> None:
         text = (
             "一行内：[[笔记名]]、[[目标|显示别名]]、[[标题目标#一级标题]]、"
-            "[[区块目标#^blk-1]]、[[兼容区块^blk-2]]"
+            "[[区块目标#^blk-1]]、[[简写区块^blk-2]]"
         )
         result = parse_note(text)
         assert [(link.target, link.heading, link.block, link.alias) for link in result.links] == [
@@ -21,7 +21,7 @@ class TestWikiLinks:
             ("目标", None, None, "显示别名"),
             ("标题目标", "一级标题", None, None),
             ("区块目标", None, "blk-1", None),
-            ("兼容区块", None, "blk-2", None),
+            ("简写区块", None, "blk-2", None),
         ]
 
     def test_alias_follows_obsidian_convention(self) -> None:

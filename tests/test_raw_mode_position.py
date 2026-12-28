@@ -10,15 +10,12 @@
   `_raw_mode._view_anchor`）。
 """
 
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import ui
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 from cs_text_editor.parser import parse_markdown

@@ -4,12 +4,8 @@
 decorate_search_hits 构造纯 ft.TextSpan 列表验证区间切分/着色。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import pytest
 from ui import ft
 
 import cs_text_editor.parser as parser
@@ -74,7 +70,3 @@ def test_decorate_empty_or_zero_width_safe():
     )
     assert "".join(s.text for s in out2) == "abc"
     assert all(s.style.bgcolor is None for s in out2)
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

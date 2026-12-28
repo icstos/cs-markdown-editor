@@ -5,11 +5,7 @@
 - 纯文本文档上的块级守卫不受影响（沿用既有 tests/test_plain_text_docs.py 护栏）
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.config.settings import DEFAULT_CODE_BLOCK_LANG
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType

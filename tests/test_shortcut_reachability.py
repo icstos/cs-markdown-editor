@@ -27,12 +27,9 @@
 """
 
 import ast
-import sys
 from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.services.shortcuts import (
     _INLINE_FORMAT_ACTIONS,
@@ -296,7 +293,3 @@ def test_pure_modifier_key_does_not_trigger_global_actions():
                       alt=(key == "alt")))
     assert app_calls == [], f"纯修饰键误触发：{app_calls}"
     assert fake_page.tasks == [], "纯修饰键误调度了协程动作"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

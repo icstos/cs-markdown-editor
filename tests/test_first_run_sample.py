@@ -13,10 +13,7 @@
 test_boot_smoke / test_shell_search_focus 同模式。
 """
 
-import sys
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 import cs_text_editor.parser as parser
@@ -80,9 +77,3 @@ def test_later_run_opens_empty_document(monkeypatch):
 def test_sample_flag_defaults_to_false():
     """默认设置必须带 sample_shown=False（老 settings.json 由深合并补齐）。"""
     assert cs.DEFAULT_SETTINGS["sample_shown"] is False
-
-
-if __name__ == "__main__":
-    import pytest
-
-    pytest.main([__file__, "-v"])

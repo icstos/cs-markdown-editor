@@ -7,12 +7,8 @@
 - open_delete_dialog：confirm 模式携带递增 instance
 """
 
-import os
-import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cs_text_editor.parser as parser
 from cs_text_editor.app._file_dialogs import build_file_dialogs
@@ -205,9 +201,9 @@ def test_confirm_button_text_contrast_meets_aa():
 
 def test_dialog_secondary_button_text_contrast_meets_aa():
     """弹窗次级按钮（取消/跳过等）文字在工具栏底上 ≥ 4.5:1。"""
-    from cs_text_editor.styles import get_colors
-
     import ui
+
+    from cs_text_editor.styles import get_colors
 
     for mode in (ui.ThemeMode.LIGHT, ui.ThemeMode.DARK):
         c = get_colors(mode)

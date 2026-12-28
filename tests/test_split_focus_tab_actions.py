@@ -7,15 +7,11 @@
 Ctrl+S / 关闭当前标签等以 active_index_ref 为「当前标签」的逻辑就会错位。
 """
 
-import os
-import sys
 import types
 from pathlib import Path
 
 import pytest
 from ui import ft
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App
@@ -87,7 +83,3 @@ def test_ctrl_w_closes_focused_right_tab_after_focus_moves_to_right():
         assert remaining[0].get("_tid") != right_tab.get("_tid")
     finally:
         h.dispose()
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

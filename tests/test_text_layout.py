@@ -9,9 +9,6 @@ image_fit_size 缩放与缓存、clear_text_layout_cache。
 """
 
 import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 import ui
@@ -310,7 +307,7 @@ def test_resolve_image_src_relative_subdir(tmp_path):
 
 
 def test_resolve_image_src_no_file_path_passthrough():
-    """file_path 为 None（未保存文档）→ 相对路径原样返回（向后兼容）。"""
+    """file_path 为 None（未保存文档）→ 相对路径原样返回。"""
     assert resolve_image_src("assets/image-1.png", None) == "assets/image-1.png"
     assert resolve_image_src("assets/image-1.png", "") == "assets/image-1.png"
 
@@ -374,7 +371,3 @@ def test_image_fit_size_cached(tmp_path):
 
 def test_image_max_default():
     assert _IMG_MAX == 500
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

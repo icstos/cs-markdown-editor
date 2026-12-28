@@ -10,13 +10,7 @@
 - on_code_selection：记录 (value, base, extent)；非聚焦行忽略
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._fence import build_fence
@@ -332,7 +326,3 @@ def test_selection_ignores_non_focused_line():
     )
     build_fence(ctx)["on_code_selection"](2, e)
     assert ctx.code_caret_ref.current == ("abc", 1, 1)
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

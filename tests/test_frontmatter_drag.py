@@ -6,11 +6,7 @@
 - _reorder_pairs：源行移动到目标行位置、其余顺移的纯列表逻辑
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.views._frontmatter import drag_src_idx, reorder_pairs
 
@@ -107,9 +103,3 @@ def test_reorder_keeps_pending_empty_row():
     assert reorder_pairs(pairs, 0, 2) == [
         ["b", "2"], ["", ""], ["a", "1"],
     ]
-
-
-if __name__ == "__main__":
-    import pytest
-
-    pytest.main([__file__, "-v"])

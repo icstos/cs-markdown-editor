@@ -24,6 +24,7 @@ import pytest
 from cs_text_editor.app._git_controller import build_git_controller
 from cs_text_editor.services.git.repository import is_git_available
 from cs_text_editor.services.git.runner import GitRunner
+from tests.harness import Ref
 
 pytestmark = pytest.mark.skipif(not is_git_available(), reason="环境未安装 git")
 
@@ -31,13 +32,6 @@ pytestmark = pytest.mark.skipif(not is_git_available(), reason="环境未安装 
 # ---------------------------------------------------------------------------
 # 假 ctx / 假页面
 # ---------------------------------------------------------------------------
-
-
-class _Ref:
-    """最小 ref：只有 ``current``。"""
-
-    def __init__(self, value=None) -> None:
-        self.current = value
 
 
 class _FakePage:
@@ -66,14 +60,14 @@ def _defaults() -> dict:
     """全新一套默认字段（ref 必须每个实例独享，不能跨测试共享可变对象）。"""
     return {
         "settings": {},
-        "page_ref": _Ref(None),
-        "tabs_ref": _Ref([]),
-        "active_index_ref": _Ref(0),
-        "git_service_ref": _Ref(None),
-        "git_busy_ref": _Ref(False),
-        "git_refresh_token": _Ref(0),
-        "git_dialog_seq_ref": _Ref(0),
-        "git_commit_message_ref": _Ref(""),
+        "page_ref": Ref(None),
+        "tabs_ref": Ref([]),
+        "active_index_ref": Ref(0),
+        "git_service_ref": Ref(None),
+        "git_busy_ref": Ref(False),
+        "git_refresh_token": Ref(0),
+        "git_dialog_seq_ref": Ref(0),
+        "git_commit_message_ref": Ref(""),
         "git_available": False,
         "git_version": "",
         "git_workspace": None,
@@ -200,8 +194,8 @@ def env(workspace):
     """(ctx, cbs, page) 三元组：控制器已按工作区装配完成。"""
     page = _FakePage()
     ctx = FakeCtx(
-        page_ref=_Ref(page),
-        tabs_ref=_Ref([{"file_path": str(workspace / "a.md")}]),
+        page_ref=Ref(page),
+        tabs_ref=Ref([{"file_path": str(workspace / "a.md")}]),
         settings={"workspace_folder": str(workspace), "git_history_page_size": 20},
     )
     cbs = build_git_controller(ctx)
@@ -261,8 +255,8 @@ def test_refresh_on_non_repository_degrades_quietly(tmp_path):
     _write(plain, "note.md", "hello\n")
     page = _FakePage()
     ctx = FakeCtx(
-        page_ref=_Ref(page),
-        tabs_ref=_Ref([{"file_path": str(plain / "note.md")}]),
+        page_ref=Ref(page),
+        tabs_ref=Ref([{"file_path": str(plain / "note.md")}]),
         settings={"workspace_folder": str(plain)},
     )
     cbs = build_git_controller(ctx)
@@ -281,8 +275,8 @@ def test_refresh_without_workspace_is_noop(tmp_path):
     """既没有工作区设置也没有已保存文件时，探测不应抛错（首次启动场景）。"""
     page = _FakePage()
     ctx = FakeCtx(
-        page_ref=_Ref(page),
-        tabs_ref=_Ref([{"file_path": None}]),
+        page_ref=Ref(page),
+        tabs_ref=Ref([{"file_path": None}]),
         settings={},
     )
     cbs = build_git_controller(ctx)
@@ -602,7 +596,7 @@ def test_commit_push_toggle_persists(env):
 def test_stage_without_repository_is_noop(tmp_path):
     """未探测到仓库时的操作必须静默返回，不得冒异常（面板可能仍显示旧快照）。"""
     page = _FakePage()
-    ctx = FakeCtx(page_ref=_Ref(page))
+    ctx = FakeCtx(page_ref=Ref(page))
     cbs = build_git_controller(ctx)
     cbs["git_stage"](["a.md"])
     cbs["git_unstage"](["a.md"])

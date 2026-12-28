@@ -10,10 +10,7 @@
 不依赖 UI 层（_current_colors 在非渲染上下文回退亮色 _LIGHT）。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ui import ft
 
@@ -89,11 +86,3 @@ def test_hr_marker_not_bold():
     assert all(s.style.weight != ft.FontWeight.BOLD for s in spans), (
         f"HR 标记应非加粗，实际 {[s.style.weight for s in spans]}"
     )
-
-
-if __name__ == "__main__":
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for t in tests:
-        t()
-        print(f"PASS {t.__name__}")
-    print(f"\n所有 HR 渲染测试通过 ✅ ({len(tests)} 项)")

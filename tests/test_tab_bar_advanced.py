@@ -18,19 +18,15 @@
 ``app/_render._group_tab_bar`` 映射回全局索引）。
 """
 
-import sys
-from pathlib import Path
 
-import pytest
 import ui
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.app import _tab_helpers as tab_helpers
 from cs_text_editor.views import tab_bar as tb
 from cs_text_editor.views.tab_bar import TabBar
 from tests.harness import RenderHarness, walk
+from tests.harness import texts as _texts
 
 
 def _tabs():
@@ -69,14 +65,6 @@ def _mount(tabs=None, active_index=0, compare_source=None, drag_group=None, on_t
     h = RenderHarness()
     h.render(Probe)
     return h, calls, ctrl
-
-
-def _texts(h: RenderHarness) -> list[str]:
-    return [
-        n.value
-        for n in walk(h.tree)
-        if isinstance(n, ft.Text) and isinstance(n.value, str)
-    ]
 
 
 def _view(h: RenderHarness):
@@ -386,7 +374,6 @@ def test_dirty_flip_updates_marker_without_recreating_view():
         h.dispose()
 
 
-
 # ---------------------------------------------------------------------------
 # 5. 拆分跨栏拖放（共享 drag_group + on_tab_drop）
 # ---------------------------------------------------------------------------
@@ -427,6 +414,3 @@ def test_single_tab_bar_has_no_cross_drag():
         assert view.on_tab_drop is None
     finally:
         h.dispose()
-
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__, "-v"]))

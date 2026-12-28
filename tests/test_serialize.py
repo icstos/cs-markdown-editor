@@ -4,10 +4,7 @@
 同时验证 to_html（导出 HTML 链路）不报错。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.config.sample import SAMPLE_MD
 from cs_text_editor.parser import parse_markdown, serialize, to_html
@@ -72,11 +69,3 @@ def test_serialize_preserves_code_block_structure():
     """代码块序列化保留围栏与语言。"""
     md = "```python\ncode\n```"
     assert serialize(parse_markdown(md)) == md
-
-
-if __name__ == "__main__":
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for t in tests:
-        t()
-        print(f"PASS {t.__name__}")
-    print(f"\n所有序列化快照测试通过 ✅ ({len(tests)} 项)")

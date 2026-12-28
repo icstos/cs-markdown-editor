@@ -14,11 +14,7 @@ code_block 组件自己完成（组件状态不该被外部直接改）。
 用最小 mock ctx 直接调 `build_navigation(ctx)["move_up"/"move_down"]`。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._navigation import build_navigation

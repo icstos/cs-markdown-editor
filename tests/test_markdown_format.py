@@ -8,10 +8,7 @@
 5. 中英文混排加半角空格（不破坏行内代码/围栏块）
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.services.markdown_format import format_markdown
 
@@ -180,9 +177,3 @@ def test_frontmatter_preserved():
     """frontmatter 围栏内容原样保留。"""
     text = "---\ntitle: 测试A\n---\n\n正文text\n"
     assert format_markdown(text) == "---\ntitle: 测试A\n---\n\n正文 text\n"
-
-
-if __name__ == "__main__":
-    import pytest
-
-    pytest.main([__file__, "-v"])

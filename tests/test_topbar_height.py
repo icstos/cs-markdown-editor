@@ -23,14 +23,10 @@
    外挂底边线 1px）⇒ 两条底线在同一条水平带上。
 """
 
-import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.styles import TOPBAR_H, get_colors

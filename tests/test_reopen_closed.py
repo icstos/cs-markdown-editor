@@ -10,17 +10,13 @@
 page 未就绪时走同步降级路径（_do_sync_load），用真实临时文件验证完整流程。
 """
 
-import os
 import shutil
-import sys
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cs_text_editor.parser as parser
 from cs_text_editor.app._file_io_ops import build_file_io_ops
@@ -285,7 +281,3 @@ def test_default_shortcut_and_global_action_registered():
     assert DEFAULT_SHORTCUTS["browse"]["reopen_closed_tab"] == "ctrl+shift+t"
     assert any(a.id == "reopen_closed_tab" for a in ACTION_REGISTRY)
     assert ("reopen_closed_tab", "ctrl+shift+t", "cb") in _GLOBAL_ACTIONS
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

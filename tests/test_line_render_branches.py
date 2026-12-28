@@ -11,12 +11,8 @@
    （这些分支内部使用 `ft.use_state` / `use_memo`，必须在组件渲染期执行）。
 """
 
-import sys
-from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.models.document import BlockType, Line
 from cs_text_editor.views import _block_frame, _frontmatter

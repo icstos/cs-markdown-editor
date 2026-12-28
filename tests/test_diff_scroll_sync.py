@@ -10,13 +10,7 @@
 """
 
 import asyncio
-import os
-import sys
 from unittest.mock import MagicMock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.app.diff_scroll_sync import DiffScrollSync
 
@@ -321,7 +315,3 @@ def test_full_flow_rapid_scroll_accumulates_then_chases():
     # _after_sync 追赶 pending
     asyncio.run(sync._after_sync())
     nav_r.current.scroll_to_offset.assert_called_with(200.0)
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

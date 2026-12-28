@@ -4,10 +4,7 @@
 不依赖 UI 层。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
@@ -86,7 +83,3 @@ def test_mutable_individual_fields():
     assert c.base == 3
     assert c.extent == 7
     assert c.draft_len == 10
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

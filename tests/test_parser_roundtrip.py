@@ -8,10 +8,7 @@
 不依赖 UI 层（flet）。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.parser import parse_markdown, serialize
 
@@ -176,11 +173,3 @@ def test_empty_document():
     doc = parse_markdown("")
     assert len(doc.lines) >= 1
     assert serialize(doc) == ""
-
-
-if __name__ == "__main__":
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
-    for t in tests:
-        t()
-        print(f"PASS {t.__name__}")
-    print(f"\n所有往返测试通过 ✅ ({len(tests)} 项)")

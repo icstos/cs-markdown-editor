@@ -10,12 +10,8 @@
 都会在这里以异常形式暴露，而不是等到用户点开代码块才崩。
 """
 
-import sys
-from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.utils.line_index import LineIndex

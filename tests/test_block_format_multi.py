@@ -9,11 +9,7 @@
 - 无实际变化不记历史；单光标既有行为与光标相对偏移保持不变。
 """
 
-import os
-import sys
 from types import SimpleNamespace
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import BlockType
 from cs_text_editor.parser import parse_markdown

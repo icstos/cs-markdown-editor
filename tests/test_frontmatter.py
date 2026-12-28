@@ -6,11 +6,7 @@
   空剪贴板 no-op）
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.services.clipboard import paste_row_from_clipboard
 from cs_text_editor.views._frontmatter import parse_yaml_pairs

@@ -11,13 +11,9 @@
 不依赖 UI 层（flet），仅验证数据层解析与重建逻辑。
 """
 
-import os
 import re
-import sys
 
 # 确保项目根目录在 sys.path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from cs_text_editor.models.document import SegType
 from cs_text_editor.parser import parse_markdown
 
@@ -254,22 +250,3 @@ def test_backspace_on_empty_task_degrades_to_list():
     assert rl.block_type.name == "LIST_UO"
     assert rl.raw.rstrip() == "-"
     print("PASS test_backspace_on_empty_task_degrades_to_list")
-
-
-if __name__ == "__main__":
-    test_parse_unchecked_task()
-    test_parse_checked_task()
-    test_parse_uppercase_x()
-    test_toggle_task_rebuilds_raw()
-    test_toggle_back_to_unchecked()
-    test_format_task_conversion()
-    test_indented_task()
-    test_star_marker_task()
-    test_plus_marker_task()
-    test_non_task_list_not_marked()
-    test_toggle_preserves_marker_and_indent()
-    test_enter_on_empty_task_exits_list()
-    test_enter_on_task_with_content_splits()
-    test_backspace_at_task_content_start_degrades_to_list()
-    test_backspace_on_empty_task_degrades_to_list()
-    print("\n所有任务列表冒烟测试通过 ✅")

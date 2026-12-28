@@ -11,11 +11,7 @@
    （调用方式可不同：协程走 run_task）。
 """
 
-import sys
 import types
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tests.test_key_bindings import (
     FakeRef,

@@ -18,14 +18,9 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 import ui
+
 from cs_text_editor.models.document import Line
 from cs_text_editor.parser import parse_inline, parse_markdown, serialize
 from cs_text_editor.parser.html import markdown_to_html

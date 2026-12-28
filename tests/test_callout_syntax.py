@@ -17,23 +17,19 @@
 
 from __future__ import annotations
 
-import sys
 import types
-from pathlib import Path
 
 import ui
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.parser as parser
 from cs_text_editor.callout import (
     CALLOUT_HEADER_PAD_BOTTOM,
     CALLOUT_HEADER_PAD_TOP,
     CALLOUT_INDENT,
+    CALLOUT_KINDS,
     CALLOUT_MARGIN,
     CALLOUT_PAD_RIGHT,
-    CALLOUT_KINDS,
     CalloutHeader,
     callout_label,
     callout_outer_padding,
@@ -56,7 +52,6 @@ from cs_text_editor.views.editor._callout import build_callout
 from cs_text_editor.views.line_view import LineView
 from cs_text_editor.views.pixel_layout import _block_padding, _line_wrap_width
 from tests.harness import RenderHarness, walk
-
 
 # ---------------------------------------------------------------------------
 # 辅助

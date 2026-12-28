@@ -13,11 +13,7 @@
    手动切换、默认值变更跟随、卡片内间距收紧均有断言。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ui import ft
 
@@ -29,6 +25,7 @@ from cs_text_editor.utils.line_index import LineIndex
 from cs_text_editor.views.line_view import LineView
 from cs_text_editor.views.settings_dialog import SettingsDialog
 from tests.harness import RenderHarness, invoke, walk
+from tests.harness import texts as _texts
 
 _HEADER_MD = (
     "---\n"
@@ -132,10 +129,6 @@ def _editable_fields(root) -> list:
         n for n in walk(root)
         if isinstance(n, (ft.TextField, ft.Switch))
     ]
-
-
-def _texts(root) -> list[str]:
-    return [n.value for n in walk(root) if isinstance(n, ft.Text) and isinstance(n.value, str)]
 
 
 # ---------------------------------------------------------------------------
@@ -787,9 +780,3 @@ def test_frontmatter_uses_cs_ui_font_config_everywhere():
         assert span_styles >= 5, f"折叠摘要的富文本片段未覆盖完整字体配置（{span_styles}）"
     finally:
         harness.dispose()
-
-
-if __name__ == "__main__":
-    import pytest
-
-    pytest.main([__file__, "-v"])

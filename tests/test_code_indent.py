@@ -6,10 +6,7 @@ True 也拦不住遍历）。因此缩进由代码块组件自行改写文本，
 边界语义：光标列位、跨行选区端点平移、行首无缩进时不产生空变换。
 """
 
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.utils.code_indent import INDENT, apply_indent
 

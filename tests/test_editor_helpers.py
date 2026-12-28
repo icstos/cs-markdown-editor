@@ -8,10 +8,7 @@ _build_offset_prefix / _make_snapshot / _compute_delete_result。
 不依赖 UI 层（flet 组件渲染），仅验证纯计算逻辑。
 """
 
-import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import BlockType, Line
 from cs_text_editor.views._editor_helpers import (
@@ -523,25 +520,3 @@ def test_compute_delete_whole_line_content():
     assert result is not None
     _, merged_raw, _ = result
     assert merged_raw == ""
-
-
-if __name__ == "__main__":
-    test_snap_indent_up_basic()
-    test_snap_indent_up_clamp()
-    test_snap_indent_up_unit4()
-    test_snap_indent_down_basic()
-    test_snap_indent_down_zero()
-    test_snap_indent_down_at_multiple()
-    test_shift_cursor_in_content()
-    test_shift_cursor_in_prefix()
-    test_shift_cursor_clamp_high()
-    test_shift_cursor_no_prefix()
-    test_table_cells_spaced()
-    test_table_cells_tight()
-    test_table_cells_cjk()
-    test_table_cells_empty()
-    test_table_cells_single()
-    test_vline_off_empty()
-    test_vline_off_out_of_range()
-    test_vline_off_exact_match()
-    print("\n所有 _editor_helpers 单元测试通过 ✅")

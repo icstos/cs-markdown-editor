@@ -13,12 +13,8 @@
    （一个空格宽），色值与正文选区同一取色口（`selection_highlight_bg`）。
 """
 
-import sys
-from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.parser import parse_markdown
 from cs_text_editor.styles import FONT_MAIN

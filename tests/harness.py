@@ -31,6 +31,15 @@ from tests._flet_internals import Component, EffectHook, Renderer, Session, _con
 _F = "_Session__"
 
 
+class Ref:
+    """最小 Ref 桩：仅承载 ``current`` 字段（测试替身）。"""
+
+    __slots__ = ("current",)
+
+    def __init__(self, current: Any = None) -> None:
+        self.current = current
+
+
 class _StubConn:
     """Session 构造所需的最小连接桩：属性占位 + 后台事件循环（``page.run_task``）。"""
 
@@ -131,8 +140,7 @@ class RenderHarness:
         self._updates: set[Any] = set()
         self.session = _HarnessSession(self.conn, effects=self._effects)  # type: ignore[arg-type]
         self.page = self.session.page
-        # pending_updates 仍由 flet 的 schedule_update 直接写；pending_effects 改由
-        # _HarnessSession.schedule_effect 接管，这里保留覆写只为兼容其它写入路径。
+        # pending_updates 由 flet 的 schedule_update 写入；pending_effects 同步指向夹具队列。
         setattr(self.session, _F + "pending_effects", self._effects)
         setattr(self.session, _F + "pending_updates", self._updates)
 
@@ -320,3 +328,9 @@ def walk(root: Any) -> Iterator[Any]:
                 stack.extend(value)
             elif isinstance(value, ft.BaseControl):
                 stack.append(value)
+
+
+def texts(target: Any) -> list[str]:
+    """提取渲染树（或 RenderHarness）中全部 ft.Text 的字符串值。"""
+    root = target.tree if isinstance(target, RenderHarness) else target
+    return [n.value for n in walk(root) if isinstance(n, ft.Text) and isinstance(n.value, str)]

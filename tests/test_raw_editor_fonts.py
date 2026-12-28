@@ -14,14 +14,11 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import pytest
 import ui
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App
@@ -98,7 +95,3 @@ def test_mono_text_style_prefers_bundled_cjk_face_by_weight():
     assert bold.font_family_fallback[:2] == [ui.BOLD_FAMILY, ui.BODY_FAMILY]
     # 未指定的维度保持 None（继承主题），不在工厂里替控件拍值
     assert regular.size is None and regular.height is None and regular.italic is None
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

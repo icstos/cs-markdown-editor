@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import os
-import sys
 import time
 import types
 from pathlib import Path
@@ -20,16 +19,14 @@ from unittest.mock import patch
 import pytest
 from ui import ft
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 import cs_text_editor.config.settings as cs
 from cs_text_editor.app import App
 from cs_text_editor.app._file_dialogs import _move_feedback
 from cs_text_editor.services import file_ops
-from cs_text_editor.views import _line_helpers, _widgets
+from cs_text_editor.views import _line_helpers
 from cs_text_editor.views._tree_selection import (
-    SelectMode,
     SelectionState,
+    SelectMode,
     drag_payload_for,
     reconcile_selection,
     remap_moved_path,
@@ -440,7 +437,7 @@ def test_dragging_unselected_row_moves_only_itself(app):
 
 
 def test_selection_pruned_when_rows_hidden(app):
-    h, _ctx, ws, snacks = app
+    h, _ctx, ws, _snacks = app
     h.interact(_row_click(h, "alpha"), None)
     _settle(h)
     # 过滤掉 alpha：选区应收敛为空（不能再拖出已隐藏的 alpha）

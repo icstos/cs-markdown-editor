@@ -9,13 +9,7 @@ cursor_li/nav_seq/focus_seq/word_wrap/viewport_w 均不变 → focus effect 不�
 光标丢失、组合态被中断、无法继续编辑。
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._cursor import build_cursor
@@ -176,7 +170,6 @@ def test_ime_commit_repeat_no_doubling_collapse():
     assert doc.lines[0].raw == "你" * 14, f"上屏内容被误折叠，raw={doc.lines[0].raw!r}"
 
 
-
 def test_backspace_unwrap_triggers_refocus():
     """Backspace 使行收拢（无活动会话）→ 递增 focus_seq 重聚焦。"""
     # 13 个 CJK 字（13*16px ≈ 208px > 200px）→ 2 vlines；删 1 字 → 12 字 1 vline
@@ -213,7 +206,6 @@ def test_backspace_unwrap_active_session_refocus():
     # 会话值被 _move_cursor_inline 缩短（末尾删 1 字，保持会话连续）
     assert ctx.input_session_ref.current["last_value"] == "你" * 12, \
         f"会话应保持并缩短，calls={calls}"
-
 
 
 def test_backspace_no_unwrap_no_refocus():
@@ -254,8 +246,3 @@ def test_delete_no_unwrap_no_refocus():
     assert doc.lines[0].raw == "你" * 18
     assert not any(name == "set_focus_seq" for name, *_ in calls), \
         f"未跨边界不应重聚焦，calls={calls}"
-
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

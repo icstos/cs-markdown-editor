@@ -22,11 +22,7 @@
 | 浏览态 | ``cursor_li is None`` | 无操作 |
 """
 
-import sys
 import types
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._cursor import build_cursor

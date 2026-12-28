@@ -7,13 +7,7 @@
 - restoring 期间：不执行
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.core.history import EditHistory
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
@@ -128,7 +122,3 @@ def test_format_code_block_content_preserved():
     assert doc.lines[0].raw == "正文 text"
     # 代码块行原样保留
     assert doc.lines[1].raw == "```python\nx = '中文abc'  \n```"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

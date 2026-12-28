@@ -7,13 +7,7 @@
 不依赖 UI 渲染，用 Mock 模拟 page_ref / tabs_ref / save_doc_fn / set_status_fn。
 """
 
-import os
-import sys
 from unittest.mock import MagicMock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.app.autosave import (
     AutosaveContext,
@@ -276,7 +270,7 @@ def test_switch_enabled_switch_off():
 
 
 def test_switch_enabled_defaults_true():
-    """缺省 auto_save_on_switch → 视为开启（兼容旧 settings.json）。"""
+    """缺省 auto_save_on_switch → 视为开启。"""
     assert autosave_on_switch_enabled({"auto_save": True}) is True
 
 
@@ -366,7 +360,3 @@ def test_sync_save_failure_continues():
     )
     assert autosave_all_dirty_sync(ctx) == 1
     assert fn.call_count == 2
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

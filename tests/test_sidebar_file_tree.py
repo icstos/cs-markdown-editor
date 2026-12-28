@@ -1,32 +1,27 @@
 """VSCode 风格资源管理器文件树测试。
 
 覆盖：
-- views.sidebar._scan_files：全类型收录 / 跳过隐藏与忽略目录 / 保留空目录 /
+- services.file_tree.scan_files：全类型收录 / 跳过隐藏与忽略目录 / 保留空目录 /
   深度上限 / 文件数上限 / 目录在前字母序 / 无效根返回空 / OSError 静默
-- views.sidebar._flatten_tree：expanded 集合控制递归 / force_expand 全展开 /
-  expanded=None 兼容旧语义 / depth 正确 / dir_path 拼接
-- views.sidebar._collect_md_paths → services.file_tree.collect_text_paths：
-  混入二进制节点只返回可编辑文本 / 深度优先字母序 / 空树
-- views.sidebar._file_icon：.md 返回 DESCRIPTION+link 色 / 已知扩展名映射 /
-  未知兜底 / 大小写不敏感 / 非 md 用 muted 色
-- views.sidebar._file_row_icon_data：.md 委托 file_icon / .lnk 一律 SHORTCUT /
-  指向 .md 的快捷方式用 link 色 + 目标 tooltip / 其余 .lnk 用 muted 色
+- services.file_tree.flatten_tree：expanded 集合控制递归 / force_expand 全展开 /
+  expanded=None 全展开 / depth 正确 / dir_path 拼接
+- services.file_tree.collect_text_paths：嵌套扁平化 / 二进制过滤 / 纯文本类型 /
+  空树
+- services.file_tree.file_icon / file_row_icon_data：.md 返回 DESCRIPTION+link /
+  .lnk 一律 SHORTCUT + 目标 tooltip / 其余扩展名映射与兜底
 - services.file_ops.open_external：mock platform.system 验证 Windows/macOS/Linux
   分流 / 文件不存在抛错
+- views._widgets 拖放目标：拒绝型占位 / 多选载荷过滤与高亮
 
 不依赖 UI 渲染，纯函数 + tmp_path 文件系统直接调用验证。
 """
 
 import os
 import struct
-import sys
 import types
 from unittest.mock import patch
 
 import pytest
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from ui import ft
 
 from cs_text_editor.services import shortcut
@@ -55,11 +50,6 @@ def _make_colors():
 def _tree_names(tree):
     """提取树中所有顶层节点名（用于断言收录情况）。"""
     return [n for _, n, _ in tree]
-
-
-def _flat_names(flat):
-    """提取扁平化列表中所有节点名。"""
-    return [n for _, n, _, _ in flat]
 
 
 # ---- scan_files：全类型收录 ----
@@ -103,7 +93,7 @@ def test_scan_files_skips_hidden_and_ignored(tmp_path):
 
 
 def test_scan_files_keeps_empty_dirs(tmp_path):
-    """保留空目录（VSCode 显示空目录，移除旧 if children 过滤）。"""
+    """保留空目录（VSCode 显示空目录）。"""
     (tmp_path / "empty").mkdir()
     tree = scan_files(str(tmp_path))
     dirs = [n for t, n, _ in tree if t == "dir"]
@@ -230,11 +220,11 @@ def test_flatten_tree_force_expand():
     assert ("file", "a.md", "/root/sub/a.md", 1) in flat
 
 
-# ---- flatten_tree：expanded=None 兼容 ----
+# ---- flatten_tree：expanded=None 全展开 ----
 
 
-def test_flatten_tree_expanded_none_compat():
-    """expanded=None 全展开（向后兼容旧语义）。"""
+def test_flatten_tree_expanded_none_expands_all():
+    """expanded=None 视为全部展开（无状态渲染）。"""
     tree = [
         ("dir", "sub", [
             ("file", "a.md", "/root/sub/a.md"),
@@ -300,6 +290,27 @@ def test_collect_text_paths_filters_binary():
     assert paths == [
         "/abs/docs/a.md", "/abs/docs/c.py", "/abs/d.md", "/abs/e.json",
     ]
+
+
+def test_collect_text_paths_flattens_nested_tree():
+    """深度优先展开嵌套目录并保持字母序。"""
+    tree = [
+        ("dir", "docs", [
+            ("file", "a.md", "/abs/docs/a.md"),
+            ("dir", "sub", [
+                ("file", "b.md", "/abs/docs/sub/b.md"),
+            ]),
+        ]),
+        ("file", "c.md", "/abs/c.md"),
+    ]
+    assert collect_text_paths(tree) == [
+        "/abs/docs/a.md", "/abs/docs/sub/b.md", "/abs/c.md",
+    ]
+
+
+def test_collect_text_paths_empty_tree():
+    """空树返回 []。"""
+    assert collect_text_paths([]) == []
 
 
 def test_collect_text_paths_plain_text_types():

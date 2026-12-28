@@ -29,6 +29,7 @@ from cs_text_editor.config.settings import DEFAULT_SETTINGS
 from cs_text_editor.services.shortcuts import ShortcutManager
 from cs_text_editor.views import settings_dialog as sd
 from tests.harness import RenderHarness, invoke, walk
+from tests.harness import texts as _texts
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "cs_text_editor"
@@ -97,8 +98,6 @@ def rendered(*, tab: str = "edit", settings: dict | None = None,
         harness.dispose()
 
 
-def _texts(root) -> list[str]:
-    return [n.value for n in walk(root) if isinstance(n, ft.Text) and isinstance(n.value, str)]
 
 
 def _scrollables(root) -> list:

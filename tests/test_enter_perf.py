@@ -19,14 +19,10 @@
 
 from __future__ import annotations
 
-import sys
 import types
 from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from ui import ft
 
 import cs_text_editor.config.settings as cs

@@ -26,15 +26,12 @@
 from __future__ import annotations
 
 import os
-import sys
 import time
 import types
 from pathlib import Path
 
 import pytest
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cs_text_editor.config.settings as cs
 import cs_text_editor.views.global_menu as gm

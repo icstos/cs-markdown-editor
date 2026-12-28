@@ -18,11 +18,7 @@ composing 取消/放弃。本测试把这些场景逐条变成断言——这是
 以及 `_fix_ime_doubling` 的完美翻倍折叠（有意修复）。
 """
 
-import sys
 import types
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._cursor import build_cursor

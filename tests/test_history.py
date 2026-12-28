@@ -5,11 +5,7 @@ pop_undo / pop_redo、容量限制、redo 栈清空时机、两类快照不相�
 不依赖 UI 层。
 """
 
-import os
-import sys
 from dataclasses import FrozenInstanceError
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
@@ -183,7 +179,3 @@ def test_mixed_snapshot_stack():
     popped2 = h.pop_undo(line_snap(0, "current_line"))
     assert isinstance(popped2, LineEditSnapshot)
     assert popped2.line_idx == 0
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])

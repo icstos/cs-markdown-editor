@@ -16,13 +16,10 @@
 `styles` 里的 token，不复制实现里的字面量。
 """
 
-import sys
 from contextlib import contextmanager
 from pathlib import Path
 
 from ui import ft
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cs_text_editor.models.document import BlockType
 from cs_text_editor.parser import parse_markdown

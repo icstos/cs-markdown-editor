@@ -11,11 +11,8 @@
 无需 Flet 运行时（仅测量函数 + 数据结构，不触发 UI 渲染）。
 """
 
-import os
-import sys
 
 # 确保项目根目录在 sys.path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cs_text_editor.models.document import BlockType, Line, Segment, SegType
 from cs_text_editor.styles import QUOTE_BAR_WIDTH, Spacing
@@ -620,49 +617,3 @@ def test_value_linear_width_same_vline_returns_none():
     assert _value_linear_width([], 0, _VLINES_2[0], 0.0) is None
     assert _value_linear_width(_VLINES_2, 999, _VLINES_2[1], 16.0) is None
     assert _value_linear_width(_VLINES_2, 0, None, 16.0) is None
-
-
-def run_all():
-    tests = [
-        test_wrap_empty, test_wrap_single_char, test_wrap_no_overflow,
-        test_wrap_space_break, test_wrap_cjk_break, test_wrap_force_break_long_url,
-        test_wrap_trailing_space, test_wrap_min_break_off, test_wrap_vline_continuity,
-        test_wrap_offsets_rebased,
-        test_find_vline_basic, test_find_vline_boundary, test_find_vline_single,
-        test_find_vline_empty,
-        test_compute_wrap_width_normal, test_compute_wrap_width_inf,
-        test_compute_wrap_width_clamp, test_compute_wrap_width_zero,
-        test_make_visual_line,
-        test_cache_single_line_no_wrap, test_cache_long_line_wraps,
-        test_cache_hit_test_2d, test_cache_cursor_px_2d,
-        test_cache_multiple_lines_y_accumulation, test_cache_fence_block_short_circuit,
-        test_cache_quote_indent,
-        test_raw_to_flat_plain_text, test_raw_to_flat_bold_browse,
-        test_raw_to_flat_bold_active, test_raw_to_flat_heading_prefix,
-        test_raw_to_flat_list_prefix, test_raw_to_flat_skip_prefix,
-        test_slice_single_vline, test_slice_multi_vline,
-        test_slice_preserves_style, test_slice_empty_range,
-        test_slice_straddling_span,
-        test_value_linear_width_span_two_vlines,
-        test_value_linear_width_mid_vline_start,
-        test_value_linear_width_three_vlines,
-        test_value_linear_width_boundary_start,
-        test_value_linear_width_same_vline_returns_none,
-    ]
-    passed = 0
-    failed = 0
-    for t in tests:
-        try:
-            t()
-            passed += 1
-        except Exception as e:
-            failed += 1
-            print(f"  ✗ {t.__name__}: {type(e).__name__}: {e}")
-    print(f"\n{'='*50}")
-    print(f"结果：{passed} 通过，{failed} 失败，共 {len(tests)} 项")
-    return failed == 0
-
-
-if __name__ == "__main__":
-    ok = run_all()
-    sys.exit(0 if ok else 1)

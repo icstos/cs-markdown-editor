@@ -7,13 +7,7 @@
 - 非段落行（标题）→ 不触发围栏创建
 """
 
-import os
-import sys
 import types
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import pytest
 
 from cs_text_editor.models.document import BlockType, Document, Line, Segment, SegType
 from cs_text_editor.views.editor._cursor import build_cursor
@@ -145,10 +139,6 @@ def test_heading_line_not_triggered():
     assert doc.lines[0].block_type != BlockType.CODE or all(
         ln.block_type != BlockType.CODE for ln in doc.lines
     )
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
 
 
 def test_triple_backtick_on_last_line_appends_trailing_paragraph():

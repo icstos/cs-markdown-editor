@@ -495,7 +495,7 @@ def _extensions_card(
                 "文本对齐",
                 bool(settings.get(align_key, True)),
                 lambda e, key=align_key: on_update(key, bool(e.control.value)),
-                desc="::: center … ::: 渲染为居中对齐（另含左 / 右 / 两端对齐）",
+                desc='<div align="center"> … </div> 渲染为居中对齐（另含左 / 右 / 两端对齐）',
             ),
         ],
     )

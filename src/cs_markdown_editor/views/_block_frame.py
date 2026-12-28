@@ -108,7 +108,7 @@ def wrap_block(
         就是同一个逻辑行，光标在里面走动时 `is_current_line` 恒为真，整块会被
         罩上一层选中底色（与"当前行"语义完全对不上：当前行是本行，不是整篇）。
     gutter / gutter_width：块级文本对齐容器的左侧「对齐槽」——`gutter` 是槽内容
-        （`views._align_fence.render_align_gutter` 产出的对齐图标或空占位），
+        （`views._align_div.render_align_gutter` 产出的对齐图标或空占位），
         槽宽固定 `gutter_width` px，位于引用强调条之外的块最左缘。槽宽与
         `pixel_layout._block_padding` 的 left_pad 同源（`segment_helpers.align_gutter`），
         保证换行 / 命中 / 光标 X 与渲染一致。不传（None）时布局与原先逐字相同。

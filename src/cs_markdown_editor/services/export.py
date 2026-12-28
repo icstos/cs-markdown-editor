@@ -114,9 +114,6 @@ def _pandoc_extension_args(extensions: MarkdownExtensions | None = None) -> list
         disabled.append("superscript")
     if not ext.subscript:
         disabled.append("subscript")
-    if not ext.text_align:
-        # 关闭文本对齐：不启用 fenced_divs，避免 pandoc 把 ::: center 误认成容器
-        disabled.append("fenced_divs")
     if not disabled:
         return []
     return ["-f", "markdown" + "".join(f"-{name}" for name in disabled)]
@@ -125,16 +122,14 @@ def _pandoc_extension_args(extensions: MarkdownExtensions | None = None) -> list
 def _pandoc_aligned_markdown(
     md_text: str, extensions: MarkdownExtensions | None = None
 ) -> str:
-    """把块级文本对齐容器改写为 pandoc 可渲染的围栏 div。
+    """把 HTML ``div`` 对齐容器改写为 pandoc 可渲染的围栏 div。
 
-    自定义语法 ``::: center ... :::`` 与 pandoc 的 fenced div 同形，但 pandoc 把
-    ``center`` 当作 class（没有 text-align 样式）。这里把配对成功的开头行改写为
-    ``::: {style="text-align:center"}``（保留原冒号数量，嵌套层级不变），闭合行
-    保持原样；pandoc 输出即为带 ``text-align`` 样式的嵌套 ``<div>``。
+    html ``<div align="…">`` 在 docx / PDF 导出中会被 pandoc 当作原始 HTML 丢弃，
+    这里把配对成功的开头标签行改写为 ``::: {style="text-align:…"}``、闭合标签行
+    改写为 ``:::``；pandoc 输出即为带 ``text-align`` 样式的嵌套 ``<div>``。
 
-    - 关闭 ``text_align`` 开关时原样返回（由 ``_pandoc_extension_args`` 同时关闭
-      pandoc 的 fenced_divs，保持字面文本语义）；
-    - 未配对 / 非法 / 转义 / 位于代码块 / 公式 / 元数据中的行不动。
+    - 关闭 ``text_align`` 开关时原样返回；
+    - 未配对 / 非法 / 位于代码块 / 公式 / 元数据中的行不动。
     """
     ext = active_extensions() if extensions is None else extensions
     if not ext.text_align or not md_text:
@@ -144,9 +139,9 @@ def _pandoc_aligned_markdown(
     out: list[str] = []
     for raw, state in zip(raw_lines, states):
         if state.role == "open":
-            out.append(
-                f"{':' * state.colons} {{style=\"text-align:{state.align}\"}}"
-            )
+            out.append(f'::: {{style="text-align:{state.align}"}}')
+        elif state.role == "close":
+            out.append(":::")
         else:
             out.append(raw)
     return "\n".join(out)

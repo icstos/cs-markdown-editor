@@ -38,7 +38,7 @@ from cs_markdown_editor.core.history import EditHistory
 from cs_markdown_editor.models.document import BlockType, Document, SegType
 from cs_markdown_editor.styles import _current_colors
 from cs_markdown_editor.utils.line_index import LineIndex
-from cs_markdown_editor.views import _align_fence
+from cs_markdown_editor.views import _align_div
 from cs_markdown_editor.views._row_cache import RowCache
 from cs_markdown_editor.views.editor._actions import build_actions
 from cs_markdown_editor.views.editor._blocks import build_blocks
@@ -808,15 +808,15 @@ def MarkdownEditor(
     #   line_heights_ref 仍有旧实测高度,_line_built()=True 直接聚焦,无需延迟重试。
     ui.use_effect(focus_cbs["focus_cursor_field"], [cursor_li, nav_seq, focus_seq, word_wrap, viewport_w])
 
-    # 收起的对齐容器分隔行集合签名：分隔行在「收起（0 高、无行控件）」与「展开
+    # 收起的对齐容器标签行集合签名：标签行在「收起（0 高、无行控件）」与「展开
     # （光标在行上 → 正常行高）」之间切换时，行高缓存里的旧实测值 / 偏移前缀和 /
     # LineLayoutCache 全部要作废（与行数 / 换行宽度 / 扩展语法开关变化同一路径）。
-    # 集合只在光标进出分隔行、该行出现搜索命中 / diff 标记时变化，常规光标移动
+    # 集合只在光标进出标签行、该行出现搜索命中 / diff 标记时变化，常规光标移动
     # （内容行之间）不触发，不付出整表重算成本。
-    _compact_fence_sig = (
+    _compact_div_sig = (
         ()
         if effective_raw_mode
-        else _align_fence.compact_fence_indices(
+        else _align_div.compact_div_indices(
             document.lines,
             cursor_li=cursor_li,
             diff_marks=ctx.diff_marks,
@@ -838,7 +838,7 @@ def MarkdownEditor(
             word_wrap,
             viewport_w,
             _extensions_layout_sig,
-            _compact_fence_sig,
+            _compact_div_sig,
         ],
     )
 

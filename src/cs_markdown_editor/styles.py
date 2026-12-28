@@ -486,8 +486,8 @@ def segment_style(seg: Segment, base_size: int = 16) -> ui.TextStyle:
         )
     if t == SegType.IMAGE:
         return ui.TextStyle(size=base_size, color=c.link, italic=True)
-    if t == SegType.ALIGN_FENCE:
-        # 块级文本对齐容器分隔行（::: center / :::）：弱化显示，仍是可编辑正文行
+    if t == SegType.ALIGN_DIV:
+        # 块级文本对齐容器标签行（<div align="…"> / </div>）：弱化显示，仍是可编辑正文行
         return ui.TextStyle(size=base_size, color=c.muted, font_family=FONT_MAIN)
 
     # 包裹器类型：单一沿用原样式，组合按 marks 累加

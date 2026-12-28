@@ -23,9 +23,8 @@ from cs_markdown_editor.models.document import BlockType, Line, SegType
 from cs_markdown_editor.parser.block import apply_text_align_context
 from cs_markdown_editor.text_align import (
     ALIGN_BY_FORMAT,
-    align_close_line,
-    align_open_line,
-    parse_open_fence,
+    ALIGN_CLOSE_TAG,
+    format_align_open_tag,
     resolve_align_states,
 )
 from cs_markdown_editor.utils import diagnostics
@@ -53,13 +52,18 @@ _FMT_SEG_TYPE: dict[str, SegType] = {
 _INLINE_PROTECTED_BLOCKS: tuple[BlockType, ...] = (BlockType.FRONTMATTER, BlockType.HR)
 
 
-def _rebuilt_align_open_line(raw: str, target_align: str) -> str:
-    """把已有容器开头行改写为目标对齐类型（保留行首空白与冒号数量）。"""
-    opened = parse_open_fence(raw)
-    colons = opened[0] if opened is not None else 3
+def _rebuilt_align_open_tag(raw: str, target_align: str) -> str:
+    """把已有对齐开头标签改写为目标对齐类型（保留行首空白，其余规范化为标准格式）。"""
     stripped = raw.lstrip(" 	")
     lead = raw[: len(raw) - len(stripped)]
-    return lead + align_open_line(target_align, colons)
+    return lead + format_align_open_tag(target_align)
+
+
+def _rebuilt_align_close_tag(raw: str) -> str:
+    """把闭合标签规范化为小写 ``</div>``（保留行首空白）。"""
+    stripped = raw.lstrip(" 	")
+    lead = raw[: len(raw) - len(stripped)]
+    return lead + ALIGN_CLOSE_TAG
 
 
 def _block_prefix_len(line: Line) -> int:
@@ -418,13 +422,13 @@ def build_inline_format(ctx: InlineFormatEnv):
         ctx.set_nav_seq(ctx.nav_seq + 1)
 
     def _apply_block_alignment(fmt: str) -> None:
-        """块级文本对齐（::: center 容器）动作：包裹 / 换对齐 / 取消。
+        """块级文本对齐（HTML ``<div align="…">`` 容器）动作：包裹 / 换对齐 / 取消。
 
         - 选区（或光标所在行）处于某个对齐容器内：同一对齐方式 → 移除该容器
-          的开闭分隔行（整块取消）；不同对齐方式 → 改写开头行对齐类型；
-        - 选区位于顶层（不在任何容器内）：在选区首行前插入 ``::: <align>``、末行后
-          插入 ``:::`` 包裹这些行；选区端点 / 光标位置随插入行平移；
-        - 选区跨容器边界 / 包含分隔行 / 关闭扩展语法 / 无可用行 → 静默跳过。
+          的开闭标签行（整块取消）；不同对齐方式 → 改写开头标签行的 align 属性；
+        - 选区位于顶层（不在任何容器内）：在选区首行前插入 ``<div align="…">``、
+          末行后插入 ``</div>`` 包裹这些行；选区端点 / 光标位置随插入行平移；
+        - 选区跨容器边界 / 包含标签行 / 关闭扩展语法 / 无可用行 → 静默跳过。
         """
         target_align = ALIGN_BY_FORMAT.get(fmt)
         if target_align is None:
@@ -479,7 +483,7 @@ def build_inline_format(ctx: InlineFormatEnv):
             if close_idx < 0:
                 return
             if open_state.align == target_align:
-                # 取消：移除该容器开头 / 闭合分隔行
+                # 取消：移除该容器开头 / 闭合标签行
                 ctx.push_history()
                 ctx.undo_push_pending.current = True
                 ctx.document.lines = [
@@ -493,7 +497,7 @@ def build_inline_format(ctx: InlineFormatEnv):
                     if li < close_idx:
                         return li - 1
                     if li == close_idx:
-                        # 删掉闭合行后，原闭合行起点的边界落在下一行行首
+                        # 删掉闭合标签行后，原闭合行起点的边界落在下一行行首
                         return max(0, close_idx - 1)
                     return li - 2
 
@@ -505,13 +509,17 @@ def build_inline_format(ctx: InlineFormatEnv):
                 ctx.mark_dirty()
                 ctx.set_nav_seq(ctx.nav_seq + 1)
                 return
-            # 换成另一种对齐：改写开头行对齐类型
-            new_raw = _rebuilt_align_open_line(lines[owner].raw, target_align)
-            if new_raw == lines[owner].raw:
+            # 换成另一种对齐：改写开头标签行的 align 属性（闭合标签同步规范化）
+            new_raw = _rebuilt_align_open_tag(lines[owner].raw, target_align)
+            new_close = _rebuilt_align_close_tag(lines[close_idx].raw)
+            if new_raw == lines[owner].raw and new_close == lines[close_idx].raw:
                 return
             ctx.push_history()
             ctx.undo_push_pending.current = True
-            _reparse_atomic(lines[owner], new_raw, notify=False)
+            if new_raw != lines[owner].raw:
+                _reparse_atomic(lines[owner], new_raw, notify=False)
+            if new_close != lines[close_idx].raw:
+                _reparse_atomic(lines[close_idx], new_close, notify=False)
             apply_text_align_context(ctx.document.lines)
             ctx.document.notify()
             ctx.mark_dirty()
@@ -520,9 +528,9 @@ def build_inline_format(ctx: InlineFormatEnv):
             ctx.set_nav_seq(ctx.nav_seq + 1)
             return
 
-        # 顶层包裹：首行前插开头标记，末行后插闭合标记
-        open_text = align_open_line(target_align)
-        close_text = align_close_line()
+        # 顶层包裹：首行前插开头标签，末行后插闭合标签
+        open_text = format_align_open_tag(target_align)
+        close_text = ALIGN_CLOSE_TAG
         open_line = parser.parse_markdown(open_text).lines[0]
         close_line = parser.parse_markdown(close_text).lines[0]
         ctx.push_history()

@@ -110,7 +110,7 @@ DEFAULT_SETTINGS: Settings = {
     # 外部修改检测：编辑期间监听原文件 mtime 变化，发现外部修改时弹出重载确认
     "detect_external_changes": True,
     # ============ Markdown 扩展语法 ============
-    # 上标 X^2^ / 下标 H~2~O / 文本对齐 ::: center
+    # 上标 X^2^ / 下标 H~2~O / 文本对齐 <div align="center">
     # （键名映射唯一真相：parser.options.EXTENSION_SETTING_KEYS）。
     # 关闭后对应语法按原始文本显示与导出，行源码不变；默认开启
     # （兼容历史行为与老 settings.json 缺键）。

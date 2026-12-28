@@ -242,7 +242,7 @@ def test_pandoc_html_image_skips_code_math_frontmatter_and_inline_code():
 
 
 def test_pandoc_preprocess_combines_html_image_and_align_container():
-    md = '::: center\n<img src="a.png" alt="图" width="200" height="100">\n:::\n'
+    md = '<div align="center">\n<img src="a.png" alt="图" width="200" height="100">\n</div>\n'
     out = _pandoc_preprocess_markdown(md)
     assert out == (
         '::: {style="text-align:center"}\n'

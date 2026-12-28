@@ -1,43 +1,29 @@
-"""自定义文本对齐扩展语法（块级容器）：`::: center ... :::`（纯标准库、无项目内依赖）。
+"""自定义文本对齐扩展语法：HTML ``<div align="…">`` 块级容器（纯标准库）。
 
-语法（块级容器，以冒号数量区分嵌套层级）::
+语法（标准 HTML ``div`` 对齐容器，开闭标签各占一行）::
 
-    ::: center
+    <div align="center">
     居中对齐的段落，支持 **Markdown** 行内格式
-    :::
+    </div>
 
-    ::: right
+    <div align="right">
     右对齐文本
-    :::
+    </div>
 
-    ::: justify
-    两端对齐文本
-    :::
-
-    :::: center          ← 外层 4 个冒号
-    ::: right            ← 内层 3 个冒号（外层冒号数 > 内层）
-    嵌套内容
-    :::
-    ::::
-
-标记规则：
-- 开头标记：3 个及以上连续英文冒号，紧跟对齐类型（left / center / right /
-  justify），前后允许空白；对齐类型后可跟行尾空白。
-- 闭合标记：与开头冒号数量一致，整行仅包含冒号（允许行首 / 行尾空白）。
-- 嵌套规则：外层冒号数量 > 内层，通过冒号数量区分层级；不满足时该行不构成
-  容器（按普通文本内容保留）。
-- 转义规则：行首加反斜杠 ``\\:::`` 原样输出，不解析为容器（由块级识别 skip）。
+规则：
+- 开头标签：``<div align="left|center|right|justify">``（属性名 / 值 / 标签名大小写
+  不敏感，属性值可双引号 / 单引号 / 无引号，标签前后允许空白）；
+- 闭合标签：``</div>``（大小写不敏感，允许空白）；按标准 HTML 嵌套栈配对；
+- 对齐能力：``left`` / ``center`` / ``right`` / ``justify`` 四种，解析后归一为小写；
+- 未配对的开头 / 闭合标签按普通文本保留，不影响其内部合法嵌套的容器；
 - 围栏代码块 / 块级公式 / YAML 元数据内部的行不参与容器识别。
 
 设计要点：
-- 本模块是「容器解析 → 每行状态」的唯一真相：编辑器渲染、HTML 导出、
-  pandoc 预处理都调用 ``resolve_align_states``，保证各端层级 / 对齐语义一致。
+- 本模块是「对齐容器解析 → 每行状态」的唯一真相：编辑器渲染、选区工具条、
+  HTML 导出、pandoc 预处理都调用 ``resolve_align_states``，各端口径一致。
 - 对齐是**块级**属性：容器内容里的每个块（段落 / 标题 / 列表 / 引用等）按所在
-  最内层容器的对齐方式排版；容器标记行本身不参与对齐（渲染态不占行、仅在
-  对齐块首行左侧对齐槽显示轻量图标；光标进入时作为可编辑的源码行显示，
-  见 `views/_align_fence.py`）。
-- 未闭合的开头标记不构成容器（按普通文本显示），不影响其内部合法闭合的
-  嵌套容器。
+  最内层容器的对齐方式排版；标签行本身不参与对齐（渲染态不占行，仅在块首行
+  左侧对齐槽显示轻量图标；光标进入时作为可编辑源码行显示，见 `views/_align_div.py`）。
 """
 
 from __future__ import annotations
@@ -47,13 +33,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
-#: 对齐方式（内部规范名，与 CSS text-align 值一致，便于 HTML 导出直接复用）。
+#: 对齐方式（规范名，与 CSS text-align 值一致）。
 ALIGN_LEFT: Final = "left"
+ALIGN_CENTER: Final = "center"
 ALIGN_RIGHT: Final = "right"
 ALIGN_JUSTIFY: Final = "justify"
-ALIGN_CENTER: Final = "center"
 
-#: 支持的对齐类型（规范名，语法中严格小写）。
+#: 支持的对齐类型（规范名，小写）。
 ALIGN_TYPES: Final[tuple[str, ...]] = (
     ALIGN_LEFT,
     ALIGN_CENTER,
@@ -78,8 +64,6 @@ ALIGN_LABELS: Final[dict[str, str]] = {
 }
 
 #: 对齐容器内容行左侧「对齐槽」宽度（px）。
-#: 槽位对所有容器内正文行一致（保证同块文字起点一致），仅对齐块首行在槽顶显示
-#: 一枚轻量对齐图标（点击可激活开头分隔行、显示 ``::: center`` 源码）。
 ALIGN_GUTTER_W: Final = 16
 
 #: 对齐方式 → 选区工具条 / 快捷键动作的 fmt 名（与 EditorActions.apply_inline_format 一致）。
@@ -95,17 +79,24 @@ ALIGN_BY_FORMAT: Final[dict[str, str]] = {
     fmt: align for align, fmt in ALIGN_FORMAT_NAMES.items()
 }
 
-#: 围栏最少冒号数量。
-MIN_FENCE_COLONS: Final = 3
+#: 标准闭合标签。
+ALIGN_CLOSE_TAG: Final = "</div>"
 
-#: 开头标记：3+ 连续英文冒号 + 对齐类型（前后允许空白）。
-_OPEN_RE: Final[re.Pattern[str]] = re.compile(
-    r"^[ \t]*(?P<colons>:{3,})[ \t]*(?P<align>left|center|right|justify)[ \t]*$"
+#: 单行开头标签：``<div …>``（前后允许空白，属性文本不允许包含 ``>``）。
+_OPEN_TAG_RE: Final[re.Pattern[str]] = re.compile(
+    r"^[ \t]*<div\b(?P<attrs>[^>]*)>[ \t]*$", re.IGNORECASE
 )
-#: 闭合标记：整行仅连续冒号（前后允许空白）。
-_CLOSE_RE: Final[re.Pattern[str]] = re.compile(r"^[ \t]*(?P<colons>:{3,})[ \t]*$")
-#: 行首转义：行首（空白后）反斜杠 + 3 个以上冒号 → 不识别为容器。
-_ESCAPED_RE: Final[re.Pattern[str]] = re.compile(r"^[ \t]*\\:{3,}")
+#: 单行闭合标签：``</div>``（大小写不敏感，允许标签内空白）。
+_CLOSE_TAG_RE: Final[re.Pattern[str]] = re.compile(
+    r"^[ \t]*</div\s*>[ \t]*$", re.IGNORECASE
+)
+#: HTML 属性解析（双引号 / 单引号 / 无引号）。
+_ATTR_RE: Final = re.compile(
+    r"""(?P<name>[A-Za-z_:][A-Za-z0-9_.:-]*)
+        (?:\s*=\s*(?:"(?P<double>[^"]*)"|'(?P<single>[^']*)'|(?P<bare>[^\s"'=<>`]+)))?
+    """,
+    re.VERBOSE,
+)
 
 # 扫描 raw 行列表时的围栏保护（物理行名单 / HTML 导出使用）。
 _CODE_FENCE_OPEN_RE: Final = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -117,61 +108,64 @@ _FRONTMATTER_RE: Final = re.compile(r"^---[ \t]*$")
 class AlignLineState:
     """单行的块级对齐解析结果。
 
-    - ``role``：``""``（普通内容行）| ``"open"``（容器开头行）| ``"close"``（闭合行）
-    - ``align``：内容行 = 生效对齐方式（最内层容器，"" 表示未对齐）；围栏行 =
-      该围栏声明的对齐方式（闭合行取其配对开头行的类型）
-    - ``colons``：围栏行的冒号数量（内容行为 0）
+    - ``role``：``""``（普通内容行）| ``"open"``（开头标签行）| ``"close"``（闭合标签行）
+    - ``align``：内容行 = 生效对齐方式（最内层容器，"" 表示未对齐）；标签行 =
+      该标签所属容器的对齐方式
     - ``depth``：内容行所在容器层数（1=第一层，0=未在容器内）
-    - ``owner``：内容行 = 最近的外层开头行下标；闭合行 = 配对开头行下标；其余 -1
+    - ``owner``：内容行 = 最近的外层开头标签行下标；闭合行 = 配对开头行下标；其余 -1
     - ``partner``：开头行 = 配对闭合行下标；闭合行 = 配对开头行下标；其余 -1
-    - ``parent``：开头行 = 紧邻外层容器的开头行下标（顶层 -1）
-    - ``parent_colons``：开头行 = 紧邻外层容器的冒号数（顶层 0）
     """
 
     role: str = ""
     align: str = ""
-    colons: int = 0
     depth: int = 0
     owner: int = -1
     partner: int = -1
-    parent: int = -1
-    parent_colons: int = 0
 
 
 @dataclass(slots=True)
 class _Frame:
     index: int
-    colons: int
     align: str
-    parent: int
-    parent_colons: int
 
 
-def parse_open_fence(raw: str) -> tuple[int, str] | None:
-    """解析容器开头行 → ``(冒号数量, 对齐类型)``；不匹配返回 None。"""
+def parse_align_open_tag(raw: str) -> str | None:
+    """解析对齐开头标签行 → 规范对齐方式（小写）；不是合法开头标签返回 None。"""
     if "\n" in raw or "\r" in raw:
         return None
-    if _ESCAPED_RE.match(raw):
+    match = _OPEN_TAG_RE.match(raw)
+    if match is None:
         return None
-    m = _OPEN_RE.match(raw)
-    if m is None:
-        return None
-    return len(m.group("colons")), m.group("align")
+    attrs_text = match.group("attrs").strip()
+    if attrs_text.endswith("/"):
+        return None  # 自闭合 div 不是对齐容器
+    align = ""
+    for attr in _ATTR_RE.finditer(attrs_text):
+        if attr.group("name").lower() != "align":
+            continue
+        value = attr.group("double")
+        if value is None:
+            value = attr.group("single")
+        if value is None:
+            value = attr.group("bare")
+        align = (value or "").strip().lower()
+        break
+    return align if align in ALIGN_TYPES else None
 
 
-def parse_close_fence(raw: str) -> int | None:
-    """解析容器闭合行 → 冒号数量；不匹配返回 None。"""
+def parse_align_close_tag(raw: str) -> bool:
+    """该行是否为对齐闭合标签（``</div>``，大小写不敏感）。"""
     if "\n" in raw or "\r" in raw:
-        return None
-    m = _CLOSE_RE.match(raw)
-    if m is None:
-        return None
-    return len(m.group("colons"))
+        return False
+    return _CLOSE_TAG_RE.match(raw) is not None
 
 
-def is_escaped_align_fence(raw: str) -> bool:
-    """是否行首转义的对齐标记（``\\:::`` 开头，原样输出、不解析为容器）。"""
-    return bool(_ESCAPED_RE.match(raw))
+def format_align_open_tag(align: str) -> str:
+    """生成标准对齐开头标签源码（如 ``<div align="center">``）。"""
+    normalized = align.strip().lower()
+    if normalized not in ALIGN_TYPES:
+        raise ValueError(f"不支持的对齐类型: {align!r}")
+    return f'<div align="{normalized}">'
 
 
 def _protected_lines(raws: Sequence[str]) -> list[bool]:
@@ -237,68 +231,50 @@ def resolve_align_states(
 ) -> list[AlignLineState]:
     """把一组行源码解析为逐行的块级对齐状态（唯一真源）。
 
-    - 第一遍识别合法容器配对：开头行冒号数必须小于当前最内层容器（外层 > 内层），
-      闭合行必须与当前最内层开头行冒号数一致；否则该行按普通内容对待。
-    - 第二遍按配对结果给每行产出状态：内容行取最内层容器的对齐方式；围栏行
-      本身不参与对齐（``align`` 记录其声明类型，供渲染分隔行 / 工具条使用）。
-    - 未闭合的开头行丢弃（按普通内容处理）；其内部合法闭合的嵌套容器仍有效。
+    - 第一遍按 HTML 标签嵌套栈识别合法的 ``<div align="…">`` / ``</div>`` 配对；
+      未配对的开头 / 闭合标签丢弃（按普通文本处理），其内部合法嵌套的容器仍有效。
+    - 第二遍按配对结果给每行产出状态：内容行取最内层容器的对齐方式；标签行
+      本身不参与对齐（``align`` 记录其所属容器的对齐方式）。
     """
     n = len(raws)
     if not enabled or n == 0:
         return [AlignLineState() for _ in range(n)]
     protected = _protected_lines(raws)
-    stack: list[_Frame] = []
-    open_frames: dict[int, _Frame] = {}
+    opens: dict[int, _Frame] = {}
+    open_to_close: dict[int, int] = {}
     close_to_open: dict[int, _Frame] = {}
-    paired_open: dict[int, int] = {}
+    stack: list[_Frame] = []
 
     for i in range(n):
         if protected[i]:
             continue
         raw = raws[i]
-        opened = parse_open_fence(raw)
-        if opened is not None:
-            colons, align = opened
-            if not stack or colons < stack[-1].colons:
-                parent = stack[-1] if stack else None
-                frame = _Frame(
-                    index=i,
-                    colons=colons,
-                    align=align,
-                    parent=parent.index if parent is not None else -1,
-                    parent_colons=parent.colons if parent is not None else 0,
-                )
-                stack.append(frame)
-                open_frames[i] = frame
+        align = parse_align_open_tag(raw)
+        if align is not None:
+            frame = _Frame(index=i, align=align)
+            opens[i] = frame
+            stack.append(frame)
             continue
-        closed = parse_close_fence(raw)
-        if closed is not None:
-            if stack and closed == stack[-1].colons:
-                frame = stack.pop()
-                close_to_open[i] = frame
-                paired_open[frame.index] = i
-            continue
+        if parse_align_close_tag(raw) and stack:
+            frame = stack.pop()
+            open_to_close[frame.index] = i
+            close_to_open[i] = frame
 
     states = [AlignLineState() for _ in range(n)]
-    # 只保留最终配对成功的开头行（未闭合的丢弃）
     active: list[_Frame] = []
     for i in range(n):
-        frame = open_frames.get(i)
-        if frame is not None and i in paired_open:
+        frame = opens.get(i)
+        if frame is not None and i in open_to_close:
             states[i] = AlignLineState(
                 role="open",
                 align=frame.align,
-                colons=frame.colons,
                 depth=len(active) + 1,
-                partner=paired_open[i],
-                parent=frame.parent,
-                parent_colons=frame.parent_colons,
+                partner=open_to_close[i],
             )
             active.append(frame)
             continue
         closed_frame = close_to_open.get(i)
         if closed_frame is not None:
-            # 弹出到对应开头行
             while active and active[-1].index != closed_frame.index:
                 active.pop()
             if active:
@@ -306,7 +282,6 @@ def resolve_align_states(
             states[i] = AlignLineState(
                 role="close",
                 align=closed_frame.align,
-                colons=closed_frame.colons,
                 depth=len(active) + 1,
                 owner=closed_frame.index,
                 partner=closed_frame.index,
@@ -322,11 +297,21 @@ def resolve_align_states(
     return states
 
 
-def align_open_line(align: str, colons: int = MIN_FENCE_COLONS) -> str:
-    """生成对齐容器开头行源码（如 ``::: center``）。"""
-    return f"{':' * max(colons, MIN_FENCE_COLONS)} {align}"
-
-
-def align_close_line(colons: int = MIN_FENCE_COLONS) -> str:
-    """生成对齐容器闭合行源码（如 ``:::``）。"""
-    return ":" * max(colons, MIN_FENCE_COLONS)
+__all__ = [
+    "ALIGN_BY_FORMAT",
+    "ALIGN_CENTER",
+    "ALIGN_CLOSE_TAG",
+    "ALIGN_FORMAT_NAMES",
+    "ALIGN_GUTTER_W",
+    "ALIGN_LABELS",
+    "ALIGN_LEFT",
+    "ALIGN_JUSTIFY",
+    "ALIGN_ORDER",
+    "ALIGN_RIGHT",
+    "ALIGN_TYPES",
+    "AlignLineState",
+    "format_align_open_tag",
+    "parse_align_close_tag",
+    "parse_align_open_tag",
+    "resolve_align_states",
+]

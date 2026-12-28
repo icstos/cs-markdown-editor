@@ -340,18 +340,18 @@ def apply_text_align_context(
     *,
     extensions: MarkdownExtensions | None = None,
 ) -> None:
-    """按块级容器语法刷新每行的对齐上下文（静默更新，不触发 observable 通知）。
+    """按 HTML 对齐标签语法刷新每行的对齐上下文（静默更新，不触发 observable 通知）。
 
-    - 用 ``text_align.resolve_align_states`` 对整篇行源码解析容器配对，得到
-      每行状态（分隔行 / 内容行生效对齐 / 嵌套归属）；
-    - 分隔行（已配对的开头 / 闭合行）标记为 ``BlockType.ALIGN_FENCE``，段改为
-      单个 ``SegType.ALIGN_FENCE``（可编辑的弱化分隔行）；
+    - 用 ``text_align.resolve_align_states`` 对整篇行源码解析 div 标签配对，得到
+      每行状态（标签行 / 内容行生效对齐 / 嵌套归属）；
+    - 标签行（已配对的 ``<div align="…">`` / ``</div>``）标记为
+      ``BlockType.ALIGN_DIV``，段改为单个 ``SegType.ALIGN_DIV``（可编辑的弱化行）；
     - 内容行写入 ``line.text_align`` = 最内层容器对齐方式（未在容器内为 ""）；
-    - 曾为分隔行但不再是分隔行（被编辑 / 容器失效 / 扩展语法关闭）时，用
+    - 曾为标签行但不再是标签行（被编辑 / 容器失效 / 扩展语法关闭）时，用
       ``_build_line`` 恢复它的普通块形态。
 
     解析时（parse_markdown）与编辑期（editor 渲染前）都调用本函数：
-    改一个围栏行会连带改变后续行的对齐归属，因此必须整篇重算。
+    改一个标签行会连带改变后续行的对齐归属，因此必须整篇重算。
     """
     ext = active_extensions() if extensions is None else extensions
     enabled = bool(ext.text_align)
@@ -374,14 +374,13 @@ def apply_text_align_context(
     for i, (line, state) in enumerate(zip(lines, states)):
         raw = line.raw
         if state.role:
-            # 空容器：成对的开头 / 闭合分隔行紧邻（中间没有任何内容行）→ 渲染态
+            # 空容器：成对的开头 / 闭合标签行紧邻（中间没有任何内容行）→ 渲染态
             # 不收起（显示源码行），否则整个块凭空消失、用户无从发现。
             empty = state.partner >= 0 and abs(state.partner - i) == 1
             if (
-                line.block_type == BlockType.ALIGN_FENCE
+                line.block_type == BlockType.ALIGN_DIV
                 and line.align_role == state.role
                 and line.align_kind == state.align
-                and line.align_colons == state.colons
                 and line.align_empty == empty
                 and line.align_partner == state.partner
                 and line.text_align == ""
@@ -389,16 +388,15 @@ def apply_text_align_context(
                 segs = line.segments
                 if (
                     len(segs) == 1
-                    and segs[0].seg_type == SegType.ALIGN_FENCE
+                    and segs[0].seg_type == SegType.ALIGN_DIV
                     and segs[0].raw == raw
                     and segs[0].text == raw
                 ):
                     continue
-            sa(line, "block_type", BlockType.ALIGN_FENCE)
+            sa(line, "block_type", BlockType.ALIGN_DIV)
             sa(line, "text_align", "")
             sa(line, "align_role", state.role)
             sa(line, "align_kind", state.align)
-            sa(line, "align_colons", state.colons)
             sa(line, "align_empty", empty)
             sa(line, "align_partner", state.partner)
             sa(line, "level", 0)
@@ -408,26 +406,24 @@ def apply_text_align_context(
             sa(
                 line,
                 "segments",
-                [new_segment(SegType.ALIGN_FENCE, raw, raw)],
+                [new_segment(SegType.ALIGN_DIV, raw, raw)],
             )
             continue
         if (
             line.text_align == state.align
             and line.align_role == ""
             and line.align_kind == ""
-            and line.align_colons == 0
             and line.align_empty is False
             and line.align_partner == -1
-            and line.block_type != BlockType.ALIGN_FENCE
+            and line.block_type != BlockType.ALIGN_DIV
         ):
             continue
         sa(line, "text_align", state.align)
         sa(line, "align_role", "")
         sa(line, "align_kind", "")
-        sa(line, "align_colons", 0)
         sa(line, "align_empty", False)
         sa(line, "align_partner", -1)
-        if line.block_type == BlockType.ALIGN_FENCE:
+        if line.block_type == BlockType.ALIGN_DIV:
             rebuilt = _build_line(raw, ext)
             sa(line, "block_type", rebuilt.block_type)
             sa(line, "level", rebuilt.level)

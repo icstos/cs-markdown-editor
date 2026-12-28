@@ -32,7 +32,7 @@ from cs_markdown_editor.styles import (
 )
 from cs_markdown_editor.utils.line_index import LineIndex
 from cs_markdown_editor.utils.segment_helpers import PREFIX_SEGTYPES, align_gutter
-from cs_markdown_editor.views import _align_fence, _block_frame, _frontmatter
+from cs_markdown_editor.views import _align_div, _block_frame, _frontmatter
 from cs_markdown_editor.views.code_block import render_code_block as _render_code_block
 from cs_markdown_editor.views.cursor_layer import cursor_text_field
 from cs_markdown_editor.views.pixel_layout import (
@@ -447,14 +447,14 @@ def LineView(
     # 即使行 raw 与段数不变（如整行只有一个 `^2^`），也让 ft.memo 失效并
     # 按新语义重渲染。LineView 内部不读取此值，仅作 memo 触发用。
     extensions_sig: int = 0,
-    # 块级文本对齐上下文签名（内容行生效对齐 / 分隔行角色 / 冒号数），仅作 memo
+    # 块级文本对齐上下文签名（内容行生效对齐 / 标签行角色），仅作 memo
     # 失效触发用：LineView 内部按行字段（line.text_align / align_role）渲染。
     align_sig: str = "",
-    # 左侧对齐槽内显示的对齐图标类型（对齐块首条内容行 = 紧邻的开头分隔行声明的
-    # 对齐方式；其余行为 ""）。图标只在槽顶显示，点击激活该开头分隔行。
+    # 左侧对齐槽内显示的对齐图标类型（对齐块首条内容行 = 紧邻的开头标签行声明的
+    # 对齐方式；其余行为 ""）。图标只在槽顶显示，点击激活该开头标签行。
     align_mark: str = "",
-    # 本行是分隔行、且配对的另一条分隔行正处于光标激活态 → 本行也展开显示源码
-    # （容器语法成对完整可见，见 views/_align_fence.is_compact_fence）。
+    # 本行是标签行、且配对的另一条标签行正处于光标激活态 → 本行也展开显示源码
+    # （容器语法成对完整可见，见 views/_align_div.is_compact_div）。
     align_partner_current: bool = False,
     # 光标输入（激活行用）
     on_cursor_change: Callable[[str], None] | None = None,
@@ -676,13 +676,13 @@ def LineView(
             diff_mark=diff_mark,
         )
 
-    # ============ 块级文本对齐容器分隔行（渲染态收起：不占行；激活态 fall through 显示源码）============
-    # 未激活的 ALIGN_FENCE 行不显示 ::: center / ::: 源码、也不占行高：装配层
+    # ============ 块级文本对齐容器标签行（渲染态收起：不占行；激活态 fall through 显示源码）============
+    # 未激活的 ALIGN_DIV 行不显示 <div align="…"> / </div> 源码、也不占行高：装配层
     # （views.editor._render）整行跳过这类行，对齐提示由对齐块首条内容行左侧
-    # 「对齐槽」里的轻量图标承担（见 views/_align_fence）。此处是 LineView 被
+    # 「对齐槽」里的轻量图标承担（见 views/_align_div）。此处是 LineView 被
     # 单独构造时的防御路径：返回零高占位。激活（光标进入）/ diff / 搜索命中 /
     # 副光标在该行时不收起，由下方正文路径显示完整源码。
-    if line.block_type == BlockType.ALIGN_FENCE and _align_fence.is_compact_fence(
+    if line.block_type == BlockType.ALIGN_DIV and _align_div.is_compact_div(
         line,
         is_active=is_active,
         partner_active=align_partner_current,
@@ -690,7 +690,7 @@ def LineView(
         search_hits=search_hits,
         has_secondary_cursor=bool(secondary_cursors),
     ):
-        return _align_fence.render_collapsed_fence(line)
+        return _align_div.render_collapsed_div(line)
 
     # ============ 分隔线 HR（Typora 式 WYSIWYG：浏览态横线，激活态 fall through 显示源码）============
     if line.block_type == BlockType.HR and not is_active:
@@ -1052,11 +1052,11 @@ def LineView(
     if line.segments and line.segments[0].seg_type in PREFIX_SEGTYPES:
         content_start_off = len(line.segments[0].raw)
     # 块级文本对齐容器左侧「对齐槽」：槽宽固定（与 _block_padding 同源），仅对齐块
-    # 首条内容行在槽顶显示轻量对齐图标（align_mark），点击激活紧邻的开头分隔行。
+    # 首条内容行在槽顶显示轻量对齐图标（align_mark），点击激活紧邻的开头标签行。
     gutter_w = align_gutter(line)
     gutter_ctl = None
     if gutter_w > 0:
-        gutter_ctl = _align_fence.render_align_gutter(
+        gutter_ctl = _align_div.render_align_gutter(
             align_mark,
             base,
             line_height,

@@ -402,9 +402,9 @@ class _HtmlRenderer:
     def render_blocks(self, lines: list[str], tight: bool = False) -> str:
         """渲染一组块级行（tight=True 时段落不包裹 `<p>`，用于紧凑列表项）。
 
-        块级文本对齐容器（``::: center ... :::``）在这里转成
-        ``<div style="text-align:...">`` 包裹内部块；嵌套通过冒号数量区分，
-        层级对应嵌套 div（内层 text-align 覆盖外层继承）。
+        块级文本对齐容器（``<div align="…">`` / ``</div>``）在这里输出标准
+        HTML ``<div align="…">`` 包裹内部块；嵌套按标准 div 标签层级，
+        内层 align 覆盖外层继承。
         """
         out: list[str] = []
         index = 0
@@ -415,7 +415,7 @@ class _HtmlRenderer:
             line = lines[index]
             state = align_states[index]
             if state.role == "open":
-                out.append(f'<div style="text-align:{state.align}">\n')
+                out.append(f'<div align="{state.align}">\n')
                 index += 1
                 continue
             if state.role == "close":
@@ -534,7 +534,7 @@ class _HtmlRenderer:
     ) -> tuple[str, int]:
         """引用块：剥离 `>` 前缀后递归渲染，支持惰性续行。
 
-        ``align_states`` 中标记为对齐容器分隔行的行不能被当作引用惰性续行吞掉。
+        ``align_states`` 中标记为对齐容器标签行的行不能被当作引用惰性续行吞掉。
         """
         quote_lines: list[str] = []
         index = start
@@ -629,7 +629,7 @@ class _HtmlRenderer:
     ) -> tuple[str, int]:
         """渲染有序 / 无序列表（含嵌套、松散段落、任务列表）。
 
-        ``align_states`` 中对齐容器分隔行必须终止列表（不能作为列表项续行吞掉）。
+        ``align_states`` 中对齐容器标签行必须终止列表（不能作为列表项续行吞掉）。
         """
         first = _LIST_ITEM_RE.match(lines[start])
         assert first is not None

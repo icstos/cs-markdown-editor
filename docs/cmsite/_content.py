@@ -241,11 +241,11 @@ INLINE_FORMATS: tuple[InlineFormat, ...] = (
     InlineFormat("行内代码", "`code`", "Ctrl+`"),
     InlineFormat("链接", "[文本](url)", "Ctrl+K"),
     InlineFormat("图片", "![alt](url)", "独占一行即成图 · 可指定尺寸"),
-    InlineFormat("图片大小", "![alt|200x100](url)", "宽x高 · 只定宽 / 高按比例 · 可开关"),
+    InlineFormat("图片", "![alt](url) / <img … width height>", "HTML 尺寸 · 拖动缩放 · 预览"),
     InlineFormat("行内公式", "$x^2$", "Ctrl+M"),
     InlineFormat("上标", "^2^", "可与其它语法组合 · 可开关"),
     InlineFormat("下标", "~i~", "可与其它语法组合 · 可开关"),
-    InlineFormat("文本对齐", "::: center … :::", "块级容器 · 冒号数嵌套 · 渲染不占行 · 可开关"),
+    InlineFormat("文本对齐", '<div align="center"> … </div>', "HTML div 容器 · 左/中/右/两端 · 渲染不占行 · 可开关"),
 )
 
 # ---------------------------------------------------------------------------

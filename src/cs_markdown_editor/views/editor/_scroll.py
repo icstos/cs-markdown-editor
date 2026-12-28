@@ -49,7 +49,7 @@ from cs_markdown_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_markdown_editor.views._editor_helpers import (
     _build_highlight_map as _build_highlight_map_impl,
 )
-from cs_markdown_editor.views import _align_fence
+from cs_markdown_editor.views import _align_div
 from cs_markdown_editor.views._editor_helpers import _build_offset_prefix
 from cs_markdown_editor.views.editor._contracts import ScrollEnv
 from cs_markdown_editor.views.pixel_layout import (
@@ -229,20 +229,20 @@ def build_scroll(ctx: ScrollEnv):
         except (AttributeError, RuntimeError):
             pass  # 视口尺寸更新在控件未挂载 / 会话销毁时可能失败；其余异常照常抛出
 
-    def _is_compact_align_fence(li: int) -> bool:
-        """该行是否为收起的对齐容器分隔行（渲染态不占行 → 估算高度 0）。
+    def _is_compact_align_div(li: int) -> bool:
+        """该行是否为收起的对齐容器标签行（渲染态不占行 → 估算高度 0）。
 
         与装配层 `views.editor._render` 跳过行控件的判定同一口径
-        （`_align_fence.is_compact_fence`）：同一行在渲染、行高估算、布局缓存
+        （`_align_div.is_compact_div`）：同一行在渲染、行高估算、布局缓存
         （LineLayoutCache.zero_height）三处必须一致，否则滚动 / 命中错位。
         """
         lines = ctx.document.lines
         if not (0 <= li < len(lines)):
             return False
         line = lines[li]
-        if line.block_type != BlockType.ALIGN_FENCE:
+        if line.block_type != BlockType.ALIGN_DIV:
             return False
-        return _align_fence.is_compact_fence(
+        return _align_div.is_compact_div(
             line,
             is_active=(ctx.cursor_li == li),
             partner_active=(getattr(line, "align_partner", -1) == ctx.cursor_li),
@@ -277,7 +277,7 @@ def build_scroll(ctx: ScrollEnv):
             lines = ctx.document.lines
             if 0 <= li < len(lines) and (
                 _is_fence(lines[li])
-                or lines[li].block_type == BlockType.ALIGN_FENCE
+                or lines[li].block_type == BlockType.ALIGN_DIV
             ):
                 ctx.layout_cache_ref.current = None
 
@@ -294,8 +294,8 @@ def build_scroll(ctx: ScrollEnv):
         if not (0 <= li < len(ctx.document.lines)):
             return ctx.body_font_size * ctx.line_height + 4
         line = ctx.document.lines[li]
-        # 收起的对齐容器分隔行：渲染态不占行（0 高），也不吃实测高度缓存里的旧值
-        if line.block_type == BlockType.ALIGN_FENCE and _is_compact_align_fence(li):
+        # 收起的对齐容器标签行：渲染态不占行（0 高），也不吃实测高度缓存里的旧值
+        if line.block_type == BlockType.ALIGN_DIV and _is_compact_align_div(li):
             return 0.0
         cache = ctx.line_heights_ref.current
         cached = cache.get(li)
@@ -541,7 +541,7 @@ def build_scroll(ctx: ScrollEnv):
                 ctx.line_height,
                 ctx.body_font_size,
                 fence_height=_estimate_line_height,
-                zero_height=_is_compact_align_fence,
+                zero_height=_is_compact_align_div,
             )
         return ctx.layout_cache_ref.current
 

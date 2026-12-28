@@ -71,8 +71,8 @@ def strip_markdown(text: str) -> str:
             # 围栏块：seg.text 已是无围栏标记的纯内容
             plain_lines.append(line.segments[0].text if line.segments else "")
             continue
-        if bt in (BlockType.TOC, BlockType.HR, BlockType.ALIGN_FENCE):
-            # 目录标记 / 分隔线 / 文本对齐容器分隔行：跳过（无可见文本内容）
+        if bt in (BlockType.TOC, BlockType.HR, BlockType.ALIGN_DIV):
+            # 目录标记 / 分隔线 / 文本对齐标签行：跳过（无可见文本内容）
             continue
         if bt == BlockType.TABLE:
             # 表格行：去除 | 分隔符，单元格以 Tab 分隔

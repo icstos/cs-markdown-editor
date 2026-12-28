@@ -263,8 +263,9 @@ def split_seg_for_display(
 def line_alignment(line: Line) -> str:
     """本行生效的块级文本对齐方式（left / center / right / justify）；未对齐返回 ""。
 
-    值由块级容器语法（``::: center ... :::``）经 ``parser.block.apply_text_align_context``
-    整篇解析后写入 ``line.text_align``；围栏分隔行恒为 ""。
+    值由块级 HTML 容器语法（``<div align="…">`` / ``</div>``）经
+    ``parser.block.apply_text_align_context`` 整篇解析后写入 ``line.text_align``；
+    对齐标签行恒为 ""。
     """
     return getattr(line, "text_align", "") or ""
 

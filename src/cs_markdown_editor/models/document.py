@@ -44,7 +44,7 @@ class SegType(StrEnum):
     HIGHLIGHT = "highlight"  # ==高亮==
     SUPERSCRIPT = "superscript"  # ^上标^
     SUBSCRIPT = "subscript"  # ~下标~
-    ALIGN_FENCE = "align_fence"  # 块级文本对齐容器分隔行（::: center / :::）
+    ALIGN_DIV = "align_div"  # 块级文本对齐 HTML 标签行（<div align="…"> / </div>）
     INLINE_MATH = "inline_math"  # $...$ 行内公式
 
     # 块级前缀段（也作为 Segment，统一参与"点击即编辑"）
@@ -72,7 +72,7 @@ class BlockType(StrEnum):
     MATH = "math"  # $$...$$ 行间公式
     TOC = "toc"  # [toc] 目录
     FRONTMATTER = "frontmatter"  # YAML 前置元数据 ---...---
-    ALIGN_FENCE = "align_fence"  # 块级文本对齐容器分隔行（可编辑，不是围栏岛）
+    ALIGN_DIV = "align_div"  # 块级文本对齐 HTML 标签行（可编辑，不是围栏岛）
     BLANK = "blank"
 
 
@@ -137,19 +137,18 @@ class Line:
     ordered: bool = False
     task: bool = False
     checked: bool = False
-    # ---- 块级文本对齐（::: center 容器）上下文，由解析器 / 编辑器现算 ----
+    # ---- 块级文本对齐（<div align="…"> 容器）上下文，由解析器 / 编辑器现算 ----
     # text_align：本行（内容行）生效的对齐方式（left/center/right/justify），""=未对齐；
-    # align_role / align_kind / align_colons：围栏分隔行（open/close）的标记信息。
+    # align_role / align_kind：对齐标签行（open/close）的角色与对齐方式。
     # 这些字段不参与相等比较（上下文随文档其它行变化，不应影响行自身身份判断）。
     text_align: str = field(default="", compare=False)
     align_role: str = field(default="", compare=False)
     align_kind: str = field(default="", compare=False)
-    align_colons: int = field(default=0, compare=False)
-    # 对齐容器「空容器」：成对的开头 / 闭合分隔行紧邻（中间没有任何内容行）。
+    # 对齐容器「空容器」：成对的开头 / 闭合标签行紧邻（中间没有任何内容行）。
     # 空容器在渲染态不收起（显示源码行），否则块消失、用户无从发现。
     align_empty: bool = field(default=False, compare=False)
-    # 配对分隔行下标（开头行 → 闭合行；闭合行 → 开头行；其余 -1）。
-    # 光标进入任一分隔行时，配对的另一行一并展开显示源码（容器语法成对完整可见）。
+    # 配对标签行下标（开头行 → 闭合行；闭合行 → 开头行；其余 -1）。
+    # 光标进入任一标签行时，配对的另一行一并展开显示源码（容器语法成对完整可见）。
     align_partner: int = field(default=-1, compare=False)
     uid: int = field(default_factory=lambda: next(_LINE_UIDS), compare=False, repr=False)
 
@@ -252,7 +251,6 @@ def new_line(
     _sa(obj, "text_align", "")
     _sa(obj, "align_role", "")
     _sa(obj, "align_kind", "")
-    _sa(obj, "align_colons", 0)
     _sa(obj, "align_empty", False)
     _sa(obj, "align_partner", -1)
     _sa(obj, "uid", next(_LINE_UIDS))

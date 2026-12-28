@@ -5,6 +5,17 @@
 
 ## [未发布]
 
+### 2026-12-28 重构：自定义文本对齐改用 HTML `<div align="…">` 格式
+
+诉求原文：「彻底重构自定义文本对齐语法的支持，采用HTML的格式（完全去除现有的 :<居左显示的文字<: 形式的对齐）语法相关的内容与解析逻辑，面向开发阶段的代码设计，去除所有为旧版本的兼容、冗余元素。HTML支持逻辑如下：1、HTML标准格式为：<div align="xxx">，对齐能力覆盖 center / left / right 三种，大小写不敏感；当改动到文本对齐方式（比如：选中文本后的弹出的悬浮工具栏）时，配置文本段为HTML格式对齐」
+
+- **语法**：块级对齐容器改为标准 HTML `<div align="left|center|right|justify">` … `</div>`（标签名 / 属性名 / 属性值大小写不敏感，属性值支持双引号 / 单引号 / 无引号）；完全移除旧 `:::` 冒号围栏与更早的 `:<…<:` 行内标记相关解析逻辑；按标准 HTML 标签栈嵌套配对，未配对标签按普通文本保留；围栏代码块 / 公式 / 元数据内不解析。
+- **对齐能力**：保留 `left` / `center` / `right` / `justify` 四种（两端对齐沿用原有字距分摊渲染：非末视觉行按字形均摊额外字距 `letter_spacing_extra`，末行保持左对齐）。
+- **解析 / 模型**：`text_align.py` 重写为 HTML 标签解析（`parse_align_open_tag` / `parse_align_close_tag` / `format_align_open_tag` / `resolve_align_states`）；`BlockType` / `SegType` 改为 `ALIGN_DIV`，移除 `align_colons` 字段；`apply_text_align_context` 整篇刷新内容行 `text_align` 与标签行 `align_role` / `align_kind` / `align_empty` / `align_partner`。
+- **交互**：选区悬浮工具条四个对齐按钮（左 / 右 / 两端 / 居中）；顶层选区包裹为 `<div align="…">` … `</div>`，再次点击取消整块，切换对齐改写开头标签 align 并把闭合标签规范化为 `</div>`；选区跨容器边界安全跳过；快捷键 `Ctrl+Alt+L/R/J/E`。渲染态保留原有交互：标签行不占行、首内容行左侧对齐槽显示轻量图标，点击图标 / 进入标签行成对展开源码，离开收回。
+- **导出**：HTML 导出输出标准 `<div align="…">` 嵌套容器；pandoc 预处理把 HTML 标签改写为 `::: {style="text-align:…"}` / `::: `；关闭 `markdown_text_align` 开关时原样保留字面 HTML；同时移除不再需要的 `-fenced_divs` 禁用逻辑。
+- **测试**：`tests/test_text_align_syntax.py` 重写（56 项）覆盖标签解析 / 大小写 / 嵌套 / 上下文 / 布局（含两端对齐字距）/ 工具条 / 导出；`tests/test_html_image.py` 组合用例同步更新。
+
 ### 2026-12-28 重构：图片尺寸改用 HTML `<img>` 格式 + 完整图片交互
 
 诉求原文：「彻底重构图片扩展语法的支持，采用HTML的格式（完全去除现有的 ![图片大小使用示例|200x100](./images/xx.png)）语法相关的内容与解析逻辑，面向开发阶段的代码设计，去除所有为旧版本的兼容、冗余元素。」

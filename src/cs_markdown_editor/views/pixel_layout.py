@@ -150,7 +150,7 @@ class LineLayoutCache:
         self._content_width = content_width
         self._body_font_size = body_font_size
         self._fence_height = fence_height
-        # zero_height：收起的对齐容器分隔行判定（渲染态不占行 → 布局高度 0）。
+        # zero_height：收起的对齐容器标签行判定（渲染态不占行 → 布局高度 0）。
         # 由持有一条同一判定的调用方（editor._scroll，与行高估算共用）传入。
         self._zero_height = zero_height
 
@@ -172,7 +172,7 @@ class LineLayoutCache:
         is_fence = line.block_type in FENCE_BLOCK_TYPES
         wrap_width = _compute_wrap_width(cw, left_pad)
         if self._zero_height is not None and self._zero_height(li):
-            # 收起的对齐容器分隔行：渲染态不占行（键位 0 高、无视觉行），
+            # 收起的对齐容器标签行：渲染态不占行（键位 0 高、无视觉行），
             # 命中 / 滚动 / 选区 Y 坐标与「该行不存在」等价（落在相邻内容行上）。
             layout = LineLayout(
                 li=li,

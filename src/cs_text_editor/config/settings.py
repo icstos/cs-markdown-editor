@@ -82,7 +82,7 @@ DEFAULT_SETTINGS: Settings = {
     "search_case_sensitive": False,  # 区分大小写
     "search_whole_word": False,    # 查找整个单词（\b 边界）
     "search_regex": False,         # 正则表达式
-    "search_replace_expanded": False,  # 替换栏展开状态（VSCode 风格可折叠，Ctrl+H 切换）
+    "search_replace_expanded": False,  # 替换栏展开状态（VSCode 风格可折叠，Ctrl+Shift+H 切换）
     # ============ 会话恢复（关闭时记住，启动时恢复）============
     # 开启时：窗口关闭（含失焦/退出）把「文件标签、拆分布局、视野中文档的滚动
     # 位置」写成 session.json，下次启动据此恢复标签/拆分/滚动；打开的文件夹由本

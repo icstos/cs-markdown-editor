@@ -99,7 +99,8 @@ _GLOBAL_ACTIONS: tuple[tuple[str, str, str], ...] = (
     ("focus_mode", "ctrl+shift+k", "cb"),
     ("toggle_raw", "ctrl+/", "raw"),
     ("focus_search", "ctrl+f", "cb"),
-    ("toggle_replace_bar", "ctrl+h", "cb"),
+    ("doc_replace", "ctrl+h", "cb"),
+    ("toggle_replace_bar", "ctrl+shift+h", "cb"),
     ("replace_current", "alt+enter", "cb"),
     ("replace_all", "ctrl+alt+enter", "cb"),
     # 源代码管理面板（VSCode workbench.view.scm 的 Ctrl+Shift+G）
@@ -482,6 +483,13 @@ class KeyDispatcher:
                 fn()
             return True
 
+        # Ctrl+H：在当前文档的搜索浮层中展开替换栏（独立于侧边栏全局替换）。
+        if matches(combo, browse_sc.get("doc_replace", "ctrl+h")):
+            fn = cb.get("doc_replace") or cb.get("doc_search_replace") or cb.get("doc_search_open")
+            if fn is not None:
+                fn()
+            return True
+
         # Ctrl+Shift+F：侧边栏文件夹全局搜索（App 侧 global_search 负责展开侧边栏
         # + 切搜索面板 + 开启文件夹范围 + 聚焦输入框）。该分支必须在动作表之前：
         # 否则会被表内 focus_search 抢先命中同一按键。
@@ -849,11 +857,16 @@ class KeyDispatcher:
             if fn is not None:
                 fn()
             return
-        # Ctrl+F / Ctrl+Shift+F 的浮层优先分支：必须早于动作表，否则会被表内
-        # focus_search 抢先命中。浮层自身的输入框也在外来输入域内，
+        # Ctrl+F / Ctrl+H / Ctrl+Shift+F 的浮层优先分支：必须早于动作表，否则会被表内
+        # focus_search / doc_replace 抢先命中。浮层自身的输入框也在外来输入域内，
         # 因此这里必须与编辑器内路径保持同样的优先级。
         if matches(combo, browse_sc.get("focus_search", "ctrl+f")):
             fn = cb.get("doc_search_open") or cb.get("focus_search")
+            if fn is not None:
+                fn()
+            return
+        if matches(combo, browse_sc.get("doc_replace", "ctrl+h")):
+            fn = cb.get("doc_replace") or cb.get("doc_search_replace") or cb.get("doc_search_open")
             if fn is not None:
                 fn()
             return

@@ -6,7 +6,7 @@
 - HTML 导出：==高亮== 输出 <mark> 标签
 - 组合格式：**==加粗高亮==** / *==斜体高亮==* marks 正确累加
 - 渲染样式：segment_style 返回含 bgcolor 的 TextStyle
-- 快捷键：format_highlight 默认 Ctrl+Shift+H（非 Ctrl+U，避免与下划线语义冲突）
+- 快捷键：format_highlight 默认 Ctrl+Alt+H（非 Ctrl+U 避免下划线语义冲突；Ctrl+Shift+H 让位给全局替换）
 - toggle 包裹/取消：apply_inline_format 对选区包裹 ==，再次按下取消
 - 工具栏 tooltip：动态读取快捷键显示
 """
@@ -173,9 +173,9 @@ def _make_mgr() -> ShortcutManager:
 
 
 def test_highlight_shortcut_default():
-    """format_highlight 默认快捷键为 Ctrl+Shift+H（Highlight 语义清晰）。"""
+    """format_highlight 默认快捷键为 Ctrl+Alt+H（Ctrl+Shift+H 让位给全局替换）。"""
     mgr = _make_mgr()
-    assert mgr.shortcut("edit", "format_highlight") == "ctrl+shift+h"
+    assert mgr.shortcut("edit", "format_highlight") == "ctrl+alt+h"
 
 
 def test_highlight_shortcut_not_ctrl_u():
@@ -185,10 +185,11 @@ def test_highlight_shortcut_not_ctrl_u():
 
 
 def test_highlight_in_inline_format_combos():
-    """inline_format_combos 映射含 ctrl+shift+h → highlight。"""
+    """inline_format_combos 映射含 ctrl+alt+h → highlight，且不再占用 ctrl+shift+h。"""
     mgr = _make_mgr()
     combos = mgr.inline_format_combos()
-    assert combos.get("ctrl+shift+h") == "highlight"
+    assert combos.get("ctrl+alt+h") == "highlight"
+    assert "ctrl+shift+h" not in combos
 
 
 def test_highlight_shortcut_no_conflict():

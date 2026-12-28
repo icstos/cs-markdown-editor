@@ -1540,7 +1540,7 @@ def _render_search_panel(
     - search_results：当前文档结果 [(li, [(s,e),...]), ...]
     - cross_results：跨文件分组 [(path, name, [(li, [(s,e),...]), ...]), ...]
     - regex_invalid：正则编译失败时显示错误提示
-    - replace_expanded：替换栏展开状态（VSCode 风格 Ctrl+H 切换）
+    - replace_expanded：替换栏展开状态（VSCode 风格 Ctrl+Shift+H 切换）
     - current_match_idx/total_matches：当前匹配索引/总数（"X / Y" 显示）
     - native_ref：外部输入焦点域 ref（搜索/替换输入框挂 on_focus/on_blur 跟踪）
     """
@@ -1554,7 +1554,7 @@ def _render_search_panel(
         controls=[
             _compact_btn(
                 _chevron,
-                "展开/收起替换栏 (Ctrl+H)",
+                "展开/收起替换栏 (Ctrl+Shift+H)",
                 lambda e: _on_toggle_replace(not replace_expanded),
                 c,
                 icon_size=16,

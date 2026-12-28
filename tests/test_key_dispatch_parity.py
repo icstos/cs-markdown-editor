@@ -186,7 +186,8 @@ PARITY_CASES = [
     (evt("k", ctrl=True, shift=True), "focus_mode"),
     (evt("z", alt=True), "toggle_word_wrap"),
     (evt("f", ctrl=True), "focus_search"),
-    (evt("h", ctrl=True), "toggle_replace_bar"),
+    (evt("h", ctrl=True), "doc_replace"),
+    (evt("h", ctrl=True, shift=True), "toggle_replace_bar"),
     (evt("enter", alt=True), "replace_current"),
     (evt("enter", ctrl=True, alt=True), "replace_all"),
 ]

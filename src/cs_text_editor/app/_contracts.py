@@ -340,6 +340,7 @@ class KeyboardEnv(Protocol):
     on_capture: Callable[..., Any]
     open_doc: Callable[..., Any]
     open_doc_search: Callable[..., Any]
+    open_doc_search_replace: Callable[..., Any]
     open_folder: Callable[..., Any]
     open_settings: Callable[..., Any]
     page_ref: ui.Ref

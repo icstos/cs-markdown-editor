@@ -1,4 +1,4 @@
-"""侧边栏搜索唤起（Ctrl+Shift+F / Ctrl+F / Ctrl+H）的端到端回归测试。
+"""侧边栏搜索唤起（Ctrl+Shift+F / Ctrl+Shift+H）与文档浮层（Ctrl+F / Ctrl+H）的端到端回归测试。
 
 背景（本轮修复的真实缺陷）：
 ``build_settings_controller.update_setting`` 原以 ``settings_ref.current`` 为基准
@@ -122,25 +122,60 @@ def test_ctrl_shift_f_refocuses_when_already_open(app_harness, monkeypatch):
     assert len(focused) == 2, "重复触发必须再次聚焦（而非被去重吞掉）"
 
 
+def floating_overlay(h: RenderHarness):
+    """当前渲染中的 FloatingSearch 组件（文档内搜索 / 替换浮层）。"""
+    from tests._flet_internals import Component
+
+    return next(
+        n
+        for n in walk(h.tree)
+        if isinstance(n, Component) and n.fn.__name__ == "FloatingSearch"
+    )
+
+
 def test_ctrl_f_keeps_document_overlay_and_leaves_sidebar_alone(app_harness):
     """Ctrl+F 是文档内浮层搜索：不写设置、不改侧边栏面板（与 Ctrl+Shift+F 分流）。"""
     before = read_settings()
     press(app_harness, "F", ctrl=True)
     assert read_settings() == before
 
-    from tests._flet_internals import Component
-
-    overlay = next(
-        n for n in walk(app_harness.tree)
-        if isinstance(n, Component) and n.fn.__name__ == "FloatingSearch"
-    )
+    overlay = floating_overlay(app_harness)
     assert overlay.kwargs["open"] is True
+    assert overlay.kwargs["replace_open"] is False
 
 
-def test_ctrl_h_opens_sidebar_search_with_replace_bar(app_harness):
-    """Ctrl+H 同样连写 3 个键（含 replace_expanded 翻转），验证多写合成。"""
-    before = read_settings().get("search_replace_expanded", False)
+def test_ctrl_h_opens_document_replace_overlay(app_harness):
+    """Ctrl+H 在当前文档浮层展开替换行：不写设置、不触碰侧边栏。"""
+    before = read_settings()
     press(app_harness, "H", ctrl=True)
+    assert read_settings() == before
+
+    overlay = floating_overlay(app_harness)
+    assert overlay.kwargs["open"] is True
+    assert overlay.kwargs["replace_open"] is True
+    assert overlay.kwargs["focus_target"] == "search"
+
+    # 浮层已打开时再按 Ctrl+H：聚焦替换输入框
+    press(app_harness, "H", ctrl=True)
+    overlay = floating_overlay(app_harness)
+    assert overlay.kwargs["replace_open"] is True
+    assert overlay.kwargs["focus_target"] == "replace"
+
+
+def test_ctrl_f_collapses_replace_row(app_harness):
+    """Ctrl+H 展开替换行后按 Ctrl+F：回到纯搜索态并聚焦搜索框。"""
+    press(app_harness, "H", ctrl=True)
+    press(app_harness, "F", ctrl=True)
+    overlay = floating_overlay(app_harness)
+    assert overlay.kwargs["open"] is True
+    assert overlay.kwargs["replace_open"] is False
+    assert overlay.kwargs["focus_target"] == "search"
+
+
+def test_ctrl_shift_h_opens_sidebar_search_with_replace_bar(app_harness):
+    """Ctrl+Shift+H 同样连写 3 个键（含 replace_expanded 翻转），验证多写合成。"""
+    before = read_settings().get("search_replace_expanded", False)
+    press(app_harness, "H", ctrl=True, shift=True)
 
     props = sidebar_props(app_harness)
     assert props["sidebar_open"] is True

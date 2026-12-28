@@ -238,7 +238,7 @@ INLINE_FORMATS: tuple[InlineFormat, ...] = (
     InlineFormat("加粗", "**文本**", "Ctrl+B"),
     InlineFormat("斜体", "*文本*", "Ctrl+I"),
     InlineFormat("删除线", "~~文本~~", "Ctrl+D"),
-    InlineFormat("高亮", "==文本==", "Ctrl+Shift+H"),
+    InlineFormat("高亮", "==文本==", "Ctrl+Alt+H"),
     InlineFormat("行内代码", "`code`", "Ctrl+`"),
     InlineFormat("链接", "[文本](url)", "Ctrl+K"),
     InlineFormat("图片", "![alt](url) / <img … width height>", "HTML 尺寸 · 拖动缩放 · 预览"),

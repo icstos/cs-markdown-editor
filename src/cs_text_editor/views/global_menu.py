@@ -281,9 +281,10 @@ def GlobalMenu(
         _separator(c),
         _menu_item("全选", "Ctrl+A", on_click=lambda e: _do_editor("select_all"), c=c),
         _menu_item("格式化文档", "Shift+Alt+F", on_click=lambda e: _do_editor("format_document"), c=c),
-        _menu_item("查找", "Ctrl+F", on_click=_app_call("focus_search"), c=c),
-        _menu_item("替换", "Ctrl+H", on_click=_app_call("toggle_replace_bar"), c=c),
-        _menu_item("全局查找", "Ctrl+Shift+F", on_click=_app_call("focus_search"), c=c),
+        _menu_item("查找", "Ctrl+F", on_click=_app_call("open_doc_search"), c=c),
+        _menu_item("替换", "Ctrl+H", on_click=_app_call("open_doc_search_replace"), c=c),
+        _menu_item("全局查找", "Ctrl+Shift+F", on_click=_app_call("global_search"), c=c),
+        _menu_item("全局替换", "Ctrl+Shift+H", on_click=_app_call("toggle_replace_bar"), c=c),
     ]
 
     # ============ 段落菜单 ============
@@ -314,7 +315,7 @@ def GlobalMenu(
         _menu_item("粗体", "Ctrl+B", on_click=lambda e: _do_editor("apply_inline_format", "bold"), c=c),
         _menu_item("斜体", "Ctrl+I", on_click=lambda e: _do_editor("apply_inline_format", "italic"), c=c),
         _menu_item("下划线", "Ctrl+U", disabled=True, c=c),
-        _menu_item("高亮", "Ctrl+Shift+H", on_click=lambda e: _do_editor("apply_inline_format", "highlight"), c=c),
+        _menu_item("高亮", "Ctrl+Alt+H", on_click=lambda e: _do_editor("apply_inline_format", "highlight"), c=c),
         _separator(c),
         _menu_item("行内代码", "Ctrl+`", on_click=lambda e: _do_editor("apply_inline_format", "code"), c=c),
         _menu_item("行内公式", "Ctrl+Shift+M", on_click=lambda e: _do_editor("apply_inline_format", "inline_math"), c=c),

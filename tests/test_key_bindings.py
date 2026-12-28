@@ -221,6 +221,7 @@ def make_dispatcher(
         "toggle_split_editor": make_cb("toggle_split_editor"),
         "focus_mode": make_cb("focus_mode"),
         "focus_search": make_cb("focus_search"),
+        "doc_replace": make_cb("doc_replace"),
         "toggle_replace_bar": make_cb("toggle_replace_bar"),
         "replace_current": make_cb("replace_current"),
         "replace_all": make_cb("replace_all"),
@@ -561,22 +562,43 @@ def test_ctrl_f_focus_search_edit_mode():
     assert "focus_search" in app_calls
 
 
-def test_ctrl_h_toggle_replace_bar_browse_mode():
-    """Ctrl+H 浏览态：展开/收起替换栏。"""
+def test_ctrl_h_doc_replace_browse_mode():
+    """Ctrl+H 浏览态：唤起文档内替换（浮层替换行）。"""
     app_calls: list = []
     d, app_calls, _ = make_dispatcher(None, app_calls)
     d.handle(evt("h", ctrl=True))
-    assert "toggle_replace_bar" in app_calls
+    assert "doc_replace" in app_calls
 
 
-def test_ctrl_h_toggle_replace_bar_edit_mode():
-    """Ctrl+H 编辑态：两层均生效。"""
+def test_ctrl_h_doc_replace_edit_mode():
+    """Ctrl+H 编辑态：两层均生效（不触发高亮/替换条）。"""
     app_calls: list = []
     calls: list = []
     actions = make_actions(calls, cursor_li=0)
     d, app_calls, _ = make_dispatcher(actions, app_calls)
     d.handle(evt("h", ctrl=True))
+    assert "doc_replace" in app_calls
+    assert "toggle_replace_bar" not in app_calls
+    assert "apply_inline_format" not in calls
+
+
+def test_ctrl_shift_h_toggle_replace_bar_browse_mode():
+    """Ctrl+Shift+H 浏览态：展开/收起侧边栏全局替换栏。"""
+    app_calls: list = []
+    d, app_calls, _ = make_dispatcher(None, app_calls)
+    d.handle(evt("h", ctrl=True, shift=True))
     assert "toggle_replace_bar" in app_calls
+
+
+def test_ctrl_shift_h_toggle_replace_bar_edit_mode():
+    """Ctrl+Shift+H 编辑态：两层均生效（不再与高亮快捷键冲突）。"""
+    app_calls: list = []
+    calls: list = []
+    actions = make_actions(calls, cursor_li=0)
+    d, app_calls, _ = make_dispatcher(actions, app_calls)
+    d.handle(evt("h", ctrl=True, shift=True))
+    assert "toggle_replace_bar" in app_calls
+    assert "apply_inline_format" not in calls
 
 
 def test_alt_enter_replace_current_browse_mode():
@@ -1215,6 +1237,7 @@ def _overlay_dispatcher(app_calls: list):
 
     cb = {
         "doc_search_open": rec("doc_search_open"),
+        "doc_replace": rec("doc_replace"),
         "doc_search_close": rec("doc_search_close"),
         "doc_search_next": rec("doc_search_next"),
         "doc_search_prev": rec("doc_search_prev"),
@@ -1302,6 +1325,15 @@ def test_ctrl_f_routes_doc_search_when_available():
     d.handle(evt("f", ctrl=True))
     assert "doc_search_open" in app_calls
     assert "focus_search" not in app_calls
+
+
+def test_ctrl_h_routes_doc_replace_when_available():
+    """Ctrl+H：唤起文档内替换浮层（不切侧边栏全局替换）。"""
+    app_calls: list = []
+    d, app_calls, _ = _overlay_dispatcher(app_calls)
+    d.handle(evt("h", ctrl=True))
+    assert "doc_replace" in app_calls
+    assert "toggle_replace_bar" not in app_calls
 
 
 def test_ctrl_shift_f_routes_global_search_when_available():

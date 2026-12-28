@@ -84,8 +84,10 @@ def build_keyboard(ctx: KeyboardEnv):
             # 聚焦模式属视图范畴，必须经 app 层桥接：焦点在原生输入框时
             # dispatcher 拿不到 EditorActions，缺失此键会让 Ctrl+Shift+K 静默失效。
             "focus_mode": ctx.focus_mode,
-            # 文档内搜索浮层（Ctrl+F）与侧边栏全局文件夹搜索（Ctrl+Shift+F）
+            # 文档内搜索浮层（Ctrl+F）与文档内替换（Ctrl+H）、侧边栏全局搜索（Ctrl+Shift+F）
             "doc_search_open": ctx.open_doc_search,
+            "doc_replace": ctx.open_doc_search_replace,
+            "doc_search_replace": ctx.open_doc_search_replace,
             "doc_search_close": ctx.close_doc_search,
             "doc_search_next": ctx.doc_search_next,
             "doc_search_prev": ctx.doc_search_prev,

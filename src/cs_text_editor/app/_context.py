@@ -312,13 +312,20 @@ class AppContext:
     doc_search_matches_ref: Any = field(default=None)  # ft.Ref[list]
     doc_search_active_ref: Any = field(default=None)  # ft.Ref[int]
     doc_search_focus_seq: int = field(default=0)
+    doc_search_replace_open: bool = field(default=False)
+    doc_search_replace_text: str = field(default="")
+    doc_search_focus_target: str = field(default="search")
     set_doc_search_query: Callable = field(default=lambda *a: None)
     set_doc_search_case: Callable = field(default=lambda *a: None)
     set_doc_search_regex: Callable = field(default=lambda *a: None)
+    set_doc_search_replace_text: Callable = field(default=lambda *a: None)
     open_doc_search: Callable = field(default=lambda: None)
+    open_doc_search_replace: Callable = field(default=lambda: None)
     close_doc_search: Callable = field(default=lambda: None)
     doc_search_next: Callable = field(default=lambda: None)
     doc_search_prev: Callable = field(default=lambda: None)
+    doc_search_replace_current: Callable = field(default=lambda: None)
+    doc_search_replace_all: Callable = field(default=lambda: None)
     global_search: Callable = field(default=lambda: None)
 
     # 非 md 文件用系统默认程序打开（资源管理器双击直觉）

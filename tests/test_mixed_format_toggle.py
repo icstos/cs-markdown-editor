@@ -80,7 +80,7 @@ def test_single_italic_unwrap():
 
 
 def test_single_highlight_unwrap():
-    """`==高亮==` 选中内容按 Ctrl+H → `高亮`（取消高亮）。"""
+    """`==高亮==` 选中内容按 Ctrl+Alt+H → `高亮`（取消高亮）。"""
     new_raw, _ = _toggle("==高亮==", 2, 4, "highlight")
     assert new_raw == "高亮"
 
@@ -157,7 +157,7 @@ def test_triple_unwrap_bold():
 
 
 def test_triple_unwrap_highlight():
-    """`==**~~三重~~**==` 按 Ctrl+H → `**~~三重~~**`（移除高亮层）。"""
+    """`==**~~三重~~**==` 按 Ctrl+Alt+H → `**~~三重~~**`（移除高亮层）。"""
     new_raw, _ = _toggle("==**~~三重~~**==", 6, 8, "highlight")
     assert new_raw == "**~~三重~~**"
 

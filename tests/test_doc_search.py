@@ -10,7 +10,11 @@ from ui import ft
 
 import cs_text_editor.parser as parser
 from cs_text_editor.views._spans import decorate_search_hits
-from cs_text_editor.views.doc_search import compute_doc_matches
+from cs_text_editor.views.doc_search import (
+    build_doc_replacements,
+    compute_doc_matches,
+    expand_doc_match,
+)
 
 
 def _span(text: str) -> ft.TextSpan:
@@ -70,3 +74,54 @@ def test_decorate_empty_or_zero_width_safe():
     )
     assert "".join(s.text for s in out2) == "abc"
     assert all(s.style.bgcolor is None for s in out2)
+
+
+# ---------------- 文档内替换计算（纯函数） ----------------
+
+
+def test_expand_doc_match_literal_is_verbatim():
+    doc = parser.parse_markdown("hello world")
+    assert expand_doc_match(doc, 0, 0, 5, "hello", "$1", False, False) == "$1"
+
+
+def test_expand_doc_match_regex_backrefs():
+    doc = parser.parse_markdown("foo123bar")
+    # 同时支持 VSCode $1 与 Python \\1 写法
+    assert expand_doc_match(doc, 0, 0, 9, r"foo(\d+)bar", "[$1]", False, True) == "[123]"
+    assert expand_doc_match(doc, 0, 0, 9, r"foo(\d+)bar", r"[\1]", False, True) == "[123]"
+
+
+def test_expand_doc_match_fallback_on_invalid_target():
+    doc = parser.parse_markdown("hello")
+    assert expand_doc_match(doc, 99, 0, 5, "hello", "X", False, True) == "X"
+    assert expand_doc_match(None, 0, 0, 5, "hello", "X", False, True) == "X"
+    # 正则非法 / 找不到对应 Match：回退原文替换文本
+    assert expand_doc_match(doc, 0, 0, 5, "[", "X", False, True) == "X"
+    assert expand_doc_match(doc, 0, 1, 3, "hello", "X", False, True) == "X"
+
+
+def test_build_doc_replacements_groups_and_expands():
+    doc = parser.parse_markdown("foo123bar foo456bar\nplain\nfoo789bar")
+    matches = compute_doc_matches(doc, r"foo(\d+)bar", False, True)
+    reps = build_doc_replacements(doc, matches, r"foo(\d+)bar", "<$1>", False, True)
+    assert reps == [
+        (0, [(0, 9, "<123>"), (10, 19, "<456>")]),
+        (2, [(0, 9, "<789>")]),
+    ]
+
+
+def test_build_doc_replacements_literal_and_empty():
+    doc = parser.parse_markdown("abc abc")
+    matches = compute_doc_matches(doc, "abc", False, False)
+    reps = build_doc_replacements(doc, matches, "abc", "XYZ", False, False)
+    assert reps == [(0, [(0, 3, "XYZ"), (4, 7, "XYZ")])]
+    assert build_doc_replacements(doc, [], "abc", "XYZ", False, False) == []
+    assert build_doc_replacements(None, matches, "abc", "XYZ", False, False) == []
+
+
+def test_build_doc_replacements_skips_invalid_line():
+    doc = parser.parse_markdown("foo")
+    reps = build_doc_replacements(
+        doc, [(0, 0, 3), (99, 0, 1)], "foo", "bar", False, False
+    )
+    assert reps == [(0, [(0, 3, "bar")])]

@@ -131,6 +131,12 @@ def _attach_doc_search_overlay(content: ui.Control, ctx) -> ui.Control:
         on_next=ctx.doc_search_next,
         on_close=ctx.close_doc_search,
         focus_seq=ctx.doc_search_focus_seq,
+        replace_open=ctx.doc_search_replace_open,
+        replace_text=ctx.doc_search_replace_text,
+        set_replace_text=ctx.set_doc_search_replace_text,
+        on_replace_current=ctx.doc_search_replace_current,
+        on_replace_all=ctx.doc_search_replace_all,
+        focus_target=ctx.doc_search_focus_target,
         native_input_ref=ctx.native_input_ref,
         theme_mode=ctx.theme_mode,
     )

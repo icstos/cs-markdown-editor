@@ -130,7 +130,7 @@ def test_inline_format_combos_default():
     combos = mgr.inline_format_combos()
     assert combos["ctrl+b"] == "bold"
     assert combos["ctrl+i"] == "italic"
-    assert combos["ctrl+shift+h"] == "highlight"
+    assert combos["ctrl+alt+h"] == "highlight"
     assert combos["ctrl+`"] == "code"
     assert combos["ctrl+k"] == "link"
     assert combos["ctrl+m"] == "inline_math"

@@ -5,6 +5,14 @@
 
 ## [未发布]
 
+### 2026-12-28 新增：文档内文本替换（Ctrl+H）与全局替换分流（Ctrl+Shift+H）
+
+- **文档内替换浮层（Ctrl+H）**：`views/floating_search.py::FloatingSearch` 新增可展开的替换行（替换输入框 + 替换当前 / 全部替换紧凑按钮，`replace_open` / `replace_text` / `focus_target` 受控 props）；Ctrl+H 打开浮层并展开替换行（未打开时聚焦搜索框，已打开时聚焦替换框，Ctrl+F 回到纯搜索态）。
+- **替换计算纯函数**：`views/doc_search.py` 新增 `expand_doc_match` / `build_doc_replacements`（正则模式同时支持 `$N` 与 `\1` 反向引用，非法匹配回退字面量），与编辑器替换闭包 `views/editor/_replace.py` 的 `replace_match_in_doc` / `replace_all_in_doc` 对接；App 经 `get_active_nav()` 路由到焦点视口（单编辑器 / 拆分 / diff 统一），`doc_search_revision` 信号保证替换后浮层计数与高亮即时刷新。
+- **快捷键分流与冲突处理**：新动作 `doc_replace` 默认 `Ctrl+H`（文档内替换），`toggle_replace_bar` 默认改为 `Ctrl+Shift+H`（侧边栏全局搜索替换栏，与 `Ctrl+Shift+F` 成对）；`replace_current`（Alt+Enter）/ `replace_all`（Ctrl+Alt+Enter）在浮层替换行展开时优先作用于文档，否则回退侧边栏替换面板。原 `format_highlight`（`==高亮==`）默认键位由 `Ctrl+Shift+H` 让位并调整为 `Ctrl+Alt+H`（菜单 / 文档同步）。
+- **菜单与文案**：`views/global_menu.py` 编辑菜单区分「查找 Ctrl+F / 替换 Ctrl+H / 全局查找 Ctrl+Shift+F / 全局替换 Ctrl+Shift+H」；侧边栏替换栏 tooltip、设置注释、README 快捷键表同步更新。
+- **测试**：新增 `tests/test_doc_replace_overlay.py`（真实 App 端到端：单次替换 / Alt+Enter / 全部替换 / 单次撤销还原 / 正则反向引用 / 无匹配无副作用）、`tests/test_doc_search.py` 新增替换计算纯函数用例；更新快捷键、高亮、侧边栏聚焦与分发一致性用例；`ruff check` 通过。
+
 ### 2026-12-28 新增：日期 / 日期时间底色独立开关（设置 → 编辑 → 日期底色）
 
 - **设置项**：`config/settings.py::DEFAULT_SETTINGS` 新增 `date_highlight` / `datetime_highlight`（默认开启）；键名映射唯一真相为 `utils.date_syntax.DATE_HIGHLIGHT_SETTING_KEYS`，设置面板「日期底色」卡片提供两个独立开关（含 `2026-12-27` / `2026-12-27 14:58:42` 示例说明），旧 `settings.json` 缺键自动补默认值。

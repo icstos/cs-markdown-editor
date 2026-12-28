@@ -64,7 +64,11 @@ from cs_text_editor.styles import get_colors
 from cs_text_editor.utils import diagnostics
 from cs_text_editor.utils.log import apply_settings_level
 from cs_text_editor.views.diff_view import compute_changed_ranges, compute_diff_for_editors
-from cs_text_editor.views.doc_search import compute_doc_matches
+from cs_text_editor.views.doc_search import (
+    build_doc_replacements,
+    compute_doc_matches,
+    expand_doc_match,
+)
 from cs_text_editor.views.outline_panel import OutlineFocus
 from cs_text_editor.views.status_bar import StatusNotice, _compute_counts
 
@@ -142,7 +146,28 @@ def App():
     doc_search_active, set_doc_search_active = ui.use_state(-1)
     doc_search_active_ref = ui.use_ref(-1)
     doc_search_active_ref.current = doc_search_active
-    # Ctrl+F 每次唤起递增 focus_seq：FloatingSearch use_effect 聚焦其输入框
+    # 文档内替换（Ctrl+H 展开浮层替换行）：replace_open 控制替换行可见性，
+    # focus_target 决定 focus_seq 递增时聚焦搜索框还是替换框。
+    doc_search_replace_open, set_doc_search_replace_open = ui.use_state(False)
+    doc_search_replace_open_ref = ui.use_ref(False)
+    doc_search_replace_open_ref.current = doc_search_replace_open
+    doc_search_replace_text, set_doc_search_replace_text = ui.use_state("")
+    doc_search_focus_target, set_doc_search_focus_target = ui.use_state("search")
+    # 控制器闭包读取最新输入值（避免捕获过期渲染快照）。
+    doc_search_query_ref = ui.use_ref("")
+    doc_search_query_ref.current = doc_search_query
+    doc_search_case_ref = ui.use_ref(False)
+    doc_search_case_ref.current = doc_search_case
+    doc_search_regex_ref = ui.use_ref(False)
+    doc_search_regex_ref.current = doc_search_regex
+    doc_search_replace_text_ref = ui.use_ref("")
+    doc_search_replace_text_ref.current = doc_search_replace_text
+    # 替换后强制刷新信号：替换改了 document 行内容但文档 dirty 已为 True 时不会
+    # 再触发 App 重渲染，递增该版本号确保浮层计数 / 高亮匹配即时重算。
+    doc_search_revision, set_doc_search_revision = ui.use_state(0)
+    doc_search_revision_ref = ui.use_ref(0)
+    doc_search_revision_ref.current = doc_search_revision
+    # Ctrl+F / Ctrl+H 每次唤起递增 focus_seq：FloatingSearch use_effect 聚焦输入框
     doc_search_focus_seq_ref = ui.use_ref(0)
     doc_search_focus_seq, set_doc_search_focus_seq = ui.use_state(0)
     # 匹配列表 ref 镜像（稳定闭包读取最新，避免捕获过期渲染快照）
@@ -266,6 +291,9 @@ def App():
     # 搜索/替换快捷键桥接 ref：Sidebar 渲染期写入 {replace_current, replace_all}，
     # App 稳定闭包通过此 ref 调用 Sidebar 最新回调（类似 nav_ref 模式）。
     sidebar_replace_ref = ui.use_ref({})
+    # 文档内替换桥接 ref：渲染期写入 {replace_current, replace_all}，供
+    # KeyDispatcher 的 Alt+Enter / Ctrl+Alt+Enter 在替换行展开时路由到文档浮层。
+    doc_replace_ref = ui.use_ref({})
     # 文件树动作桥接 ref：Sidebar 渲染期写入
     # {request_rename, rename_focused, cancel_rename, clear_focus}，供
     # F2 重命名 / 右键原位重命名 / Esc 取消 / 编辑器聚焦清焦点调用。
@@ -432,9 +460,11 @@ def App():
             else []
         ),
         [doc_search_query, doc_search_case, doc_search_regex,
-         doc_search_open, id(_search_doc), _search_sig],
+         doc_search_open, id(_search_doc), _search_sig, doc_search_revision],
     )
     doc_search_matches_ref.current = doc_search_matches
+    doc_search_doc_ref = ui.use_ref(None)
+    doc_search_doc_ref.current = _search_doc
     _ds_total = len(doc_search_matches)
     _ds_active = doc_search_active if 0 <= doc_search_active < _ds_total else -1
 
@@ -624,9 +654,45 @@ def App():
         li, s, _e = m[idx]
         _ds_jump_to(li, s)
 
+    def _ds_call_replace(li: int, s: int, e: int, new_text: str) -> None:
+        """把单次替换路由到焦点视口的编辑器动作（diff/split/单编辑器统一）。"""
+        nav = ctx.get_active_nav()
+        if nav is not None and nav.current is not None:
+            fn = getattr(nav.current, "replace_match_in_doc", None)
+            if fn is not None:
+                fn(li, s, e, new_text)
+
+    def _ds_call_replace_all(replacements) -> int:
+        """把批量替换路由到焦点视口的编辑器动作，返回实际替换条数。"""
+        nav = ctx.get_active_nav()
+        if nav is not None and nav.current is not None:
+            fn = getattr(nav.current, "replace_all_in_doc", None)
+            if fn is not None:
+                return fn(replacements)
+        return 0
+
     def _ds_open() -> None:
-        """Ctrl+F：唤起浮层文档内搜索并聚焦输入框（不触碰侧边栏）。"""
+        """Ctrl+F：唤起浮层文档内搜索并聚焦搜索框（不触碰侧边栏）。"""
+        set_doc_search_replace_open(False)
+        set_doc_search_focus_target("search")
         set_doc_search_open(True)
+        doc_search_focus_seq_ref.current += 1
+        set_doc_search_focus_seq(doc_search_focus_seq_ref.current)
+        if doc_search_active == -1 and doc_search_matches_ref.current:
+            set_doc_search_active(0)
+            doc_search_active_ref.current = 0
+
+    def _ds_open_replace() -> None:
+        """Ctrl+H：在当前文档的搜索浮层中展开替换行并聚焦输入框。
+
+        浮层未打开时与 Ctrl+F 一样聚焦搜索框（替换行同时可见）；浮层已打开
+        （Ctrl+F 后或已处于替换态）时把焦点移到替换输入框，连续按 Ctrl+H
+        即可在搜索框 / 替换框之间切换。
+        """
+        already_open = bool(doc_search_open_ref.current)
+        set_doc_search_open(True)
+        set_doc_search_replace_open(True)
+        set_doc_search_focus_target("replace" if already_open else "search")
         doc_search_focus_seq_ref.current += 1
         set_doc_search_focus_seq(doc_search_focus_seq_ref.current)
         if doc_search_active == -1 and doc_search_matches_ref.current:
@@ -641,6 +707,8 @@ def App():
         实例），绝不自行调用生成悬空协程。
         """
         set_doc_search_open(False)
+        set_doc_search_replace_open(False)
+        set_doc_search_focus_target("search")
         set_doc_search_active(-1)
         doc_search_active_ref.current = -1
         # 搜索浮层输入框卸载可能不发 on_blur：清外部输入域 token，焦点交还编辑器
@@ -654,6 +722,58 @@ def App():
                 if page is not None:
                     with contextlib.suppress(Exception):
                         page.run_task(fn)
+
+    def _ds_replace_current() -> None:
+        """替换当前匹配（Alt+Enter / 替换行按钮）。
+
+        替换后匹配列表重算，当前索引保留 → 自然落到下一个匹配（列表缩短时同
+        索引即下一条；到末尾由归一化 effect 落到合法值）。
+        """
+        doc = doc_search_doc_ref.current
+        matches = doc_search_matches_ref.current
+        if doc is None or not matches:
+            return
+        idx = doc_search_active_ref.current
+        if not (0 <= idx < len(matches)):
+            idx = 0
+        li, s, e = matches[idx]
+        new_text = expand_doc_match(
+            doc,
+            li,
+            s,
+            e,
+            doc_search_query_ref.current,
+            doc_search_replace_text_ref.current,
+            doc_search_case_ref.current,
+            doc_search_regex_ref.current,
+        )
+        _ds_call_replace(li, s, e, new_text)
+        if doc_search_active_ref.current != idx:
+            doc_search_active_ref.current = idx
+            set_doc_search_active(idx)
+        doc_search_revision_ref.current += 1
+        set_doc_search_revision(doc_search_revision_ref.current)
+
+    def _ds_replace_all() -> None:
+        """全部替换当前文档内所有匹配（Ctrl+Alt+Enter / 替换行按钮）。"""
+        doc = doc_search_doc_ref.current
+        matches = doc_search_matches_ref.current
+        if doc is None or not matches:
+            return
+        replacements = build_doc_replacements(
+            doc,
+            matches,
+            doc_search_query_ref.current,
+            doc_search_replace_text_ref.current,
+            doc_search_case_ref.current,
+            doc_search_regex_ref.current,
+        )
+        if replacements:
+            _ds_call_replace_all(replacements)
+            set_doc_search_active(0)
+            doc_search_active_ref.current = 0
+            doc_search_revision_ref.current += 1
+            set_doc_search_revision(doc_search_revision_ref.current)
 
     def _ds_next() -> None:
         m = doc_search_matches_ref.current
@@ -703,12 +823,23 @@ def App():
     ctx.doc_search_map_version = doc_search_map_version
     ctx.doc_search_matches_ref = doc_search_matches_ref
     ctx.doc_search_active_ref = doc_search_active_ref
+    ctx.doc_search_replace_open = doc_search_replace_open
+    ctx.doc_search_replace_text = doc_search_replace_text
+    ctx.set_doc_search_replace_text = set_doc_search_replace_text
+    ctx.doc_search_focus_target = doc_search_focus_target
     ctx.open_doc_search = _ds_open
+    ctx.open_doc_search_replace = _ds_open_replace
     ctx.close_doc_search = _ds_close
     ctx.doc_search_next = _ds_next
     ctx.doc_search_prev = _ds_prev
+    ctx.doc_search_replace_current = _ds_replace_current
+    ctx.doc_search_replace_all = _ds_replace_all
     ctx.global_search = _ds_global_search
     ctx.native_input_ref = native_input_ref
+    doc_replace_ref.current = {
+        "replace_current": _ds_replace_current,
+        "replace_all": _ds_replace_all,
+    }
 
     # ============ 控制器装配（拓扑序）============
     # 装配顺序：tab_management → file_io_ops → file_dialogs → diff_controller
@@ -823,7 +954,7 @@ def App():
     #                 只读槽位），循环跳过以免覆盖。
     _RENAMED = ['cur_tab']
     _UNSTORED = ['autosave_on_exit', 'bind_keyboard', 'dispatcher']
-    _HAND_WIRED = ('active_index', 'bump_fs_version', 'close_current_tab', 'close_doc_search', 'doc_search_active', 'doc_search_active_ref', 'doc_search_case', 'doc_search_doc', 'doc_search_focus_seq', 'doc_search_map', 'doc_search_map_version', 'doc_search_matches_ref', 'doc_search_next', 'doc_search_open', 'doc_search_open_ref', 'doc_search_prev', 'doc_search_query', 'doc_search_regex', 'doc_search_total', 'focus_search', 'global_search', 'native_input_ref', 'open_doc_search', 'open_external', 'open_file_and_jump', 'page_ref', 'push_cursor_to_status', 'replace_all', 'replace_current', 'schedule_status_count_update', 'set_doc_search_case', 'set_doc_search_query', 'set_doc_search_regex', 'set_status_message', 'toggle_replace_bar')
+    _HAND_WIRED = ('active_index', 'bump_fs_version', 'close_current_tab', 'close_doc_search', 'doc_search_active', 'doc_search_active_ref', 'doc_search_case', 'doc_search_doc', 'doc_search_focus_seq', 'doc_search_focus_target', 'doc_search_map', 'doc_search_map_version', 'doc_search_matches_ref', 'doc_search_next', 'doc_search_open', 'doc_search_open_ref', 'doc_search_prev', 'doc_search_query', 'doc_search_regex', 'doc_search_replace_all', 'doc_search_replace_current', 'doc_search_replace_open', 'doc_search_replace_text', 'doc_search_total', 'focus_search', 'global_search', 'native_input_ref', 'open_doc_search', 'open_doc_search_replace', 'open_external', 'open_file_and_jump', 'page_ref', 'push_cursor_to_status', 'replace_all', 'replace_current', 'schedule_status_count_update', 'set_doc_search_case', 'set_doc_search_query', 'set_doc_search_regex', 'set_doc_search_replace_text', 'set_status_message', 'toggle_replace_bar')
     for _group in (tab_cbs, file_cbs, dialog_cbs, diff_cbs, backup_cbs,
                    settings_cbs, git_cbs, split_cbs, session_cbs, focus_cbs):
         for _slot, _fn in _group.items():
@@ -831,10 +962,10 @@ def App():
                 continue
             setattr(ctx, _slot, _fn)
 
-    # ============ 搜索/替换稳定闭包（KeyDispatcher → App → Sidebar 桥接）============
+    # ============ 搜索/替换稳定闭包（KeyDispatcher → App → Sidebar/Doc 桥接）============
     # 必须在 build_keyboard 之前装配：KeyDispatcher 构造期就把 app_callbacks 的值
-    # 立即取出，装配晚一步会让 Ctrl+H / Alt+Enter 等捕获到 AppContext 默认 no-op，
-    # 表现为「按键完全无反应」且不报错。
+    # 立即取出，装配晚一步会让 Ctrl+Shift+H / Alt+Enter 等捕获到 AppContext 默认
+    # no-op，表现为「按键完全无反应」且不报错。
     # 与 close_current_tab 同模式：use_memo([]) 创建一次，通过 ref 读取最新值。
     # update_setting_ref 在 settings_controller 装配后写入；settings_ref 每渲染同步。
     # Ctrl+F 聚焦：search_focus_seq_ref 持最新序号，set_search_focus_seq 触发渲染。
@@ -866,6 +997,13 @@ def App():
 
     def _make_replace_current():
         def _replace():
+            # 浮层替换行展开时（文档内替换上下文）优先作用于当前文档浮层，
+            # 否则路由到侧边栏替换面板（全局替换）。
+            if doc_search_replace_open_ref.current:
+                fn = doc_replace_ref.current.get("replace_current")
+                if fn is not None:
+                    fn()
+                    return
             actions = sidebar_replace_ref.current
             fn = actions.get("replace_current") if actions else None
             if fn is not None:
@@ -874,6 +1012,11 @@ def App():
 
     def _make_replace_all():
         def _replace():
+            if doc_search_replace_open_ref.current:
+                fn = doc_replace_ref.current.get("replace_all")
+                if fn is not None:
+                    fn()
+                    return
             actions = sidebar_replace_ref.current
             fn = actions.get("replace_all") if actions else None
             if fn is not None:

@@ -5,6 +5,13 @@
 
 ## [未发布]
 
+### 2026-12-28 修复：鼠标拖选涉及代码块等围栏块时 Ctrl+X 剪切 / 删除 / 回车无效
+
+- **根因**：`views/editor/_outward.py` 的 `handle_outward_cut` / `handle_outward_delete` / `handle_outward_enter` 遇选区覆盖围栏块（代码块 / 表格 / 公式 / TOC）时调用 `range_hits_fence` 直接 return，剪切既不复制也不删除；且 `_compute_delete_result` 只按 raw 偏移拼首尾行，会把半截围栏拼进相邻段落。
+- **修复**：删除决策 `_compute_delete_result`（`views/_editor_helpers.py`）改为围栏端点整块吸附（起点 0 / 终点 `len(raw)`），与选区高亮 `_build_highlight_map`、复制 `extract_outward_text` 的整块口径一致；合并行原本是围栏块时由 `_outward.py::_apply_delete_result` 用 `parse_markdown` 重建新行（`reparse_line_atomic` 不会把 CODE/MATH/TABLE 转回普通块），纯文本文档通过 `fence_atomic=False` 保持普通 raw 切片。移除已无用的 `range_hits_fence`。
+- **拖选一致性**：`handle_outward_cut` 复制整块围栏后删除选区（单次历史），删除 / 回车 / 粘贴覆盖围栏块均可用；`select_all`（Ctrl+A）不再跳过首尾围栏块；Tab 缩进 / 行内格式 / 选区工具条维持跳过围栏块的既有行为。
+- **测试**：`tests/test_code_block_selection.py` 改写围栏选区语义为“整块原子删除”，新增删除决策端点吸附 / 始末围栏合并行重建 / 整块删除 / 正反向剪切 / 回车 / Ctrl+A 包含围栏 / 纯文本切片用例；`ruff check .` 与定向测试（264 passed）通过。
+
 ### 2026-12-28 新增：文档内文本替换（Ctrl+H）与全局替换分流（Ctrl+Shift+H）
 
 - **文档内替换浮层（Ctrl+H）**：`views/floating_search.py::FloatingSearch` 新增可展开的替换行（替换输入框 + 替换当前 / 全部替换紧凑按钮，`replace_open` / `replace_text` / `focus_target` 受控 props）；Ctrl+H 打开浮层并展开替换行（未打开时聚焦搜索框，已打开时聚焦替换框，Ctrl+F 回到纯搜索态）。

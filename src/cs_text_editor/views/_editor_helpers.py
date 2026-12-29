@@ -299,21 +299,6 @@ def _select_word_bounds(raw: str, off: int) -> tuple[int, int] | None:
 
 
 # ============ 向外选区高亮映射 ============
-def range_hits_fence(lines: list[Line], li_a: int, li_b: int) -> bool:
-    """选区 [li_a..li_b]（无序，自动归一化）是否覆盖了围栏岛屿。
-
-    为什么要整段检查而不是只看起点：拖选能命中围栏块（`LineLayoutCache.hit_test`
-    把块内任意点折成该行行首），于是"从段落后拖过代码块"会得到 b_li = 代码块行。
-    而 `_compute_delete_result` 只会把首尾行的 raw 拼起来 —— 半截围栏文本会被并进
-    上一段，文档直接坏掉（`` ```python `` 残留、代码行变正文）。删除 / 剪切 / 回车
-    三条破坏性操作因此一律让路（复制不受影响，围栏块整块参与选区）。
-    纯函数，供 `views/editor/_outward.py` 调用并可单测。
-    """
-    lo, hi = (li_a, li_b) if li_a <= li_b else (li_b, li_a)
-    lo, hi = max(lo, 0), min(hi, len(lines) - 1)
-    return any(is_fence(lines[i]) for i in range(lo, hi + 1))
-
-
 def _blank_line_selected(
     li: int, a_li: int, a_off: int, b_li: int, b_off: int,
 ) -> bool:
@@ -486,25 +471,46 @@ def _make_snapshot(
 # ============ 删除选区决策 ============
 def _compute_delete_result(
     lines: list[Line], start_li: int, start_off: int,
-    end_li: int, end_off: int,
+    end_li: int, end_off: int, *, fence_atomic: bool = True,
 ) -> tuple[int, str, list[Line]] | None:
     """计算删除选区后的结果，返回 (合并行索引, 合并行 raw, 新行列表) 或 None。
 
     - 单行删除：新行列表 = 原 lines（同一引用，行数不变），仅合并行 raw 变化
     - 多行删除：新行列表 = lines[:start_li+1] + lines[end_li+1:]（行数减少）
+    - 围栏块（代码块/表格/公式/TOC）按**整块原子**参与：起点落在围栏行按行首 0
+      处理，终点落在围栏行按行尾 len(raw) 处理，与高亮映射 / extract_outward_text
+      的整块口径一致（拖选命中围栏块时偏移恒为行首，按偏移裁切会得到半截围栏）。
+      若合并行原本是围栏块，调用方负责替换为重新解析的新行（reparse_line_atomic
+      不会把 CODE/MATH/TABLE 转回普通块）。
+      ``fence_atomic=False`` 供纯文本文档（整篇一个 CODE 行、raw 即正文）走普通
+      raw 切片，避免单行选区被误判成「整篇一个围栏块」而删光全文。
 
     纯决策函数：不触发 reparse / mark_dirty / set_cursor，调用方负责执行副作用。
     边界无效（行号越界）时返回 None。
     """
-    if start_li == end_li:
-        if not (0 <= start_li < len(lines)):
-            return None
-        cur_raw = line_raw(lines[start_li])
-        new_raw = cur_raw[:start_off] + cur_raw[end_off:]
-        return (start_li, new_raw, lines)
-    if not (0 <= start_li < len(lines) and 0 <= end_li < len(lines)):
+    n = len(lines)
+    if not (0 <= start_li < n and 0 <= end_li < n) or start_li > end_li:
         return None
-    merged = line_raw(lines[start_li])[:start_off] + line_raw(lines[end_li])[end_off:]
+    if start_li == end_li:
+        line = lines[start_li]
+        if fence_atomic and is_fence(line):
+            return (start_li, "", lines)
+        cur_raw = line_raw(line)
+        start = max(0, min(start_off, len(cur_raw)))
+        end = max(start, min(end_off, len(cur_raw)))
+        new_raw = cur_raw[:start] + cur_raw[end:]
+        return (start_li, new_raw, lines)
+    start_line = lines[start_li]
+    end_line = lines[end_li]
+    start_raw = line_raw(start_line)
+    end_raw = line_raw(end_line)
+    start = 0 if fence_atomic and is_fence(start_line) else max(
+        0, min(start_off, len(start_raw))
+    )
+    end = len(end_raw) if fence_atomic and is_fence(end_line) else max(
+        0, min(end_off, len(end_raw))
+    )
+    merged = start_raw[:start] + end_raw[end:]
     new_lines = lines[:start_li + 1] + lines[end_li + 1:]
     return (start_li, merged, new_lines)
 

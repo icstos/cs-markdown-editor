@@ -38,7 +38,6 @@ from cs_text_editor.views._editor_helpers import (
 from cs_text_editor.views._editor_helpers import _select_word_bounds, _vline_off_at_x
 from cs_text_editor.views._editor_helpers import _step_left as _step_left_impl
 from cs_text_editor.views._editor_helpers import _step_right as _step_right_impl
-from cs_text_editor.views._editor_helpers import range_hits_fence as _range_hits_fence_impl
 from cs_text_editor.views.editor._contracts import OutwardEnv
 
 # 高频编辑路径用原子化重解析（仅触发 1 次 observable 通知）
@@ -318,39 +317,52 @@ def build_outward(ctx: OutwardEnv):
         ctx.outward_drag_ref.current = False
         ctx.refresh_selection_toolbar(True)
 
-    def _range_hits_fence(li_a: int, li_b: int) -> bool:
-        """选区是否覆盖了围栏岛屿（代码块/表格/公式/TOC）。纯计算见 _editor_helpers。
+    def _fence_atomic() -> bool:
+        """围栏块是否按整块原子删除（纯文本文档整篇一个 CODE 行，raw 即正文）。"""
+        return not getattr(ctx.document, "plain", False)
 
-        为什么要整段检查而不是只看起点：拖选现在能命中围栏块（`hit_test` 把块内
-        任意点折成该行行首），于是"从段落后拖过代码块"会得到 b_li = 代码块行。
-        而 `_compute_delete_result` 只会把首尾行的 raw 拼起来 —— 半截围栏文本会
-        被并进上一段，文档直接坏掉（`` ```python `` 残留、代码行变正文）。
-        cut/delete/enter 三条破坏性操作因此一律让路：围栏块请用表格/代码块自己的
-        入口删除，或先只选中它外部的文本。复制（Ctrl+C）不受影响。
+    def _apply_delete_result(result: tuple[int, str, list]) -> int:
+        """应用删除决策结果，返回合并行索引（调用方负责 push_history / mark_dirty）。
+
+        合并行原本是围栏块（CODE/MATH/TABLE/TOC）时，``reparse_line_atomic`` 按
+        「整行编辑」假设保留原 block_type，不会把它转回普通块（把 CODE 行改成正文
+        会得到 raw 是段落、block_type 仍是 CODE 的坏行），因此用 ``parse_markdown``
+        重建一个新行替换。纯文本文档除外：整篇一个 CODE 行且 raw 就是正文本身，
+        原地 reparse 才能保持纯文本形态。
         """
-        return _range_hits_fence_impl(ctx.document.lines, li_a, li_b)
+        merge_li, merged_raw, new_lines = result
+        original = ctx.document.lines[merge_li]
+        if _fence_atomic() and _is_fence(original):
+            rebuilt = parser.parse_markdown(merged_raw).lines[0]
+            base = ctx.document.lines if new_lines is ctx.document.lines else new_lines
+            ctx.document.lines = [*base[:merge_li], rebuilt, *base[merge_li + 1:]]
+        else:
+            _reparse_atomic(original, merged_raw)
+            if new_lines is not ctx.document.lines:
+                ctx.document.lines = new_lines
+        return merge_li
 
     def _delete_raw_range(start_li: int, start_off: int, end_li: int, end_off: int) -> None:
+        # 纯决策已抽取到 _editor_helpers._compute_delete_result（可单测）
+        result = _compute_delete_result_impl(
+            ctx.document.lines, start_li, start_off, end_li, end_off,
+            fence_atomic=_fence_atomic())
+        if result is None:
+            return
+        # 起点落在围栏块时有效插入点恒为行首（围栏整块原子删除）
+        cursor_off = (
+            0 if _fence_atomic() and _is_fence(ctx.document.lines[start_li]) else start_off
+        )
         ctx.push_history()
         ctx.undo_push_pending.current = True
         try:
-            # 纯决策已抽取到 _editor_helpers._compute_delete_result（可单测）
-            result = _compute_delete_result_impl(
-                ctx.document.lines, start_li, start_off, end_li, end_off)
-            if result is None:
-                return
-            merge_li, merged_raw, new_lines = result
-            # 单行：new_lines is document.lines（行数不变），仅 reparse 触发重渲染
-            # 多行：new_lines 是新列表，reparse 后赋值 document.lines 触发结构通知
-            _reparse_atomic(ctx.document.lines[merge_li], merged_raw)
-            if new_lines is not ctx.document.lines:
-                ctx.document.lines = new_lines
+            _apply_delete_result(result)
         except Exception:
             return
         ctx.mark_dirty()
         ctx.set_outward_sel(None)
         if 0 <= start_li < len(ctx.document.lines):
-            ctx.set_cursor(start_li, start_off)
+            ctx.set_cursor(start_li, cursor_off)
             # 强制重聚焦 cursor TextField：拖拽起始 outward 选区时未清 cursor_li
             # （on_pan_start_outward 注释——避免 set_cursor_li(None) 重渲染中断 pan
             # 手势），删除/剪切后 cursor_li 可能未变（同行选区），focus use_effect
@@ -364,8 +376,6 @@ def build_outward(ctx: OutwardEnv):
         a_li, a_off, b_li, b_off = ctx.outward_sel
         if (a_li, a_off) > (b_li, b_off):
             a_li, a_off, b_li, b_off = b_li, b_off, a_li, a_off
-        if _range_hits_fence(a_li, b_li):
-            return
         _delete_raw_range(a_li, a_off, b_li, b_off)
 
     def handle_outward_enter() -> None:
@@ -381,27 +391,26 @@ def build_outward(ctx: OutwardEnv):
         a_li, a_off, b_li, b_off = ctx.outward_sel
         if (a_li, a_off) > (b_li, b_off):
             a_li, a_off, b_li, b_off = b_li, b_off, a_li, a_off
-        # 删除选区边界检查（围栏块不参与 raw 选区，见 _range_hits_fence）
         if not (0 <= a_li < len(ctx.document.lines)):
             return
-        if _range_hits_fence(a_li, b_li):
+        result = _compute_delete_result_impl(
+            ctx.document.lines, a_li, a_off, b_li, b_off,
+            fence_atomic=_fence_atomic())
+        if result is None:
             return
+        cursor_off = (
+            0 if _fence_atomic() and _is_fence(ctx.document.lines[a_li]) else a_off
+        )
         ctx.push_history()
         ctx.undo_push_pending.current = True
         try:
-            result = _compute_delete_result_impl(
-                ctx.document.lines, a_li, a_off, b_li, b_off)
-            if result is not None:
-                merge_li, merged_raw, new_lines = result
-                _reparse_atomic(ctx.document.lines[merge_li], merged_raw)
-                if new_lines is not ctx.document.lines:
-                    ctx.document.lines = new_lines
+            _apply_delete_result(result)
         except Exception:
             return
         ctx.mark_dirty()
         ctx.set_outward_sel(None)
         # 在删除点换行：override 绕过 cursor_li 快照 + skip_history 避免双倍记录
-        ctx.on_submit("", override_li=a_li, override_off=a_off, skip_history=True)
+        ctx.on_submit("", override_li=a_li, override_off=cursor_off, skip_history=True)
         # 强制重聚焦（与 _delete_raw_range 同型修复）
         ctx.set_focus_seq(ctx.focus_seq + 1)
 
@@ -419,9 +428,6 @@ def build_outward(ctx: OutwardEnv):
         a_li, a_off, b_li, b_off = ctx.outward_sel
         if (a_li, a_off) > (b_li, b_off):
             a_li, a_off, b_li, b_off = b_li, b_off, a_li, a_off
-        # 覆盖围栏块时不剪：先复制（Ctrl+C 可用），删除部分让路，理由见 _range_hits_fence
-        if _range_hits_fence(a_li, b_li):
-            return
         text = _extract_outward_text(a_li, a_off, b_li, b_off)
         clipboard = ctx.clipboard_ref.current if ctx.clipboard_ref is not None else None
         if clipboard is not None and text:
@@ -448,24 +454,16 @@ def build_outward(ctx: OutwardEnv):
                 await clipboard.set(text)
 
     def select_all() -> None:
-        """Ctrl+A：全选文档（outward_sel 跨越整个文档）。"""
+        """Ctrl+A：全选文档（outward_sel 跨越整个文档，含围栏块）。"""
         if not ctx.document.lines:
             return
         last_li = len(ctx.document.lines) - 1
-        last_line = ctx.document.lines[last_li]
-        # 末行为围栏块时全选到其行首（围栏块不参与 raw 选区）
-        last_off = 0 if _is_fence(last_line) else len(_line_raw(last_line))
-        # 起始行若为围栏块，从下一非围栏行开始
-        start_li = 0
-        while start_li < last_li and _is_fence(ctx.document.lines[start_li]):
-            start_li += 1
-        if start_li >= last_li and _is_fence(ctx.document.lines[start_li]):
-            return  # 全文档均为围栏块，无可选文本
+        last_off = len(_line_raw(ctx.document.lines[last_li]))
         ctx.outward_drag_ref.current = False  # Ctrl+A 一步到位，不是拖选
         if ctx.cursor_li is not None:
             ctx.suppress_blur.current = True
             ctx.set_cursor_li(None)
-        ctx.set_outward_sel((start_li, 0, last_li, last_off))
+        ctx.set_outward_sel((0, 0, last_li, last_off))
 
     return {
         "step_left": _step_left,

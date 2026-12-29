@@ -16,7 +16,8 @@
    `is_selected` 传给 `render_code_block`，后者逐行铺选中底色。
 
 围栏块的选区语义是**原子**的：整块要么全选中要么全不选（代码内部没有"第 N 个字符"
-这种坐标），复制整块（含围栏），删除/剪切/回车让路（不做半截围栏的拼接）。
+这种坐标），复制取整块（含围栏），删除 / 剪切 / 回车同样按整块原子删除（把围栏端点
+吸附到 0 / len(raw)，绝不拼出半截围栏）。
 """
 
 import asyncio
@@ -25,12 +26,13 @@ from unittest.mock import MagicMock
 
 from ui import ft
 
-from cs_text_editor.parser import parse_markdown
+from cs_text_editor.models.document import BlockType
+from cs_text_editor.parser import parse_markdown, parse_plain_text
 from cs_text_editor.parser.selection import extract_outward_text
 from cs_text_editor.styles import get_colors
 from cs_text_editor.utils.segment_helpers import FENCE_BLOCK_TYPES, line_raw
 from cs_text_editor.views import line_view as lv
-from cs_text_editor.views._editor_helpers import _build_highlight_map, range_hits_fence
+from cs_text_editor.views._editor_helpers import _build_highlight_map, _compute_delete_result
 from cs_text_editor.views.pixel_layout import LineLayoutCache
 from tests.harness import RenderHarness
 
@@ -162,14 +164,58 @@ def test_extract_outward_text_zero_length_fence_endpoint_is_whole_block():
     assert extract_outward_text(lines, CODE_LI, 0, CODE_LI, 0) == line_raw(lines[CODE_LI])
 
 
-# ============ 4. 破坏性操作让路 ============
-def test_range_hits_fence():
+# ============ 4. 删除决策：围栏端点按整块吸附 ============
+def test_compute_delete_result_multi_line_snaps_fence_endpoints():
+    """段落中途 → 围栏行首（拖选向下命中代码块的典型落点）：整块被删，尾段落保留。"""
     lines = _lines()
-    assert range_hits_fence(lines, PARA_TOP_LI, CODE_LI)
-    assert range_hits_fence(lines, CODE_LI, PARA_TOP_LI)  # 反向同样成立
-    assert range_hits_fence(lines, CODE_LI, CODE_LI)
-    assert not range_hits_fence(lines, PARA_TOP_LI, PARA_TOP_LI)
-    assert not range_hits_fence(lines, PARA_BOTTOM_LI, PARA_BOTTOM_LI)
+    result = _compute_delete_result(lines, PARA_TOP_LI, 6, CODE_LI, 0)
+    assert result is not None
+    merge_li, merged_raw, new_lines = result
+    assert (merge_li, merged_raw) == (PARA_TOP_LI, "PARA_A")
+    assert new_lines is not lines
+    assert [line_raw(ln) for ln in new_lines] == ["PARA_ABOVE_TEXT", "", "PARA_BELOW_TEXT", ""]
+    assert new_lines[0] is lines[PARA_TOP_LI]
+    assert new_lines[1] is lines[CODE_LI + 1]  # 围栏行之后的行保留，围栏行被移除
+
+
+def test_compute_delete_result_starting_on_fence_takes_the_tail_after_block():
+    """围栏行首 → 下方段落：围栏整块删除，合并行取尾段落被选剩余部分。"""
+    lines = _lines()
+    result = _compute_delete_result(lines, CODE_LI, 0, PARA_BOTTOM_LI, 5)
+    assert result is not None
+    merge_li, merged_raw, new_lines = result
+    assert (merge_li, merged_raw) == (CODE_LI, "BELOW_TEXT")
+    # 末尾段落及文档尾空行保留（合并行 + 尾空行 = 4）
+    assert len(new_lines) == CODE_LI + 2
+
+
+def test_compute_delete_result_whole_fence_clears_block_to_empty_line():
+    """围栏块整块选中（偏移恒为行首）：单行删除结果为空串（行数不变）。"""
+    lines = _lines()
+    result = _compute_delete_result(lines, CODE_LI, 0, CODE_LI, 0)
+    assert result is not None
+    merge_li, merged_raw, new_lines = result
+    assert (merge_li, merged_raw) == (CODE_LI, "")
+    assert new_lines is lines
+
+
+def test_compute_delete_result_fence_strictly_between_paragraphs():
+    """两端都是普通行、围栏严格在中间：中间行（含围栏）整体移除后首尾拼接。"""
+    lines = _lines()
+    result = _compute_delete_result(lines, PARA_TOP_LI, 6, PARA_BOTTOM_LI, 5)
+    assert result is not None
+    _, merged_raw, new_lines = result
+    assert merged_raw == "PARA_ABELOW_TEXT"
+    assert len(new_lines) == 2  # 合并行 + 文档尾空行
+
+
+def test_compute_delete_result_plain_document_slices_raw_instead_of_whole_line():
+    """纯文本文档（整篇一个 CODE 行、raw 即正文）不做围栏整块吸附，按 raw 正常切片。"""
+    lines = parse_plain_text("hello world").lines
+    result = _compute_delete_result(lines, 0, 2, 0, 7, fence_atomic=False)
+    assert result is not None
+    merge_li, merged_raw, _new_lines = result
+    assert (merge_li, merged_raw) == (0, "heorld")
 
 
 class _Box:
@@ -187,16 +233,15 @@ class _FakeClipboard:
         self.written.append(text)
 
 
-def _outward_group(sel, calls: list[str]):
-    """装配**真实的** build_outward 闭包（最小 ctx），用于验证让路是否真的接上。
+def _outward_group(sel, calls: list[str], md: str = MD):
+    """装配**真实的** build_outward 闭包（最小 ctx），验证删除/剪切/回车的真实接线。
 
-    只测 `range_hits_fence` 这个纯函数是不够的：删除/剪切/回车三处 if 忘了写、
-    或写在了 `_delete_raw_range` 之后，纯函数测试照样全绿。真机症状是"删一下文档
-    就坏掉"，所以必须从 handle_* 入口进。
+    只测 `_compute_delete_result` 纯函数不够：围栏行的重建（reparse 不会把 CODE 转回
+    普通块）与光标/选区复位都在闭包里，必须从 handle_* 入口进。
     """
     from cs_text_editor.views.editor._outward import build_outward
 
-    doc = parse_markdown(MD)
+    doc = parse_markdown(md)
     clipboard = _FakeClipboard()
     ctx = SimpleNamespace(
         clipboard_ref=_Box(clipboard),
@@ -216,6 +261,7 @@ def _outward_group(sel, calls: list[str]):
         set_cursor_li=_noop,
         set_focus_seq=_noop,
         set_outward_sel=lambda v: calls.append(f"set_outward_sel({v})"),
+        outward_drag_ref=_Box(False),
         suppress_blur=_Box(False),
         cursor_focused_ref=_Box(True),
         undo_push_pending=_Box(False),
@@ -223,39 +269,87 @@ def _outward_group(sel, calls: list[str]):
     return build_outward(ctx), doc, clipboard
 
 
-def test_outward_delete_leaves_a_fence_selection_alone():
-    """Delete 覆盖代码块时一动不动（合并首尾行会留下半截 ```python）。"""
+def test_outward_delete_spanning_fence_removes_whole_block_cleanly():
+    """Delete 覆盖代码块：整块删除，不残留半截围栏，文档结构保持合法。"""
     calls: list[str] = []
     group, doc, _clip = _outward_group((PARA_TOP_LI, 6, CODE_LI, 0), calls)
-    before = [line_raw(ln) for ln in doc.lines]
     group["handle_outward_delete"]()
-    assert [line_raw(ln) for ln in doc.lines] == before, "文档被改坏了"
-    assert calls == [], f"连历史都不该压：{calls}"
+    assert [line_raw(ln) for ln in doc.lines] == ["PARA_A", "", "PARA_BELOW_TEXT", ""]
+    assert doc.lines[0].block_type == BlockType.PARAGRAPH
+    assert not any(ln.block_type in FENCE_BLOCK_TYPES for ln in doc.lines)
+    assert "push_history" in calls and "mark_dirty" in calls, calls
 
 
-def test_outward_enter_leaves_a_fence_selection_alone():
-    """Enter 同理：既不删也不换行（on_submit 未调用）。"""
+def test_outward_delete_starting_on_fence_rebuilds_merged_line_as_paragraph():
+    """起点落在围栏行：合并行必须重建为普通块（原地 reparse 会保留 CODE 块类型）。"""
     calls: list[str] = []
-    group, doc, _clip = _outward_group((PARA_TOP_LI, 0, PARA_BOTTOM_LI, 5), calls)
-    before = [line_raw(ln) for ln in doc.lines]
-    group["handle_outward_enter"]()
-    assert [line_raw(ln) for ln in doc.lines] == before
-    assert "on_submit" not in calls, calls
+    group, doc, _clip = _outward_group((CODE_LI, 0, PARA_BOTTOM_LI, 5), calls)
+    group["handle_outward_delete"]()
+    assert [line_raw(ln) for ln in doc.lines] == ["PARA_ABOVE_TEXT", "", "BELOW_TEXT", ""]
+    assert doc.lines[2].block_type == BlockType.PARAGRAPH
+    assert not any(ln.block_type in FENCE_BLOCK_TYPES for ln in doc.lines)
 
 
-def test_outward_cut_neither_copies_nor_deletes_when_fence_in_range():
-    """剪切覆盖代码块 → 整体让路（不剪文档；复制请走 Ctrl+C）。"""
+def test_outward_delete_whole_fence_clears_block_to_blank_line():
+    """只选中代码块本身：整块原子删除为空行（不残留 CODE 空块）。"""
+    calls: list[str] = []
+    group, doc, _clip = _outward_group((CODE_LI, 0, CODE_LI, 0), calls)
+    group["handle_outward_delete"]()
+    assert [line_raw(ln) for ln in doc.lines] == [
+        "PARA_ABOVE_TEXT", "", "", "", "PARA_BELOW_TEXT", "",
+    ]
+    assert doc.lines[CODE_LI].block_type not in FENCE_BLOCK_TYPES
+    assert doc.lines[CODE_LI].block_type == BlockType.BLANK
+
+
+def test_outward_cut_copies_and_deletes_when_range_touches_fence():
+    """剪切覆盖代码块：既复制完整围栏（含开闭围栏）又删除选题，只记一次历史。"""
     calls: list[str] = []
     group, doc, clipboard = _outward_group((PARA_TOP_LI, 6, CODE_LI, 0), calls)
-    before = [line_raw(ln) for ln in doc.lines]
+    expected = extract_outward_text(doc.lines, PARA_TOP_LI, 6, CODE_LI, 0)
     asyncio.run(group["handle_outward_cut"]())
-    assert [line_raw(ln) for ln in doc.lines] == before
-    assert clipboard.written == [], clipboard.written
-    assert calls == [], calls
+    assert clipboard.written == [expected]
+    assert expected.count("```") == 2, "围栏必须成对"
+    assert "A = 1" in expected and "C = 3" in expected
+    assert [line_raw(ln) for ln in doc.lines] == ["PARA_A", "", "PARA_BELOW_TEXT", ""]
+    assert calls.count("push_history") == 1, calls
+    assert "mark_dirty" in calls, calls
+
+
+def test_outward_cut_reverse_direction_with_fence_endpoint():
+    """反方向拖选（下方段落 → 围栏）：剪切同样复制并删除整块。"""
+    calls: list[str] = []
+    group, doc, clipboard = _outward_group((PARA_BOTTOM_LI, 5, CODE_LI, 0), calls)
+    expected = extract_outward_text(doc.lines, CODE_LI, 0, PARA_BOTTOM_LI, 5)
+    asyncio.run(group["handle_outward_cut"]())
+    assert clipboard.written == [expected]
+    # 归一化为 代码块..PARA_BOTTOM_LI(5)：围栏整块 + 空行 + PARA_
+    assert [line_raw(ln) for ln in doc.lines] == ["PARA_ABOVE_TEXT", "", "BELOW_TEXT", ""]
+    assert doc.lines[2].block_type == BlockType.PARAGRAPH
+
+
+def test_outward_enter_over_fence_deletes_and_submits_on_rebuilt_line():
+    """Enter 覆盖代码块：删除选区后在删除点换行；目标行已重建为普通块（可分割）。"""
+    calls: list[str] = []
+    group, doc, _clip = _outward_group((PARA_TOP_LI, 0, PARA_BOTTOM_LI, 5), calls)
+    group["handle_outward_enter"]()
+    assert [line_raw(ln) for ln in doc.lines] == ["BELOW_TEXT", ""]
+    assert doc.lines[0].block_type == BlockType.PARAGRAPH
+    assert "on_submit" in calls, calls
+    assert calls.count("push_history") == 1, calls
+
+
+def test_select_all_includes_leading_and_trailing_fences():
+    """Ctrl+A 全选整篇文档：不再跳过起始围栏块，末行偏移取整行长度。"""
+    calls: list[str] = []
+    md = "```python\nA = 1\n```\n\nTAIL"
+    group, _doc, _clip = _outward_group(None, calls, md=md)
+    group["select_all"]()
+    assert calls == ["set_outward_sel((0, 0, 2, 4))"], calls
 
 
 def test_outward_delete_still_works_without_fence():
-    """反证：选区不碰围栏块时，删除照常生效（守卫不得外溢成"什么都删不掉"）。"""
+    """反证：选区不碰围栏块时，删除照常生效（新语义不得外溢成"什么都删不掉"）。"""
     calls: list[str] = []
     group, doc, _clip = _outward_group((PARA_TOP_LI, 0, PARA_TOP_LI, 5), calls)
     group["handle_outward_delete"]()

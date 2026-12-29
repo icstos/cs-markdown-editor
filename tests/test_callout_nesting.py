@@ -7,11 +7,16 @@
 3. 渲染：嵌套任务复选框、列表圆点、标题字号、卡片容器与内边距、换行宽度；
 4. 编辑：快捷键嵌套转换（Ctrl+Shift+L 等）、任务勾选、缩进、回车续行、
    空任务退出、内容首退格都保留外层引用前缀；
-5. HTML 导出：提示卡内嵌套列表输出标准列表结构。
+5. HTML 导出：提示卡内嵌套列表输出标准列表结构；
+6. 光标 / 命中坐标：嵌套无序列表编辑态光标与渲染 spans 一致、前缀多余空白
+   不触发整行兜底重测、点击命中内容位置。
 """
 
 from __future__ import annotations
 
+import types
+
+import pytest
 from ui import ft
 
 import cs_text_editor.parser as parser
@@ -21,6 +26,11 @@ from cs_text_editor.parser import MarkdownExtensions
 from cs_text_editor.parser.block import apply_callout_context
 from cs_text_editor.styles import callout_bg_color
 from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.utils.segment_helpers import (
+    align_segments_to_raw,
+    leading_prefix_len,
+)
+from cs_text_editor.views._spans import _span_measure_width
 from cs_text_editor.views.editor._blocks import _line_block_plan, build_blocks
 from cs_text_editor.views.editor._cursor import build_cursor
 from cs_text_editor.views.editor._helpers import _next_line_raw
@@ -29,6 +39,7 @@ from cs_text_editor.views.line_view import LineView
 from cs_text_editor.views.pixel_layout import (
     TASK_GUTTER,
     _block_padding,
+    _line_raw_offsets_x,
     _line_wrap_width,
 )
 from tests.harness import RenderHarness, walk
@@ -517,3 +528,142 @@ def test_html_export_renders_nested_list_inside_callout_alert():
     assert "<ul>" in html and "</ul>" in html
     assert 'class="task-list-item-checkbox"' in html
     assert "<li>列表</li>" in html
+
+# ---------------------------------------------------------------------------
+# 5. 光标 / 命中坐标（前缀空白、嵌套列表编辑态）
+# ---------------------------------------------------------------------------
+
+
+def _rendered_span_total(tree: object) -> float:
+    """渲染树中所有 TextSpan 的累计像素宽度（按测量层同源字体）。"""
+    total = 0.0
+    for node in walk(tree):
+        if isinstance(node, ft.Text):
+            for span in node.spans or []:
+                if getattr(span, "text", None):
+                    total += _span_measure_width(
+                        span, ft.TextStyle(size=16), 16
+                    )
+    return total
+
+
+def _cursor_field(tree: object) -> ft.TextField:
+    fields = [
+        n for n in walk(tree)
+        if isinstance(n, ft.TextField)
+        and str(getattr(n, "key", "")).startswith("cursor-field-line-")
+    ]
+    assert len(fields) == 1
+    return fields[0]
+
+
+def test_align_segments_to_raw_allows_whitespace_only():
+    doc = parser.parse_markdown("  `code`后文  \n")
+    line = doc.lines[0]
+    spans = align_segments_to_raw(line.raw, line.segments)
+    assert spans is not None
+    assert [line.raw[s:e] for s, e in spans] == [seg.raw for seg in line.segments]
+    # 非空白差异拒绝（如代码块围栏 body 不含围栏标记）
+    code_doc = parser.parse_markdown("```py\nx\n```\n")
+    code_line = code_doc.lines[0]
+    assert align_segments_to_raw(code_line.raw, code_line.segments) is None
+
+
+def test_extra_prefix_whitespace_preserves_raw_and_cursor_alignment():
+    md = "> [!note]\n> -  项目\n"
+    doc = parser.parse_markdown(md)
+    line = doc.lines[1]
+    assert line.raw == "> -  项目"
+    # 前缀 raw 保留源码实际空白：段拼接 == 行源码（不再依赖整行兜底重测）
+    assert "".join(seg.raw for seg in line.segments) == line.raw
+    assert line.segments[1].raw == "-  "
+    content_start = leading_prefix_len(line)
+    offsets = _line_raw_offsets_x(line, 16, cursor_raw_offset=content_start)
+    assert len(offsets) - 1 == len(line.raw)
+    # 内容起点在圆点之后，且与渲染 spans 总宽一致（无整行正文兜底混算）
+    harness, tree = _render_line(doc, 1, cursor_off=content_start, is_current_line=True,
+                                 on_cursor_change=lambda _v: None)
+    try:
+        field = _cursor_field(tree)
+        assert field.left == pytest.approx(offsets[content_start], abs=0.15)
+        assert offsets[content_start] > 0
+        assert _rendered_span_total(tree) == pytest.approx(offsets[-1], abs=0.15)
+    finally:
+        harness.dispose()
+
+
+def test_quote_extra_leading_whitespace_cursor_alignment():
+    md = "> [!note]\n>  正文\n"
+    doc = parser.parse_markdown(md)
+    line = doc.lines[1]
+    assert line.raw == ">  正文"
+    content_start = leading_prefix_len(line)
+    offsets = _line_raw_offsets_x(line, 16, cursor_raw_offset=content_start)
+    assert offsets[content_start] == 0.0
+    harness, tree = _render_line(doc, 1, cursor_off=content_start, is_current_line=True,
+                                 on_cursor_change=lambda _v: None)
+    try:
+        field = _cursor_field(tree)
+        assert field.left == pytest.approx(0.0, abs=0.15)
+        assert _rendered_span_total(tree) == pytest.approx(offsets[-1], abs=0.15)
+    finally:
+        harness.dispose()
+
+
+def test_nested_unordered_list_cursor_matches_rendered_spans():
+    for raw_line in (
+        "> - 项目文字",
+        ">   - 子项文字",
+        "> -  项目",
+        "> - **粗体**",
+        "> - `code` 文本",
+        "> 1. 有序项",
+    ):
+        doc = parser.parse_markdown(f"> [!note]\n{raw_line}\n")
+        line = doc.lines[1]
+        content_start = leading_prefix_len(line)
+        offsets = _line_raw_offsets_x(line, 16, cursor_raw_offset=content_start)
+        harness, tree = _render_line(
+            doc,
+            1,
+            cursor_off=content_start,
+            is_current_line=True,
+            on_cursor_change=lambda _v: None,
+        )
+        try:
+            field = _cursor_field(tree)
+            assert field.left == pytest.approx(offsets[content_start], abs=0.15), raw_line
+            assert _rendered_span_total(tree) == pytest.approx(offsets[-1], abs=0.15), raw_line
+        finally:
+            harness.dispose()
+
+
+def test_nested_unordered_list_click_maps_to_content_position():
+    md = "> [!note]\n> - 项目文字\n"
+    doc = parser.parse_markdown(md)
+    line = doc.lines[1]
+    calls: list[tuple[int, int]] = []
+    harness, tree = _render_line(doc, 1, on_tap=lambda li, off: calls.append((li, off)))
+    try:
+        gestures = [
+            n
+            for n in walk(tree)
+            if isinstance(n, ft.GestureDetector)
+            and getattr(n, "on_pan_start", None) is not None
+            and getattr(n, "on_tap", None) is not None
+        ]
+        assert gestures
+        gesture = gestures[-1]
+        # 点击内容首字符中部：命中内容起点（raw 偏移 = 引用前缀 + 列表前缀）
+        content_start = leading_prefix_len(line)
+        offsets = _line_raw_offsets_x(line, 16, cursor_raw_offset=None)
+        x = (offsets[content_start] + offsets[content_start + 1]) / 2 + 1.0
+        gesture.on_tap(
+            types.SimpleNamespace(
+                local_position=types.SimpleNamespace(x=float(x), y=4.0)
+            )
+        )
+        assert calls == [(1, content_start + 1)]
+    finally:
+        harness.dispose()
+

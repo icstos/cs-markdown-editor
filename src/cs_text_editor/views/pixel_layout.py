@@ -57,6 +57,7 @@ from cs_text_editor.utils.segment_helpers import (
     MONO_SEGTYPES,
     PREFIX_SEGTYPES,
     align_gutter,
+    align_segments_to_raw,
     display_text,
     line_alignment,
     list_indent_px,
@@ -518,27 +519,76 @@ def _line_raw_offsets_x(
         raw_offset = seg_end
 
     # 兜底：segments 拼接 != line.raw
-    # - 仅行首/行尾空白被 parse_inline 剥离：按零宽补位，保留逐段字体/字号测量
-    #   （否则整行被正文权重测，行内代码等异字体段宽度与渲染分家）；
-    # - 其它结构差异（围栏块 CODE/MATH 无围栏标记）：整行基准字体重测。
+    # 首选空白容差对齐（保留逐段字体/字号测量，段间被剥离的空白按零宽处理，
+    # 修复列表标记后多余空格 / 引用内容首部空白导致整行被按正文字体混算、
+    # 光标与点击偏移漂移的问题）；只有非空白结构性差异（围栏块 CODE/MATH
+    # 无围栏标记等）才退回整行基准字体重测。
     if len(offsets) - 1 != len(line.raw):
-        padding = outer_whitespace_padding(line.raw, line.segments)
-        if padding is not None:
-            leading, trailing = padding
-            if leading:
-                # 行首被剥离的空白不可见：内容仍从 x=0 起排，按零宽贴到起点
-                offsets = [0.0] * leading + offsets
-            if trailing:
-                # 行尾被剥离的空白不可见但保留可落点宽度（用正文 base 样式测量）：
-                # 光标经过 / 点击末尾空白区域时位置合理，也不会挤偏前面已测好的内容
-                tail_offsets = measure_text_offsets(
-                    line.raw[len(line.raw) - trailing :], line_family, base
-                )
-                end_x = offsets[-1]
-                offsets.extend(end_x + dx for dx in tail_offsets[1:])
+        spans = align_segments_to_raw(line.raw, line.segments)
+        expanded = (
+            _expand_offsets_to_raw(offsets, spans, line.raw, line_family, base)
+            if spans is not None
+            else None
+        )
+        if expanded is not None:
+            offsets = expanded
         else:
-            offsets = measure_text_offsets(line.raw, line_family, base)
+            padding = outer_whitespace_padding(line.raw, line.segments)
+            if padding is not None:
+                leading, trailing = padding
+                if leading:
+                    offsets = [0.0] * leading + offsets
+                if trailing:
+                    tail_offsets = measure_text_offsets(
+                        line.raw[len(line.raw) - trailing :], line_family, base
+                    )
+                    end_x = offsets[-1]
+                    offsets.extend(end_x + dx for dx in tail_offsets[1:])
+            else:
+                offsets = measure_text_offsets(line.raw, line_family, base)
     return offsets
+
+
+def _expand_offsets_to_raw(
+    offsets: list[float],
+    spans: tuple[tuple[int, int], ...],
+    line_raw_text: str,
+    line_family: str,
+    base: int,
+) -> list[float] | None:
+    """把按段拼接坐标算出的 offsets 展开为按整行 raw 索引的 offsets。
+
+    段与段之间允许存在被解析器剥离的空白间隙（如列表标记后的多余空格、
+    引用内容首部空白）：内部间隙按零宽贴到前一段末尾；行首间隙贴 0；
+    行尾间隙保留可落点宽度（用正文族测量，与历史行为一致）。
+    没有段时返回 None（调用方走整行兜底）。
+    """
+    if not spans:
+        return None
+    raw_len = len(line_raw_text)
+    full: list[float] = [0.0] * (raw_len + 1)
+    join_start = 0
+    first_start = spans[0][0]
+    for j in range(first_start + 1):
+        full[j] = 0.0
+    for idx, (raw_start, raw_end) in enumerate(spans):
+        seg_len = raw_end - raw_start
+        full[raw_start : raw_end + 1] = offsets[join_start : join_start + seg_len + 1]
+        join_start += seg_len
+        if idx + 1 < len(spans):
+            next_start = spans[idx + 1][0]
+            end_x = full[raw_end]
+            for j in range(raw_end + 1, next_start):
+                full[j] = end_x
+    last_end = spans[-1][1]
+    if last_end < raw_len:
+        tail_offsets = measure_text_offsets(
+            line_raw_text[last_end:], line_family, base
+        )
+        end_x = full[last_end]
+        for k, dx in enumerate(tail_offsets[1:], start=1):
+            full[last_end + k] = end_x + dx
+    return full
 
 
 def hit_test_line_x_raw(raw_offsets_x: list[float], x: float) -> int:

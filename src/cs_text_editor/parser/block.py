@@ -77,6 +77,9 @@ def _detect_block(raw: str) -> tuple[BlockType, dict]:
         return BlockType.HEADING, {
             "level": len(m.group(1)),
             "content": m.group(2).strip(),
+            # 前缀 raw 取源码实际字符（含 `#` 后的原始空白），保持
+            # line.raw == "".join(segments.raw) 不变量（光标偏移依赖）。
+            "prefix": raw[: m.start(2)],
         }
 
     m = _RE_TASK.match(raw)
@@ -87,6 +90,7 @@ def _detect_block(raw: str) -> tuple[BlockType, dict]:
             "task": True,
             "checked": m.group(3).lower() == "x",
             "content": m.group(4),
+            "prefix": raw[: m.start(4)],
         }
 
     m = _RE_UO_LIST.match(raw)
@@ -95,6 +99,7 @@ def _detect_block(raw: str) -> tuple[BlockType, dict]:
             "indent": len(m.group(1).expandtabs(4)),
             "marker": m.group(2),
             "content": m.group(3),
+            "prefix": raw[: m.start(3)],
         }
 
     m = _RE_O_LIST.match(raw)
@@ -103,6 +108,7 @@ def _detect_block(raw: str) -> tuple[BlockType, dict]:
             "indent": len(m.group(1).expandtabs(4)),
             "num": m.group(2),
             "content": m.group(3),
+            "prefix": raw[: m.start(3)],
         }
 
     m = _RE_QUOTE.match(raw)
@@ -145,33 +151,36 @@ def _make_prefix_segment(block_type: BlockType, info: dict) -> tuple[Segment, di
     """
     if block_type == BlockType.HEADING:
         lvl = info["level"]
-        return new_segment(SegType.HEADING_PREFIX, "#" * lvl + " ", "", level=lvl), {
+        # 前缀 raw 优先用源码实际字符（保留 `#` 后的原始空白），
+        # 缺失时退回规范格式（新建行 / 单测直接构造 info）。
+        prefix = info.get("prefix") or ("#" * lvl + " ")
+        return new_segment(SegType.HEADING_PREFIX, prefix, "", level=lvl), {
             "level": lvl
         }
     if block_type == BlockType.LIST_UO:
         indent = info.get("indent", 0)
         marker = info["marker"]
-        # 前缀段 raw 含缩进空格，保证 "".join(segments) 重建行源码时
+        # 前缀段 raw 含缩进与实际空白，保证 "".join(segments) 重建行源码时
         # 不丢失级别（编辑提交 / 续行 / 块切换均依赖此不变量）
         indent_sp = " " * indent
         if info.get("task"):
             attrs = {"level": indent, "task": True, "checked": info["checked"]}
+            prefix = info.get("prefix") or (
+                f"{indent_sp}{marker} [{'x' if info['checked'] else ' '}] "
+            )
             return new_segment(
-                SegType.LIST_PREFIX,
-                f"{indent_sp}{marker} [{'x' if info['checked'] else ' '}] ",
-                "",
-                level=indent,
+                SegType.LIST_PREFIX, prefix, "", level=indent
             ), attrs
+        prefix = info.get("prefix") or f"{indent_sp}{marker} "
         return new_segment(
-            SegType.LIST_PREFIX, f"{indent_sp}{marker} ", "", level=indent
+            SegType.LIST_PREFIX, prefix, "", level=indent
         ), {"level": indent}
     if block_type == BlockType.LIST_O:
         indent = info.get("indent", 0)
         indent_sp = " " * indent
+        prefix = info.get("prefix") or f"{indent_sp}{info['num']}. "
         return (
-            new_segment(
-                SegType.LIST_PREFIX, f"{indent_sp}{info['num']}. ", "", level=indent
-            ),
+            new_segment(SegType.LIST_PREFIX, prefix, "", level=indent),
             {"level": indent},
         )
     if block_type == BlockType.QUOTE:

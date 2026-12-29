@@ -15,6 +15,7 @@ from cs_text_editor.models.document import BlockType, Line, SegType
 from cs_text_editor.styles import FONT_BOLD, FONT_MAIN, _current_colors
 from cs_text_editor.utils.segment_helpers import (
     PREFIX_SEGTYPES,
+    align_segments_to_raw,
     display_text,
     leading_prefix_segments,
     outer_whitespace_padding,
@@ -220,6 +221,42 @@ def gray_marker_spans(seg, base: int, heading_level: int) -> list[ui.TextSpan]:
     return raw_to_visible_spans(tmp, base, cursor_raw_offset=len(seg.raw), heading_level=heading_level)
 
 
+def _expand_flat_map_to_raw(
+    raw_to_flat: list[int],
+    spans: tuple[tuple[int, int], ...],
+    raw_len: int,
+) -> list[int] | None:
+    """把按段拼接坐标算出的 raw→flat 映射展开为按整行 raw 索引。
+
+    空白间隙（解析器剥离的段首/段尾/段间空白）映射到相邻内容边界：
+    行首间隙贴 flat 0，段间与行尾间隙贴前一段末尾的 flat 位置。
+    """
+    if not spans:
+        return None
+    full: list[int] = [0] * (raw_len + 1)
+    join_start = 0
+    first_start = spans[0][0]
+    for j in range(first_start + 1):
+        full[j] = 0
+    for idx, (raw_start, raw_end) in enumerate(spans):
+        seg_len = raw_end - raw_start
+        full[raw_start : raw_end + 1] = raw_to_flat[
+            join_start : join_start + seg_len + 1
+        ]
+        join_start += seg_len
+        if idx + 1 < len(spans):
+            next_start = spans[idx + 1][0]
+            end_flat = full[raw_end]
+            for j in range(raw_end + 1, next_start):
+                full[j] = end_flat
+    last_end = spans[-1][1]
+    if last_end < raw_len:
+        end_flat = full[last_end]
+        for j in range(last_end + 1, raw_len + 1):
+            full[j] = end_flat
+    return full
+
+
 def build_raw_to_flat_map(
     line: Line,
     cursor_off: int | None = None,
@@ -318,16 +355,25 @@ def build_raw_to_flat_map(
         raw_offset = seg_end
 
     # 兜底：segments 拼接 != line.raw
-    # - 仅首/尾空白被 parse_inline 剥离：首部映射到 flat 0、尾部映射到 flat 末尾；
-    # - 其它结构差异（围栏块 CODE/MATH 无围栏标记）：整行恒等映射。
+    # 首选空白容差对齐（段间被剥离的空白映射到相邻内容边界，保证切片 /
+    # 搜索命中 / 选区映射与渲染 spans 同源）；非空白结构性差异才退回旧兜底。
     if len(raw_to_flat) - 1 != len(line.raw):
-        padding = outer_whitespace_padding(line.raw, line.segments)
-        if padding is not None:
-            leading, trailing = padding
-            flat_end = raw_to_flat[-1] if raw_to_flat else 0
-            raw_to_flat = [0] * leading + raw_to_flat + [flat_end] * trailing
+        spans = align_segments_to_raw(line.raw, line.segments)
+        expanded = (
+            _expand_flat_map_to_raw(raw_to_flat, spans, len(line.raw))
+            if spans is not None
+            else None
+        )
+        if expanded is not None:
+            raw_to_flat = expanded
         else:
-            raw_to_flat = list(range(len(line.raw) + 1))
+            padding = outer_whitespace_padding(line.raw, line.segments)
+            if padding is not None:
+                leading, trailing = padding
+                flat_end = raw_to_flat[-1] if raw_to_flat else 0
+                raw_to_flat = [0] * leading + raw_to_flat + [flat_end] * trailing
+            else:
+                raw_to_flat = list(range(len(line.raw) + 1))
     return raw_to_flat
 
 

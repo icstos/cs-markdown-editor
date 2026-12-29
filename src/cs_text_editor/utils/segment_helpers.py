@@ -11,6 +11,7 @@
 - is_fence(line: Line) -> bool：围栏块判断
 - line_raw(line: Line) -> str：整行 Markdown 源码
 - outer_whitespace_padding(line_raw, segments)：段拼接相对行源码仅缺首/尾空白时的剥离量
+- align_segments_to_raw(line_raw, segments)：段 ↔ 整行源码的空白容差对齐（光标/映射唯一坐标口）
 - line_alignment(line) -> str：本行生效的块级文本对齐（left/center/right/justify，无则 ""）
 - align_gutter(line) -> float：本行左侧对齐槽宽度（px，0=不设槽；容器内正文流行才有）
 - leading_prefix_segments(line) / leading_prefix_len(line)：行首全部块级前缀段 / 总长度
@@ -81,6 +82,46 @@ def outer_whitespace_padding(line_raw: str, segments: Sequence[Segment]) -> tupl
 def line_raw(line: Line) -> str:
     """整行 Markdown 源码（line.raw 优先，回退段 raw 拼接）。"""
     return line.raw or "".join(s.raw for s in line.segments)
+
+
+def align_segments_to_raw(
+    line_raw_text: str, segments: Sequence[Segment]
+) -> tuple[tuple[int, int], ...] | None:
+    """把各段源码对齐回整行源码中的字符区间（只允许跳过空白字符）。
+
+    解析器会剥离内容首尾空白（``parse_inline``）或规范化前缀空白，导致
+    ``"".join(seg.raw)`` 可能比 ``line.raw`` 短。光标测量 / raw→flat 映射
+    不能因此退化成按整行 raw 重测（那会把隐藏前缀、行内代码等按正文字体
+    混算，光标位置随即漂移）；本函数给出每段在 ``line_raw_text`` 中的
+    实际 ``(start, end)`` 区间，间隙只接受空白字符，非空白差异返回 None
+    （如代码块围栏等结构性差异，由调用方保留旧兜底）。
+
+    Returns:
+        与 ``segments`` 等长的区间元组；无法仅用空白解释差异时返回 None。
+    """
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    n = len(line_raw_text)
+    for seg in segments:
+        sraw = seg.raw
+        if not sraw:
+            spans.append((pos, pos))
+            continue
+        idx = pos
+        while True:
+            if line_raw_text.startswith(sraw, idx):
+                break
+            if idx < n and line_raw_text[idx].isspace():
+                idx += 1
+                continue
+            return None
+        end = idx + len(sraw)
+        spans.append((idx, end))
+        pos = end
+    tail = line_raw_text[pos:]
+    if tail and not tail.isspace():
+        return None
+    return tuple(spans)
 
 
 # ---------------------------------------------------------------------------

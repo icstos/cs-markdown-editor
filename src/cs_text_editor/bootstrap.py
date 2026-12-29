@@ -46,6 +46,15 @@ from cs_text_editor.config import app_meta  # noqa: E402
 log = logging.getLogger(__name__)
 
 
+# 初始窗口 / 允许缩到的最小窗口尺寸（逻辑像素；写进 page.window 前按系统 DPI
+# 放大成物理像素）。最小尺寸必须低于常见屏幕的半屏可用尺寸，否则 Windows 分屏
+# 会被最小宽度卡住、贴不上半屏：例如 2560×1600@200%（逻辑 1280×800 → 半屏
+# 640×400）与 1920×1080@150%（逻辑 1280×720 → 半屏 640×360）。原值 720×480
+# 比 640 半屏更宽，高分屏上无法左右半屏。600×320 覆盖上述场景并留出余量。
+INITIAL_WINDOW_SIZE: tuple[int, int] = (1200, 720)
+MIN_WINDOW_SIZE: tuple[int, int] = (600, 320)
+
+
 # Flet 桌面客户端在 Windows 高分屏（DPI > 100%）下的已知问题：
 # window_manager 以物理像素创建窗口，而 Flutter 视口按设备像素比(DPR)换算逻辑
 # 尺寸 —— 若按逻辑像素设窗口大小，实际逻辑布局会被压缩到 物理宽度/DPR，
@@ -164,10 +173,10 @@ async def main(page: ui.Page):
         page.padding = 0
         page.spacing = 0
         _dpr = _dpi_scale()
-        page.window.width = round(1200 * _dpr)
-        page.window.height = round(720 * _dpr)
-        page.window.min_width = round(720 * _dpr)
-        page.window.min_height = round(480 * _dpr)
+        page.window.width = round(INITIAL_WINDOW_SIZE[0] * _dpr)
+        page.window.height = round(INITIAL_WINDOW_SIZE[1] * _dpr)
+        page.window.min_width = round(MIN_WINDOW_SIZE[0] * _dpr)
+        page.window.min_height = round(MIN_WINDOW_SIZE[1] * _dpr)
         # Web 模式下无原生窗口，跳过居中（避免 invoke_method 超时）
         if not getattr(page, "web", False):
             await page.window.center()

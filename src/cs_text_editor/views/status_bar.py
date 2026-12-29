@@ -48,6 +48,25 @@ _STATUS_COLOR = {
 # 状态消息显示时长（秒），超时后自动清空
 _STATUS_TTL_SEC = 3.0
 
+# 完整状态栏（文件名 + 状态消息 + Git 段 + 行列 + 换行/拆分/源码开关 + 四项计数）
+# 内容总宽约 700px，窗口比它窄时会横向溢出。窗口宽度（逻辑像素）低于该阈值时
+# 切换为精简版状态栏：只留编辑必需项，文件名省略号截断（状态消息临时顶替文件名）。
+# 阈值取原最小窗口宽度 720：>=720 的窗口走完整版（与改版前行为一致）。
+_STATUS_COMPACT_WIDTH = 720
+
+
+def _is_compact_size(size) -> bool:
+    """窗口尺寸 → 状态栏是否用精简版。
+
+    宽/高为 0 或缺失（首帧前 / 无头测试）按「宽窗口」处理——宁可多显示几项，
+    也不要在拿不到尺寸时误把功能藏起来。size_class 判定见 ui.use_page_size。
+    """
+    try:
+        width = float(getattr(size, "width", 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    return 0 < width < _STATUS_COMPACT_WIDTH
+
 
 def _file_name(path: str | None) -> str:
     return os.path.basename(path) if path else "未命名.md"
@@ -160,6 +179,9 @@ def StatusBar(
     待提交计数点击展开 Git 面板；进行中的合并/变基以警示色显示操作名。
     """
     c = get_colors(theme_mode)
+    # 窄窗口精简版开关：use_page_size 只在布尔结果变化（跨阈值）时触发本组件重绘，
+    # 拖动窗口经过阈值不逐像素重绘。必须无条件调用（hook 顺序不能变）。
+    compact = bool(ui.use_page_size(_is_compact_size))
 
     # 高频更新状态（仅本组件重渲染）：cursor_pos=(row,col)；counts 由后台线程
     # 计算后经 set_counts 送达（初始为 None → 渲染占位符，避免渲染线程做 O(全文)）。
@@ -428,6 +450,57 @@ def StatusBar(
         if git_controls
         else ui.Container(width=0, height=0)
     )
+
+    # ============ 窄窗口精简版 ============
+    # 半屏等窄窗口下完整版会横向溢出：只保留侧边栏开关、脏标记、文件名（占满
+    # 剩余宽度、省略号截断；有状态消息时临时顶替文件名显示，3 秒后恢复）、
+    # 行列位置与大纲开关。换行/拆分/源码开关与计数仍可从菜单、快捷键查看。
+    if compact:
+        label = status_msg_text or fname
+        label_color = status_msg_color if status_msg_text else c.muted
+        return ui.Container(
+            bgcolor=ui.Colors.with_opacity(0.03, c.text),
+            border=only_border(top=ui.BorderSide(1, c.border)),
+            padding=ui.Padding.symmetric(horizontal=Spacing.LG, vertical=Spacing.XS),
+            content=ui.Row(
+                controls=[
+                    _compact_icon_btn(
+                        ui.Icons.VIEW_SIDEBAR if not sidebar_open else ui.Icons.MENU_OPEN,
+                        "切换侧边栏",
+                        on_toggle_sidebar,
+                        c.link if sidebar_open else c.muted,
+                    ),
+                    ui.Icon(
+                        icon=ui.Icons.CIRCLE,
+                        size=8,
+                        color="#FF9F0A" if document.dirty else "#35C759",
+                    ),
+                    ui.Text(
+                        value=label,
+                        size=11,
+                        color=label_color,
+                        font_family=FONT_MAIN,
+                        max_lines=1,
+                        overflow=ui.TextOverflow.ELLIPSIS,
+                        expand=True,
+                    ),
+                    ui.Text(
+                        value=f"行 {row}  列 {col}",
+                        size=11,
+                        color=c.muted,
+                        font_family=FONT_MAIN,
+                    ),
+                    _compact_icon_btn(
+                        ui.Icons.FORMAT_LIST_BULLETED,
+                        "切换大纲",
+                        on_toggle_outline,
+                        c.link if outline_open else c.muted,
+                    ),
+                ],
+                vertical_alignment=ui.CrossAxisAlignment.CENTER,
+                spacing=Spacing.SM,
+            ),
+        )
 
     return ui.Container(
         bgcolor=ui.Colors.with_opacity(0.03, c.text),

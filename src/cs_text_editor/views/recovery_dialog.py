@@ -30,6 +30,37 @@ from cs_text_editor.styles import (
     get_colors,
 )
 
+# 恢复面板默认尺寸（逻辑像素）与靠窗最小留白：窗口小于默认尺寸（半屏等窄窗口）
+# 时盒子收窄到窗口内，避免 720 宽的固定盒被窗口裁掉两侧。
+_DIALOG_W = 720
+_DIALOG_H = 560
+_DIALOG_MARGIN = 16
+_DIALOG_MIN_W = 320
+_DIALOG_MIN_H = 240
+
+
+def _dialog_box_size(size) -> tuple[int, int]:
+    """恢复面板盒子尺寸：常规 720×560；窗口装不下时收缩到窗口内并留边距。
+
+    窗口尺寸未知（0 / None：首帧前、无头渲染）时返回默认尺寸。
+    """
+    try:
+        win_w = float(getattr(size, "width", 0) or 0)
+        win_h = float(getattr(size, "height", 0) or 0)
+    except (TypeError, ValueError):
+        win_w = win_h = 0.0
+    box_w = (
+        _DIALOG_W
+        if win_w <= 0
+        else int(min(_DIALOG_W, max(_DIALOG_MIN_W, win_w - 2 * _DIALOG_MARGIN)))
+    )
+    box_h = (
+        _DIALOG_H
+        if win_h <= 0
+        else int(min(_DIALOG_H, max(_DIALOG_MIN_H, win_h - 2 * _DIALOG_MARGIN)))
+    )
+    return box_w, box_h
+
 
 def _format_backup_time(t) -> str:
     """格式化备份时间：YYYY-MM-DD HH:MM:SS。"""
@@ -75,6 +106,8 @@ def RecoveryDialog(
     """
     c = get_colors(theme_mode)
     is_dark = theme_mode == ui.ThemeMode.DARK
+    # 窄窗口自适应盒子尺寸（hook 必须在组件体顶部无条件调用）
+    box_w, box_h = ui.use_page_size(_dialog_box_size)
 
     def _text_btn(label: str, on_click: Callable, color: str) -> ui.Control:
         return ui.TextButton(
@@ -109,8 +142,8 @@ def RecoveryDialog(
         bgcolor=ui.Colors.with_opacity(0.28, ui.Colors.BLACK),
         alignment=ui.Alignment.CENTER,
         content=ui.Container(
-            width=720,
-            height=560,
+            width=box_w,
+            height=box_h,
             bgcolor=c.toolbar_bg,
             border_radius=Radius.XXXL,
             shadow=card_shadow(Elevation.DIALOG, is_dark),

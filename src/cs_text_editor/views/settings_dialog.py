@@ -50,6 +50,38 @@ _OK = "#35C759"      # 与默认一致
 _LABEL_W = 108
 _VALUE_W = 56
 
+# 设置面板默认尺寸（逻辑像素）与靠窗时的最小留白：窗口小于默认尺寸（半屏等窄窗口）
+# 时盒子收窄到窗口内，避免 1040 宽的固定盒被窗口裁掉两侧。
+_DIALOG_W = 1040
+_DIALOG_H = 740
+_DIALOG_MARGIN = 16
+_DIALOG_MIN_W = 320
+_DIALOG_MIN_H = 240
+
+
+def _dialog_box_size(size) -> tuple[int, int]:
+    """设置面板盒子尺寸：常规 1040×740；窗口装不下时收缩到窗口内并留边距。
+
+    窗口尺寸未知（0 / None：首帧前、无头渲染）时返回默认尺寸，行为与改版前一致。
+    """
+    try:
+        win_w = float(getattr(size, "width", 0) or 0)
+        win_h = float(getattr(size, "height", 0) or 0)
+    except (TypeError, ValueError):
+        win_w = win_h = 0.0
+    box_w = (
+        _DIALOG_W
+        if win_w <= 0
+        else int(min(_DIALOG_W, max(_DIALOG_MIN_W, win_w - 2 * _DIALOG_MARGIN)))
+    )
+    box_h = (
+        _DIALOG_H
+        if win_h <= 0
+        else int(min(_DIALOG_H, max(_DIALOG_MIN_H, win_h - 2 * _DIALOG_MARGIN)))
+    )
+    return box_w, box_h
+
+
 _SECTIONS = {
     "edit": ("编辑", "调整编辑区布局与写作行为。"),
     "appearance": ("外观", "控制主题、字体与视觉密度。"),
@@ -121,6 +153,8 @@ def SettingsDialog(
     current_title, current_desc = _SECTIONS.get(tab, _SECTIONS["edit"])
     # 「只看已修改」为面板内部状态：不引入 App 级 state，切窗时随组件销毁复位
     only_modified, set_only_modified = ui.use_state(False)
+    # 窄窗口自适应盒子尺寸：只在窗口尺寸变化时重绘（hook 必须早于下方早返回）
+    box_w, box_h = ui.use_page_size(_dialog_box_size)
 
     # 关闭时直接返回空隐藏层：不构建面板子树（省掉整棵对话框控件树的构造），
     # 也避免隐藏的输入框留在控件树里干扰全局“当前可编辑输入框”的定位。
@@ -133,8 +167,8 @@ def SettingsDialog(
         bgcolor=ui.Colors.with_opacity(0.32, ui.Colors.BLACK),
         alignment=ui.Alignment.CENTER,
         content=ui.Container(
-            width=1040,
-            height=740,
+            width=box_w,
+            height=box_h,
             bgcolor=c.surface,
             border_radius=Radius.XXXL,
             shadow=card_shadow(Elevation.DIALOG, is_dark),

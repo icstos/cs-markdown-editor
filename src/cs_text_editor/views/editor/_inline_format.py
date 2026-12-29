@@ -28,7 +28,11 @@ from cs_text_editor.text_align import (
     resolve_align_states,
 )
 from cs_text_editor.utils import diagnostics
-from cs_text_editor.utils.segment_helpers import WRAP_SYNTAX, split_seg_for_display
+from cs_text_editor.utils.segment_helpers import (
+    WRAP_SYNTAX,
+    leading_prefix_len,
+    split_seg_for_display,
+)
 from cs_text_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_text_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_text_editor.views.editor._contracts import InlineFormatEnv
@@ -66,14 +70,8 @@ def _rebuilt_align_close_tag(raw: str) -> str:
 
 
 def _block_prefix_len(line: Line) -> int:
-    """行首块级前缀段（标题 / 列表 / 引用标记）的长度。"""
-    if line.segments and line.segments[0].seg_type in (
-        SegType.HEADING_PREFIX,
-        SegType.LIST_PREFIX,
-        SegType.QUOTE_PREFIX,
-    ):
-        return len(line.segments[0].raw)
-    return 0
+    """行首全部块级前缀段（引用 + 标题 / 列表标记）的长度。"""
+    return leading_prefix_len(line)
 
 
 def _inline_skipped_line(line: Line) -> bool:

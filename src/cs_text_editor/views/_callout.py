@@ -41,6 +41,7 @@ from cs_text_editor.styles import (
     callout_bg_color,
     only_border,
 )
+from cs_text_editor.utils.segment_helpers import list_indent_px
 
 #: 类型 → 图标（Material Icons；颜色统一走类型强调色）。
 CALLOUT_ICONS: dict[str, str] = {
@@ -110,13 +111,16 @@ def wrap_callout_content(
         pad_bottom = (
             CALLOUT_CARD_PAD_BOTTOM if is_last else CALLOUT_BODY_PAD_V
         )
+    # 嵌套列表 / 任务的缩进放在卡片内边距里（与 pixel_layout._block_padding 同源），
+    # 卡片底色与左侧强调条仍贴满整行，视觉上「列表在卡片里」。
+    inner_left = int(list_indent_px(line))
     return ui.Container(
         content=content,
         bgcolor=bg,
         border=only_border(left=ui.BorderSide(CALLOUT_BAR_WIDTH, accent)),
         border_radius=_card_radius(top=is_header, bottom=is_last),
         padding=ui.Padding.only(
-            left=CALLOUT_PAD_LEFT,
+            left=CALLOUT_PAD_LEFT + inner_left,
             right=CALLOUT_PAD_RIGHT,
             top=pad_top,
             bottom=pad_bottom,

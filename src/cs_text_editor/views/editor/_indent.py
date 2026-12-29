@@ -23,6 +23,11 @@
 
 import cs_text_editor.parser as parser
 from cs_text_editor.models.document import BlockType, Line
+from cs_text_editor.utils.segment_helpers import (
+    inner_prefix_segment,
+    leading_prefix_len,
+    quote_prefix_raw,
+)
 from cs_text_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_text_editor.views._editor_helpers import (
     _rebuild_list_prefix,
@@ -54,21 +59,28 @@ def _list_indent_new_raw(line: Line, delta: int) -> tuple[str, int, int] | None:
     if line.block_type not in (BlockType.LIST_UO, BlockType.LIST_O):
         return None
     level = line.level or 0
-    prefix_raw = line.segments[0].raw if line.segments else ""
-    old_prefix_len = len(prefix_raw)
+    outer = quote_prefix_raw(line)
+    inner = inner_prefix_segment(line)
+    prefix_raw = (
+        inner.raw
+        if inner is not None
+        else (line.segments[0].raw if line.segments else "")
+    )
+    old_prefix_len = leading_prefix_len(line)
     content = _inline_content(line)
     body = prefix_raw.lstrip()
     if delta > 0:
         new_level = _snap_indent_up(level, _LIST_INDENT_UNIT, _LIST_MAX_SPACES)
         new_prefix = _rebuild_list_prefix(
             new_level, body, line.block_type, line.task, line.checked, restart_num=True)
-        return new_prefix + content, old_prefix_len, len(new_prefix)
+        return outer + new_prefix + content, old_prefix_len, len(outer) + len(new_prefix)
     if level <= 0:
-        return content, old_prefix_len, 0
+        # 顶级列表项退为普通段落；提示卡内保留外层引用前缀（留在卡片正文）
+        return outer + content, old_prefix_len, len(outer)
     new_level = _snap_indent_down(level, _LIST_INDENT_UNIT)
     new_prefix = _rebuild_list_prefix(
         new_level, body, line.block_type, line.task, line.checked, restart_num=False)
-    return new_prefix + content, old_prefix_len, len(new_prefix)
+    return outer + new_prefix + content, old_prefix_len, len(outer) + len(new_prefix)
 
 
 def build_indent(ctx: IndentEnv):

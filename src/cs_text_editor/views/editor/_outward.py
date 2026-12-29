@@ -31,6 +31,9 @@ import contextlib
 import cs_text_editor.parser as parser
 from cs_text_editor.utils import diagnostics
 from cs_text_editor.utils.segment_helpers import is_fence as _is_fence
+from cs_text_editor.utils.segment_helpers import (
+    leading_prefix_len,
+)
 from cs_text_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_text_editor.views._editor_helpers import (
     _compute_delete_result as _compute_delete_result_impl,
@@ -78,19 +81,13 @@ def build_outward(ctx: OutwardEnv):
         - off == content_start（且 > 0）→ 跳到行首 raw 0
         - off == 0 → 返回 None（已在行首，不扩展）
         """
-        from cs_text_editor.models.document import SegType
         if not (0 <= li < len(ctx.document.lines)):
             return None
         line = ctx.document.lines[li]
         if _is_fence(line):
             return None
         raw = _line_raw(line)
-        content_start = 0
-        if line.segments and line.segments[0].seg_type in (
-            SegType.HEADING_PREFIX, SegType.LIST_PREFIX, SegType.QUOTE_PREFIX,
-        ):
-            content_start = len(line.segments[0].raw)
-        content_start = min(content_start, len(raw))
+        content_start = min(leading_prefix_len(line), len(raw))
         if off == 0:
             return None
         if off == content_start:

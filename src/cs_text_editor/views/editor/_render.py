@@ -367,10 +367,18 @@ def build_line_controls(
                 "code_enter_seq": code_enter_props(ctx.code_enter_state, i)[0],
                 "code_enter_off": code_enter_props(ctx.code_enter_state, i)[1],
                 # 版本号触发 prop：reparse_line 就地修改 line 对象不替换引用，
-                # ft.memo 浅比较 line 引用未变会误判未刷新。通过 raw 长度 + 段数
-                # 两个值变化触发 memo 检测，让屏幕刷新。
-                "line_raw_version": len(line.raw) if line.raw else 0,
+                # ft.memo 浅比较 line 引用未变会误判未刷新。用 raw 内容哈希 + 段数
+                # 两个值变化触发 memo 检测（等长改写也能刷新）。
+                "line_raw_version": hash(line.raw) if line.raw else 0,
                 "line_seg_count": len(line.segments),
+                # 块形态签名：等长等段数转换（如 `> # a` ↔ `> - a`）只改块类型 /
+                # 级别 / 任务 / 提示卡语义，靠这个 prop 让 LineView memo 失效。
+                "line_block_sig": (
+                    f"{line.block_type}|{line.level}|{int(line.task)}|"
+                    f"{int(line.checked)}|{line.callout_role}|{line.callout_kind}|"
+                    f"{line.callout_title}|{int(line.callout_fold)}|"
+                    f"{int(line.callout_last)}"
+                ),
                 # 主题失效 prop：切换主题时让 ft.memo 失效，重新取色
                 "theme_mode": theme_mode,
                 # 扩展语法失效 prop：切换上标/下标开关时重渲染（内部不读取）

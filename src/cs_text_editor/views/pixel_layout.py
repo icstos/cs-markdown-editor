@@ -53,11 +53,13 @@ from cs_text_editor.styles import (
 )
 from cs_text_editor.utils.segment_helpers import (
     FENCE_BLOCK_TYPES,
+    LIST_INDENT_PX,
     MONO_SEGTYPES,
     PREFIX_SEGTYPES,
     align_gutter,
     display_text,
     line_alignment,
+    list_indent_px,
     outer_whitespace_padding,
     split_seg_for_display,
 )
@@ -65,8 +67,8 @@ from cs_text_editor.utils.text_layout import _CJK_RE, measure_text_offsets, meas
 
 # 普通行垂直 padding（_wrap_block 的 top=2, bottom=2）
 _PAD_V = 2.0
-# 列表每级缩进（与 _wrap_block 的 level * 20 一致）
-_LIST_INDENT = 20
+# 列表每级缩进（唯一真相：utils.segment_helpers.LIST_INDENT_PX）
+_LIST_INDENT = LIST_INDENT_PX
 # 引用每层占位：左侧 padding(Spacing.XL=12) + 强调条边框(QUOTE_BAR_WIDTH=3)。
 # 与 _quote_wrappers 每层实际消耗的水平宽度一致（边框画在 padding 之外，也占布局宽）。
 _QUOTE_INDENT = Spacing.XL + QUOTE_BAR_WIDTH
@@ -323,17 +325,21 @@ def _block_padding(line: Line) -> tuple[float, float, float]:
     点击 / 光标 X 也会相对渲染层偏移。
     """
     gutter = align_gutter(line)
+    if getattr(line, "callout_role", ""):
+        # 提示卡：左侧缩进 = 卡片内缩进（强调条 + 内边距）+ 嵌套列表缩进 +
+        # 任务复选框列；上下总内边距 = 外侧透明间距 + 卡片内边距（与 wrap_block /
+        # _callout 口径一致）。正文行可以是普通段落，也可以是嵌套的标题 / 列表。
+        pad_top, pad_bottom = callout_total_padding(line)
+        left = gutter + CALLOUT_INDENT + list_indent_px(line)
+        if line.task:
+            left += TASK_GUTTER
+        return (pad_top, pad_bottom, left)
     if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
-        left = gutter + (line.level or 0) * _LIST_INDENT
+        left = gutter + list_indent_px(line)
         if line.task:
             left += TASK_GUTTER
         return (_PAD_V, _PAD_V, left)
     if line.block_type == BlockType.QUOTE:
-        if getattr(line, "callout_role", ""):
-            # 提示卡：左侧缩进与引用同宽（强调条 + 内边距）；上下总内边距 = 外侧
-            # 透明间距 + 卡片内边距（与 wrap_block / _callout 口径一致）。
-            pad_top, pad_bottom = callout_total_padding(line)
-            return (pad_top, pad_bottom, gutter + CALLOUT_INDENT)
         return (_PAD_V, _PAD_V, gutter + (line.level or 1) * _QUOTE_INDENT)
     if line.block_type == BlockType.HR:
         return (8.0, 8.0, 0.0)

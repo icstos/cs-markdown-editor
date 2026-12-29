@@ -31,6 +31,7 @@ from cs_text_editor.parser._engine import (
 )
 from cs_text_editor.parser.block import (
     _build_line,
+    apply_callout_body_nested,
     apply_callout_context,
     apply_text_align_context,
 )
@@ -122,6 +123,8 @@ def reparse_line(
     line.task = rebuilt.task
     line.checked = rebuilt.checked
     line.segments = rebuilt.segments
+    # 提示卡正文行：保持嵌套行级语法形态（任务 / 列表 / 标题）
+    apply_callout_body_nested(line, extensions=extensions)
 
 
 def reparse_line_atomic(
@@ -198,6 +201,8 @@ def reparse_line_atomic(
     object.__setattr__(line, "task", rebuilt.task)
     object.__setattr__(line, "checked", rebuilt.checked)
     object.__setattr__(line, "segments", rebuilt.segments)
+    # 提示卡正文行：保持嵌套行级语法形态（任务 / 列表 / 标题）
+    apply_callout_body_nested(line, extensions=extensions)
     if notify:
         line.notify()
 

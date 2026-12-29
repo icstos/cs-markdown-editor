@@ -5,6 +5,16 @@
 
 ## [未发布]
 
+### 2026-12-29 新增：提示卡正文行级语法嵌套（快捷键嵌套生效）
+
+- **语法 / 解析**：提示卡正文行（连续的层级 1 引用行）支持嵌套行级语法——标题（`> ## 标题`）、无序列表（`> - 项`）、有序列表（`> 1. 项`）、任务列表（`> - [ ] 任务`）；`line.block_type` 为内层块类型（HEADING / LIST_UO / LIST_O），`segments[0]` 仍保留外层 `QUOTE_PREFIX` 段，`line.raw` / 序列化逐字不变。普通正文行保持 `BlockType.QUOTE`；嵌套引用（层级 2）/ 分隔线 / `[toc]` / 围栏块不参与嵌套，按既有规则处理。
+- **上下文刷新（`parser/block.py`）**：`apply_callout_context` 整篇记录 `_CalloutNestedSpec`（块类型 / level / task / checked / 内层前缀 raw / 内容），形态一致时零解析跳过；编辑 / 卡片范围变化 / 扩展关闭时恢复普通引用行。`reparse_line` / `reparse_line_atomic` 经 `apply_callout_body_nested` 在单行重解析后立即保持嵌套形态（编辑态不闪回普通文本）。
+- **前缀抽象（`utils/segment_helpers.py`）**：新增 `leading_prefix_segments` / `leading_prefix_len` / `quote_prefix_segment` / `quote_prefix_raw` / `inner_prefix_segment` / `inner_prefix_raw` / `list_indent_px`，统一读取「引用前缀 + 内层标题 / 列表前缀」，替换各处写死的 `segments[0]`。
+- **渲染 / 几何**：嵌套任务渲染复选框（`skip_prefix` 跳过行首全部前缀段）、嵌套列表渲染圆点 / 编号、嵌套标题走标题字号与配色；卡片内边距左侧增加列表缩进（`views/_callout.py`），`pixel_layout._block_padding` 同步 `CALLOUT_INDENT + 列表缩进 + TASK_GUTTER` 与右内边距，换行宽度 / 光标 / 命中口径一致；`LineView` 新增 `line_block_sig` memo 触发 prop（等长等段数转换也能刷新），`line_raw_version` 改为 raw 内容哈希。
+- **快捷键 / 编辑**：`_line_block_plan` 对提示卡正文保留外层 `> ` 只转换内层块——正文按 `Ctrl+Shift+L` 得到 `> - [ ] 文本`，`Ctrl+1`~`6` / `Ctrl+L` / `Ctrl+Q` 等同样嵌套生效（`Ctrl+Q` 退掉内层前缀回到普通正文）；`_task_toggled_raw` / 任务勾选、列表 Tab/Shift+Tab 缩进、Enter 续行（`_next_line_raw`）、空列表 / 空任务退出、内容首退格、Smart Home / 行首点击兜底均保留引用前缀，不破坏卡片范围。
+- **导出**：HTML 导出沿用递归渲染，提示卡内嵌套列表输出标准 `<ul><li>` / 任务复选框结构。
+- **测试**：新增 `tests/test_callout_nesting.py`（17 条：解析 / 上下文恢复 / 幂等 / 折叠 / 几何 / LineView 渲染 / 快捷键 / 勾选 / 缩进 / 回车 / 退格 / HTML 导出）；定向测试与 `ruff check` 通过。
+
 ### 2026-12-29 新增：窗口最小尺寸下调至 600×320，窄窗口（半屏）自适应
 
 - **最小窗口尺寸**：`bootstrap.py` 抽出 `INITIAL_WINDOW_SIZE` / `MIN_WINDOW_SIZE`，`min_width` 720 → 600、`min_height` 480 → 320（逻辑像素，仍按系统 DPI 放大成物理像素）；原最小宽度 720 大于 2560×1600@200% 与 1920×1080@150% 的半屏宽度 640（逻辑像素），Windows 分屏被最小宽度卡住、贴不上半屏。

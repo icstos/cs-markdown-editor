@@ -13,6 +13,11 @@
 - outer_whitespace_padding(line_raw, segments)：段拼接相对行源码仅缺首/尾空白时的剥离量
 - line_alignment(line) -> str：本行生效的块级文本对齐（left/center/right/justify，无则 ""）
 - align_gutter(line) -> float：本行左侧对齐槽宽度（px，0=不设槽；容器内正文流行才有）
+- leading_prefix_segments(line) / leading_prefix_len(line)：行首全部块级前缀段 / 总长度
+  （提示卡正文的嵌套行级语法有「引用前缀 + 内层标题 / 列表前缀」两个前缀段）
+- quote_prefix_segment(line) / quote_prefix_raw(line)：行首引用前缀段 / 源码
+- inner_prefix_segment(line) / inner_prefix_raw(line)：引用前缀之后的内层块前缀
+- list_indent_px(line)：列表缩进宽度（px，提示卡内嵌套列表与普通列表同源）
 
 消除重复：原先 _PREFIX_SEGTYPES / _WRAP_CHAR / _WRAP_MAP / _WRAP_SYNTAX /
 _display_text / _seg_display_text / _split_seg_for_display 在 parser.py、
@@ -76,6 +81,79 @@ def outer_whitespace_padding(line_raw: str, segments: Sequence[Segment]) -> tupl
 def line_raw(line: Line) -> str:
     """整行 Markdown 源码（line.raw 优先，回退段 raw 拼接）。"""
     return line.raw or "".join(s.raw for s in line.segments)
+
+
+# ---------------------------------------------------------------------------
+# 行首块级前缀（引用前缀 + 内层标题 / 列表前缀）
+# ---------------------------------------------------------------------------
+#
+# 提示卡正文行支持行级语法嵌套：`> - [ ] 任务` 的 segments 是
+# `[QUOTE_PREFIX("> "), LIST_PREFIX("- [ ] "), ...行内段]`。行级块类型
+# （标题 / 列表 / 任务）落在 line.block_type / level / task 上，引用前缀只
+# 作为"外层容器"保留在段列表最前面。下列纯函数是「行首前缀」的唯一读取口：
+# 渲染、测量、光标、编辑动作共用，避免各处再写死 segments[0]。
+
+#: 列表每级缩进（px，渲染 / 测量 / 提示卡内嵌套共用）。
+LIST_INDENT_PX: float = 20.0
+
+
+def leading_prefix_segments(line: Line) -> tuple[Segment, ...]:
+    """行首连续的块级前缀段（引用前缀 + 内层标题 / 列表前缀）。
+
+    普通行至多一个前缀段；提示卡正文里的嵌套行级语法有两个（引用前缀在外、
+    标题 / 列表前缀在内）。返回顺序与 segments 一致。
+    """
+    prefixes: list[Segment] = []
+    for seg in line.segments or ():
+        if seg.seg_type in PREFIX_SEGTYPES:
+            prefixes.append(seg)
+        else:
+            break
+    return tuple(prefixes)
+
+
+def leading_prefix_len(line: Line) -> int:
+    """行首全部块级前缀段的源码长度之和（内容起点 raw 偏移）。"""
+    return sum(len(seg.raw) for seg in leading_prefix_segments(line))
+
+
+def quote_prefix_segment(line: Line) -> Segment | None:
+    """行首引用前缀段（``QUOTE_PREFIX``），没有则返回 None。"""
+    segs = line.segments or ()
+    if segs and segs[0].seg_type == SegType.QUOTE_PREFIX:
+        return segs[0]
+    return None
+
+
+def quote_prefix_raw(line: Line) -> str:
+    """行首引用前缀源码（无则空串）；提示卡嵌套行用它保留外层 ``> ``。"""
+    seg = quote_prefix_segment(line)
+    return seg.raw if seg is not None else ""
+
+
+def inner_prefix_segment(line: Line) -> Segment | None:
+    """引用前缀之后的内层块前缀段（标题 / 列表），没有则返回 None。"""
+    segs = line.segments or ()
+    idx = 1 if segs and segs[0].seg_type == SegType.QUOTE_PREFIX else 0
+    if idx < len(segs) and segs[idx].seg_type in (
+        SegType.HEADING_PREFIX,
+        SegType.LIST_PREFIX,
+    ):
+        return segs[idx]
+    return None
+
+
+def inner_prefix_raw(line: Line) -> str:
+    """内层块前缀源码（标题 ``# `` / 列表 ``- [ ] ``），没有则空串。"""
+    seg = inner_prefix_segment(line)
+    return seg.raw if seg is not None else ""
+
+
+def list_indent_px(line: Line) -> float:
+    """列表缩进宽度（px）：仅无序 / 有序 / 任务列表行有值，其余 0。"""
+    if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
+        return float(line.level or 0) * LIST_INDENT_PX
+    return 0.0
 
 
 # 块级前缀段（# / - / >）：渲染态透明、编辑态灰色

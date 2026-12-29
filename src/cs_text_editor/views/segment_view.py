@@ -45,6 +45,7 @@ from cs_text_editor.utils.date_syntax import (
 from cs_text_editor.utils.segment_helpers import (
     PREFIX_SEGTYPES,
     display_text,
+    leading_prefix_segments,
     split_seg_for_display,
 )
 from cs_text_editor.utils.wiki_syntax import WikiPiece, iter_wiki_pieces
@@ -494,7 +495,8 @@ def raw_to_visible_spans(
       （标题 # 前缀消失、无序列表 - 渲染为 •、行内 ** ` 等标记不占位）
     - 光标在段内：逐 piece 渲染，标记变灰可见（Typora 式最小语法）
     - 内容部分按 segment_style 渲染（含标题级别覆盖、列表圆点色阶）
-    - skip_seg0=True：跳过第一段（任务行用 Checkbox 替代前缀）
+    - skip_seg0=True：跳过行首全部块级前缀段（任务行用 Checkbox 替代前缀；
+      提示卡嵌套任务行有「引用前缀 + 列表前缀」两个前缀段）
 
     cursor_raw_offset=None 表示无光标（浏览态），所有段标记折叠。
     """
@@ -502,13 +504,14 @@ def raw_to_visible_spans(
     spans: list[ui.TextSpan] = []
     raw_offset = 0
     seg_count = len(line.segments)
+    skip_count = len(leading_prefix_segments(line)) if skip_seg0 else 0
 
     for seg_idx, seg in enumerate(line.segments):
         seg_start = raw_offset
         seg_end = raw_offset + len(seg.raw)
 
         # 任务行跳过前缀段（Checkbox 替代）
-        if skip_seg0 and seg_idx == 0:
+        if seg_idx < skip_count:
             raw_offset = seg_end
             continue
         is_last = seg_idx == seg_count - 1

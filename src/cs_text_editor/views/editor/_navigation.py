@@ -25,6 +25,9 @@ move_up / move_down
 from cs_text_editor.models.document import BlockType, Line, SegType
 from cs_text_editor.styles import block_text_size
 from cs_text_editor.utils.segment_helpers import is_fence as _is_fence
+from cs_text_editor.utils.segment_helpers import (
+    leading_prefix_len,
+)
 from cs_text_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_text_editor.views._editor_helpers import _vline_off_at_x
 from cs_text_editor.views.editor._contracts import NavigationEnv
@@ -90,14 +93,9 @@ def build_navigation(ctx: NavigationEnv):
         if _is_fence(ctx.document.lines[ctx.cursor_li]):
             return
         line = ctx.document.lines[ctx.cursor_li]
-        # 计算 content_start：跳过 HEADING_PREFIX / LIST_PREFIX / QUOTE_PREFIX 段 0
-        content_start = 0
-        if line.segments and line.segments[0].seg_type in (
-            SegType.HEADING_PREFIX, SegType.LIST_PREFIX, SegType.QUOTE_PREFIX,
-        ):
-            content_start = len(line.segments[0].raw)
+        # 计算 content_start：跳过行首全部块级前缀段（引用 + 内层标题 / 列表）
         raw_len = len(_line_raw(line))
-        content_start = min(content_start, raw_len)
+        content_start = min(leading_prefix_len(line), raw_len)
         # Smart Home 三态判定（用 IME 实时光标位置）
         off = ctx.cursor_base(raw_len)
         if off == 0:

@@ -24,6 +24,7 @@ from cs_text_editor.styles import (
     quote_level,
     quote_level_color,
 )
+from cs_text_editor.utils.segment_helpers import list_indent_px
 
 LINE_KEY_PREFIX = "line-"
 
@@ -154,20 +155,21 @@ def wrap_block(
             border_radius=Radius.LG,
         )
 
-    if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
-        pad_left = line.level * 20
-    elif line.block_type == BlockType.QUOTE:
-        if getattr(line, "callout_role", ""):
-            # 提示卡：替换引用条样式，卡片底色由 render 层提供（顶部 / 底部
-            # 透明间距与卡片内部内边距同测量口径 `callout_total_padding`）。
-            from cs_text_editor.views import _callout as _callout_views
+    if getattr(line, "callout_role", ""):
+        # 提示卡：替换引用条样式，卡片底色由 render 层提供（顶部 / 底部
+        # 透明间距与卡片内部内边距同测量口径 `callout_total_padding`）。
+        # 正文行可能是普通段落或嵌套的标题 / 列表：列表缩进由卡片内边距承担
+        # （`wrap_callout_content` 与 `pixel_layout._block_padding` 同源）。
+        from cs_text_editor.views import _callout as _callout_views
 
-            content = _callout_views.wrap_callout_content(
-                content, line, collapsed=callout_collapsed
-            )
-            pad_top, pad_bottom = callout_outer_padding(line)
-        else:
-            content = _quote_wrappers(content, line, c)
+        content = _callout_views.wrap_callout_content(
+            content, line, collapsed=callout_collapsed
+        )
+        pad_top, pad_bottom = callout_outer_padding(line)
+    elif line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
+        pad_left = int(list_indent_px(line))
+    elif line.block_type == BlockType.QUOTE:
+        content = _quote_wrappers(content, line, c)
 
     # 块级文本对齐容器的左侧对齐槽：槽列固定宽 + 内容列自适应剩余宽度。
     # 放在引用强调条之外（块最左缘）、当前行高亮之类包裹之内侧层之下。

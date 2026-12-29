@@ -53,7 +53,11 @@ from cs_text_editor.styles import (
     prefix_style,
 )
 from cs_text_editor.utils.line_index import LineIndex
-from cs_text_editor.utils.segment_helpers import PREFIX_SEGTYPES, display_text
+from cs_text_editor.utils.segment_helpers import (
+    display_text,
+    leading_prefix_len,
+    leading_prefix_segments,
+)
 from cs_text_editor.utils.text_layout import (
     image_display_size,
     measure_text_width,
@@ -233,9 +237,8 @@ def RenderedLine(
                 vline_idx = min(int(pos.y // text_h), len(vlines) - 1)
                 vline = vlines[vline_idx]
                 local_x = pos.x - vline.offset_x
-                if line.task and vline.vline_idx == 0 and line.segments:
-                    prefix_raw = line.segments[0].raw
-                    prefix_len = len(prefix_raw) if prefix_raw else 0
+                if line.task and vline.vline_idx == 0:
+                    prefix_len = leading_prefix_len(line)
                     if 0 < prefix_len < len(vline.offsets_x):
                         local_x += vline.offsets_x[prefix_len]
                 local_off = hit_test_line_x_raw(vline.offsets_x, local_x)
@@ -289,9 +292,8 @@ def RenderedLine(
             vline = vlines[vline_idx]
             local_x = pos.x - vline.offset_x
             # 任务行 vline 0：前缀段在 offsets_x 占折叠宽度，pos.x 相对内容起点需加回
-            if line.task and vline.vline_idx == 0 and line.segments:
-                prefix_raw = line.segments[0].raw
-                prefix_len = len(prefix_raw) if prefix_raw else 0
+            if line.task and vline.vline_idx == 0:
+                prefix_len = leading_prefix_len(line)
                 if 0 < prefix_len < len(vline.offsets_x):
                     local_x += vline.offsets_x[prefix_len]
             local_off = hit_test_line_x_raw(vline.offsets_x, local_x)
@@ -601,14 +603,16 @@ def RenderedLine(
     # 剥离前缀段（#/列表/引用），仅内容用 ft.Markdown，避免 ft.Markdown
     # 重复渲染列表标记/引用块级结构与 _wrap_block 冲突（列表标识异常 BUG 修复）
     if cursor_off is None and outward_range is None and _line_helpers._has_inline_math(line):
-        prefix_seg = line.segments[0] if line.segments else None
-        if prefix_seg and prefix_seg.seg_type in PREFIX_SEGTYPES:
-            prefix_display = display_text(prefix_seg)
-            content_raw = line.raw[len(prefix_seg.raw):] if prefix_seg.raw else line.raw
-        else:
-            prefix_seg = None
-            prefix_display = ""
-            content_raw = line.raw
+        prefix_segs = leading_prefix_segments(line)
+        # 只展示最内层前缀（列表圆点 / 编号）；外层引用前缀透明（提示卡嵌套行）。
+        inner_prefix = (
+            prefix_segs[-1]
+            if prefix_segs and prefix_segs[-1].seg_type != SegType.QUOTE_PREFIX
+            else None
+        )
+        prefix_display = display_text(inner_prefix) if inner_prefix is not None else ""
+        content_raw = line.raw[leading_prefix_len(line):]
+        prefix_seg = inner_prefix
 
         # 段落文字样式：标题行用标题字号/色阶，其余用 base
         if heading_level > 0:

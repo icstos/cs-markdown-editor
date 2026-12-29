@@ -31,7 +31,11 @@ from cs_text_editor.styles import (
     outline_heading_weight,
 )
 from cs_text_editor.utils.line_index import LineIndex
-from cs_text_editor.utils.segment_helpers import PREFIX_SEGTYPES, align_gutter
+from cs_text_editor.utils.segment_helpers import (
+    PREFIX_SEGTYPES,
+    align_gutter,
+    leading_prefix_len,
+)
 from cs_text_editor.views import _align_div, _block_frame, _frontmatter
 from cs_text_editor.views import _callout as _callout_views
 from cs_text_editor.views.code_block import render_code_block as _render_code_block
@@ -189,9 +193,8 @@ def _cursor_overlay(
                     cursor_px_x = cursor_px_x - _w
 
     # 任务行前缀宽度扣除（仅 vline 0：前缀占宽度，需相对内容起点定位光标）
-    if line.task and line.segments and vline is not None and vline.vline_idx == 0:
-        prefix_raw = line.segments[0].raw
-        prefix_len = len(prefix_raw) if prefix_raw else 0
+    if line.task and vline is not None and vline.vline_idx == 0:
+        prefix_len = leading_prefix_len(line)
         if 0 < prefix_len < len(vline.offsets_x):
             cursor_px_x -= vline.offsets_x[prefix_len]
     # 行级文本对齐：视觉行偏移（居中 / 右对齐）加回光标 X（相对文本区左缘）
@@ -430,10 +433,14 @@ def LineView(
     is_current_line: bool = False,
     is_flash: bool = False,
     # 版本号触发 prop：reparse_line 就地修改 line 对象不替换引用，
-    # ft.memo 浅比较 line 引用未变会误判未刷新。通过 raw 长度 + 段数
+    # ft.memo 浅比较 line 引用未变会误判未刷新。通过 raw 内容哈希 + 段数
     # 两个值变化触发 memo 检测，让屏幕刷新。LineView 内部不读取这两个值。
     line_raw_version: int = 0,
     line_seg_count: int = 0,
+    # 块形态签名（块类型 / 级别 / 任务 / 提示卡语义）：等长等段数转换
+    # （如 `> # a` ↔ `> - a`）只变这些字段，靠它触发 memo 失效。
+    # 内部不读取，仅作 memo 触发用。
+    line_block_sig: str = "",
     # 主题失效 prop：切换主题时 line/版本号/回调均不变，ft.memo 会复用缓存
     # 跳过函数体执行，导致 _current_colors() 不被重新调用，行内代码、公式、
     # 引用、列表、标题色停留在旧主题。
@@ -1008,9 +1015,8 @@ def LineView(
                 pe_local = max(0, min(pe - pv.start_raw, len(pv.offsets_x) - 1))
                 psx = pv.offsets_x[ps_local]
                 pex = pv.offsets_x[pe_local]
-                if line.task and line.segments and pv.vline_idx == 0:
-                    prefix_raw = line.segments[0].raw
-                    prefix_len = len(prefix_raw) if prefix_raw else 0
+                if line.task and pv.vline_idx == 0:
+                    prefix_len = leading_prefix_len(line)
                     if 0 < prefix_len < len(pv.offsets_x):
                         psx -= pv.offsets_x[prefix_len]
                         pex -= pv.offsets_x[prefix_len]
@@ -1035,9 +1041,8 @@ def LineView(
             px_x = vline.offsets_x[local_off]
             px_y = vline.vline_idx * text_h
             # 任务行前缀宽度扣除（vline 0：前缀占宽度，需相对内容起点定位）
-            if line.task and line.segments and vline.vline_idx == 0:
-                prefix_raw = line.segments[0].raw
-                prefix_len = len(prefix_raw) if prefix_raw else 0
+            if line.task and vline.vline_idx == 0:
+                prefix_len = leading_prefix_len(line)
                 if 0 < prefix_len < len(vline.offsets_x):
                     px_x -= vline.offsets_x[prefix_len]
             px_x += vline.offset_x
@@ -1051,9 +1056,8 @@ def LineView(
                 end_local = max(0, min(end_local, len(vline.offsets_x) - 1))
                 sel_x_start = vline.offsets_x[start_local]
                 sel_x_end = vline.offsets_x[end_local]
-                if line.task and line.segments and vline.vline_idx == 0:
-                    prefix_raw = line.segments[0].raw
-                    prefix_len = len(prefix_raw) if prefix_raw else 0
+                if line.task and vline.vline_idx == 0:
+                    prefix_len = leading_prefix_len(line)
                     if 0 < prefix_len < len(vline.offsets_x):
                         sel_x_start -= vline.offsets_x[prefix_len]
                         sel_x_end -= vline.offsets_x[prefix_len]
@@ -1090,9 +1094,7 @@ def LineView(
     # 最外层 Container 点击兜底：点击引用缩进/边框、列表缩进等 padding 死区时
     # 定位光标到内容起点（内层 GestureDetector 只覆盖内容区）。桌面端直觉：
     # 点击整行任意位置（含引用左侧色条）即可编辑。
-    content_start_off = 0
-    if line.segments and line.segments[0].seg_type in PREFIX_SEGTYPES:
-        content_start_off = len(line.segments[0].raw)
+    content_start_off = leading_prefix_len(line)
     # 块级文本对齐容器左侧「对齐槽」：槽宽固定（与 _block_padding 同源），仅对齐块
     # 首条内容行在槽顶显示轻量对齐图标（align_mark），点击激活紧邻的开头标签行。
     gutter_w = align_gutter(line)

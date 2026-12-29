@@ -27,6 +27,11 @@ format_task / format_table / change_lang
 import cs_text_editor.parser as parser
 from cs_text_editor.config.settings import DEFAULT_CODE_BLOCK_LANG
 from cs_text_editor.models.document import BlockType, Line, Segment, SegType
+from cs_text_editor.utils.segment_helpers import (
+    inner_prefix_segment,
+    leading_prefix_len,
+    quote_prefix_raw,
+)
 from cs_text_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_text_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_text_editor.utils.table_helpers import join_row
@@ -49,14 +54,8 @@ _LINE_FORMAT_BLOCKS = (
 
 
 def _prefix_raw_len(line: Line) -> int:
-    """行首块级前缀段（标题 / 列表 / 引用标记）的长度。"""
-    if line.segments and line.segments[0].seg_type in (
-        SegType.HEADING_PREFIX,
-        SegType.LIST_PREFIX,
-        SegType.QUOTE_PREFIX,
-    ):
-        return len(line.segments[0].raw)
-    return 0
+    """行首全部块级前缀段（引用 + 标题 / 列表标记）的长度。"""
+    return leading_prefix_len(line)
 
 
 def _line_block_plan(
@@ -66,32 +65,39 @@ def _line_block_plan(
 
     返回 ``(new_raw, old_prefix_len, new_prefix_len)``；非行级文本块返回 None。
     单光标、多行 outward 选区、多光标共用同一套转换规则（单一真源）。
+
+    提示卡正文行（``callout_role == "body"``）：保留外层引用前缀 ``> ``，
+    只转换内层行级块——快捷键因此得到「卡片内嵌套」效果：
+    ``> 文本`` + Ctrl+Shift+L → ``> - [ ] 文本``；嵌套列表再按 Ctrl+Q → ``> 文本``。
     """
     if block_type not in _LINE_FORMAT_BLOCKS:
         return None
-    old_prefix_len = _prefix_raw_len(line)
+    is_callout_body = getattr(line, "callout_role", "") == "body"
+    outer = quote_prefix_raw(line) if is_callout_body else ""
+    old_prefix_len = leading_prefix_len(line)
     content = _inline_content(line)
     if block_type == BlockType.HEADING:
-        prefix = "#" * level + " "
+        inner = "#" * level + " "
     elif block_type == BlockType.LIST_UO:
         indent_sp = (
             " " * (line.level or 0)
             if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O)
             else ""
         )
-        prefix = indent_sp + ("- [ ] " if task else "- ")
+        inner = indent_sp + ("- [ ] " if task else "- ")
     elif block_type == BlockType.LIST_O:
         indent_sp = (
             " " * (line.level or 0)
             if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O)
             else ""
         )
-        prefix = f"{indent_sp}1. "
+        inner = f"{indent_sp}1. "
     elif block_type == BlockType.QUOTE:
-        prefix = "> "
+        # 提示卡正文已在外层引用里：Ctrl+Q 退掉内层前缀、回到普通正文行
+        inner = "" if is_callout_body else "> "
     else:
-        prefix = ""
-    return prefix + content, old_prefix_len, len(prefix)
+        inner = ""
+    return outer + inner + content, old_prefix_len, len(outer) + len(inner)
 
 
 def _bulk_protected(line: Line) -> bool:
@@ -137,13 +143,22 @@ def _line_block_targets(ctx) -> tuple[list[int], bool]:
 
 
 def _task_toggled_raw(line: Line) -> str:
-    """任务列表项勾选状态切换后的新 raw（前缀长度不变）。"""
-    prefix_raw = line.segments[0].raw if line.segments else "- "
+    """任务列表项勾选状态切换后的新 raw（前缀长度不变）。
+
+    提示卡正文里的嵌套任务行保留外层引用前缀，只改写内层任务标记。
+    """
+    outer = quote_prefix_raw(line)
+    inner = inner_prefix_segment(line)
+    prefix_raw = (
+        inner.raw
+        if inner is not None
+        else (line.segments[0].raw if line.segments else "- ")
+    )
     content = _inline_content(line)
     body = prefix_raw.lstrip()
     marker = m.group(1) if (m := _RE_UO_MARKER.match(body)) else "-"
     mark = " " if line.checked else "x"
-    return f"{' ' * (line.level or 0)}{marker} [{mark}] " + content
+    return outer + f"{' ' * (line.level or 0)}{marker} [{mark}] " + content
 
 
 def build_blocks(ctx: BlocksEnv):

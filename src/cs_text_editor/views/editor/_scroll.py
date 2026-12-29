@@ -364,6 +364,8 @@ def build_scroll(ctx: ScrollEnv):
             ctx.body_font_size,
             ctx.line_height,
             getattr(line, "text_align", ""),
+            getattr(line, "callout_role", ""),
+            bool(getattr(line, "callout_last", False)),
             island_h,
         )
         _hit = _HEIGHT_MEMO.get(id(line))

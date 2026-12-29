@@ -16,6 +16,7 @@ from cs_text_editor.styles import FONT_BOLD, FONT_MAIN, _current_colors
 from cs_text_editor.utils.segment_helpers import (
     PREFIX_SEGTYPES,
     display_text,
+    leading_prefix_segments,
     outer_whitespace_padding,
     split_seg_for_display,
 )
@@ -156,12 +157,13 @@ def spans_with_selection(
     spans: list[ui.TextSpan] = []
     raw_offset = 0
     seg_count = len(line.segments)
+    skip_count = len(leading_prefix_segments(line)) if skip_prefix else 0
     for seg_idx, seg in enumerate(line.segments):
         seg_start = raw_offset
         seg_end = raw_offset + len(seg.raw)
         is_prefix = seg.seg_type in PREFIX_SEGTYPES
 
-        if skip_prefix and is_prefix and seg_idx == 0:
+        if seg_idx < skip_count:
             raw_offset = seg_end
             continue
 
@@ -244,13 +246,14 @@ def build_raw_to_flat_map(
     flat_pos = 0
     raw_offset = 0
     seg_count = len(line.segments)
+    skip_count = len(leading_prefix_segments(line)) if skip_prefix else 0
 
     for seg_idx, seg in enumerate(line.segments):
         seg_start = raw_offset
         seg_raw_len = len(seg.raw)
         seg_end = seg_start + seg_raw_len
 
-        if skip_prefix and seg_idx == 0 and seg.seg_type in PREFIX_SEGTYPES:
+        if seg_idx < skip_count:
             for _ in range(seg_raw_len):
                 raw_to_flat.append(flat_pos)
             raw_offset = seg_end

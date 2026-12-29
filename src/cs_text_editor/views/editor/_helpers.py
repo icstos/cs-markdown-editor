@@ -23,7 +23,12 @@ import ui
 
 import cs_text_editor.parser as parser
 from cs_text_editor.models.document import BlockType, Line, SegType
-from cs_text_editor.utils.segment_helpers import is_fence, line_raw
+from cs_text_editor.utils.segment_helpers import (
+    inner_prefix_segment,
+    is_fence,
+    line_raw,
+    quote_prefix_raw,
+)
 
 
 class EditableLine(NamedTuple):
@@ -133,18 +138,34 @@ def _inline_content(line: Line) -> str:
 
 
 def _next_line_raw(line: Line) -> str:
-    """回车续行：列表续列表（含任务/有序递增），否则空段落。"""
+    """回车续行：列表续列表（含任务/有序递增），否则空段落。
+
+    提示卡正文行（``callout_role == "body"``）保留外层引用前缀：嵌套列表续
+    ``> - [ ] ``、嵌套标题续 ``> ``（新行仍在卡片内），不破坏卡片范围。
+    """
+    is_callout_body = getattr(line, "callout_role", "") == "body"
+    outer = quote_prefix_raw(line) if is_callout_body else ""
     if line.block_type in (BlockType.LIST_UO, BlockType.LIST_O):
         indent_sp = " " * (line.level or 0)
-        prefix = line.segments[0].raw if line.segments else "- "
+        inner = inner_prefix_segment(line)
+        prefix = (
+            inner.raw
+            if inner is not None
+            else (line.segments[0].raw if line.segments else "- ")
+        )
         body = prefix.lstrip()
         if m := _RE_TASK_MARKER.match(body):
-            return f"{indent_sp}{m.group(1)} [ ] "
+            return outer + f"{indent_sp}{m.group(1)} [ ] "
         if m := _RE_UO_MARKER.match(body):
-            return f"{indent_sp}{m.group(1)} "
+            return outer + f"{indent_sp}{m.group(1)} "
         if m := _RE_O_MARKER.match(body):
-            return f"{indent_sp}{int(m.group(1)) + 1}. "
-        return f"{indent_sp}- "
+            return outer + f"{indent_sp}{int(m.group(1)) + 1}. "
+        return outer + f"{indent_sp}- "
     if line.block_type == BlockType.QUOTE:
+        if is_callout_body:
+            return outer or "> "
         return "> " * (line.level or 1)
+    if line.block_type == BlockType.HEADING:
+        # 提示卡内标题换行：续行留在卡片正文（普通正文行）
+        return outer
     return ""

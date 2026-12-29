@@ -37,7 +37,12 @@ from cs_text_editor.config.settings import DEFAULT_CODE_BLOCK_LANG
 from cs_text_editor.models.document import BlockType
 from cs_text_editor.services.paste_normalize import normalize_pasted_markdown
 from cs_text_editor.styles import block_text_size
-from cs_text_editor.utils.segment_helpers import PREFIX_SEGTYPES
+from cs_text_editor.utils.segment_helpers import (
+    inner_prefix_segment,
+    leading_prefix_len,
+    leading_prefix_segments,
+    quote_prefix_raw,
+)
 from cs_text_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_text_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_text_editor.views._editor_helpers import (
@@ -118,17 +123,18 @@ def _wrap_on(ctx) -> bool:
 
 
 def _prefix_sig(line) -> tuple:
-    """块级前缀结构签名：前缀段类型/raw + level + task。
+    """块级前缀结构签名：行首全部前缀段（类型 / raw / 层级）+ level + task。
 
     用于检测输入过程中引用/列表/标题前缀的出现、消失或变化（如输入 ">"
-    创建引用、"> " 补齐前缀、">> " 加深层级）。前缀结构变化时：
+    创建引用、"> " 补齐前缀、">> " 加深层级、提示卡正文内输入 "- [ ] " 形成
+    嵌套任务）。前缀结构变化时：
     - 渲染树形状变化 → cursor TextField 重建 → 需 nav_seq 递增重聚焦（否则光标消失）
     - 会话 last_value 含旧前缀（引用前缀渲染零宽度）→ 光标 X 漂移 → 需结束会话
     """
-    if line.segments and line.segments[0].seg_type in PREFIX_SEGTYPES:
-        s0 = line.segments[0]
-        return (s0.seg_type, s0.raw, line.level, line.task)
-    return (None, None, line.level, line.task)
+    prefixes = tuple(
+        (seg.seg_type, seg.raw, seg.level) for seg in leading_prefix_segments(line)
+    )
+    return (prefixes, line.level, line.task)
 
 
 def build_cursor(ctx: CursorEnv):
@@ -750,21 +756,27 @@ def build_cursor(ctx: CursorEnv):
             # 任务行内容首 Backspace：转为普通列表项（Typora 式，不破坏前缀）
             # 光标在内容起点（off == prefix_len）时，- [ ] → -（无论内容是否为空）。
             # 空内容也降级：否则走默认删除会删掉前缀字符 "]"，破坏 task 标识。
-            if line.task and line.segments and off == len(line.segments[0].raw):
+            if line.task and off == leading_prefix_len(line):
                 ctx.clear_secondary_cursors()
                 ctx.push_history()
                 ctx.undo_push_pending.current = True
-                prefix_raw = line.segments[0].raw
+                outer = quote_prefix_raw(line)
+                inner = inner_prefix_segment(line)
+                prefix_raw = (
+                    inner.raw
+                    if inner is not None
+                    else (line.segments[0].raw if line.segments else "- ")
+                )
                 body = prefix_raw.lstrip()
                 marker = m.group(1) if (m := _RE_UO_MARKER.match(body)) else "-"
                 indent_sp = " " * (line.level or 0)
                 new_prefix = f"{indent_sp}{marker} "
                 content = _inline_content(line)
-                new_raw = new_prefix + content
+                new_raw = outer + new_prefix + content
                 _reparse_atomic(line, new_raw)
                 ctx.mark_dirty()
                 ctx.suppress_blur.current = True
-                _set_cursor(li, len(new_prefix))
+                _set_cursor(li, len(outer) + len(new_prefix))
                 return
             ctx.push_line_edit(li, raw)
             new_raw = raw[: off - 1] + raw[off:]
@@ -968,6 +980,17 @@ def build_cursor(ctx: CursorEnv):
             off = max(0, min(off, len(raw)))
         before = raw[:off]
         after = raw[off:]
+        # 提示卡正文行保留外层引用前缀：Enter / 退出列表 / 空任务回退都以它为锚点
+        _outer = (
+            quote_prefix_raw(line)
+            if getattr(line, "callout_role", "") == "body"
+            else ""
+        )
+        _inner_before = (
+            before[len(_outer):]
+            if _outer and before.startswith(_outer)
+            else before
+        )
 
         # Typora 式：```[lang] 独占一行 + 回车（光标在行尾）→ 当前行转为代码块。
         # 未显式写语言（```）时默认语法为 Python（DEFAULT_CODE_BLOCK_LANG）。
@@ -1002,7 +1025,8 @@ def build_cursor(ctx: CursorEnv):
         if line.block_type == BlockType.HEADING:
             ctx.clear_secondary_cursors()
             _reparse_atomic(line, before, notify=False)
-            new_line = parser.parse_markdown(after).lines[0]
+            # 提示卡内嵌套标题：换行后的新行保留引用前缀（仍留在卡片正文）
+            new_line = parser.parse_markdown(_outer + after).lines[0]
             # 原地插入行 + notify()，避免 O(N) 列表重建
             # reparse 用 notify=False 静默更新旧行，由本次 document.notify() 统一触发
             # 唯一一次重渲染（原 reparse 的 line.notify() + document.notify() = 2 次）
@@ -1010,7 +1034,7 @@ def build_cursor(ctx: CursorEnv):
             ctx.document.notify()
             ctx.mark_dirty()
             ctx.suppress_blur.current = True
-            _set_cursor(li + 1, 0)
+            _set_cursor(li + 1, len(_outer))
             return
 
         # 列表 / 引用：before 仅前缀（空内容）→ 退出列表/引用
@@ -1038,9 +1062,14 @@ def build_cursor(ctx: CursorEnv):
             ):
                 ctx.clear_secondary_cursors()
                 level = line.level or 0
+                inner = inner_prefix_segment(line)
+                prefix_raw = (
+                    inner.raw
+                    if inner is not None
+                    else (line.segments[0].raw if line.segments else "")
+                )
                 if level > 0:
                     new_level = _snap_indent_down(level, _LIST_INDENT_UNIT)
-                    prefix_raw = line.segments[0].raw if line.segments else ""
                     new_prefix = _rebuild_list_prefix(
                         new_level,
                         prefix_raw.lstrip(),
@@ -1049,12 +1078,12 @@ def build_cursor(ctx: CursorEnv):
                         line.checked,
                         restart_num=False,
                     )
-                    new_raw = new_prefix
-                    new_off = len(new_prefix)
+                    new_raw = _outer + new_prefix
+                    new_off = len(_outer) + len(new_prefix)
                 else:
-                    # 一级空列表项：退出列表，转为普通空行
-                    new_raw = ""
-                    new_off = 0
+                    # 一级空列表项：退出列表，转为普通空行（提示卡内保留引用前缀）
+                    new_raw = _outer
+                    new_off = len(_outer)
                 _reparse_atomic(line, new_raw)
                 ctx.mark_dirty()
                 ctx.suppress_blur.current = True
@@ -1078,33 +1107,35 @@ def build_cursor(ctx: CursorEnv):
             # 任务项空内容（before 仅前缀，无内容）→ Enter 退出任务列表转为普通段落
             # 必须检查 before 仅含前缀（- [ ] / - [x]），不能仅用 _RE_TASK_MARKER.match
             # 否则 `- [ ] task` 光标在末尾时 before="- [ ] task" 也会匹配，误清空内容
-            if line.task and before.strip() in ("- [ ]", "- [x]", "- [X]"):
+            if line.task and _inner_before.strip() in ("- [ ]", "- [x]", "- [X]"):
                 ctx.clear_secondary_cursors()
-                _reparse_atomic(line, after.lstrip())
+                _reparse_atomic(line, _outer + after.lstrip())
                 ctx.mark_dirty()
                 ctx.suppress_blur.current = True
                 ctx.set_nav_seq(ctx.nav_seq + 1)
-                _set_cursor(li, 0)
+                _set_cursor(li, len(_outer))
                 return
-            if line.block_type == BlockType.LIST_UO and before.rstrip() in (
+            if line.block_type == BlockType.LIST_UO and _inner_before.rstrip() in (
                 "-",
                 "*",
                 "+",
             ):
                 ctx.clear_secondary_cursors()
-                _reparse_atomic(line, after.lstrip())
+                _reparse_atomic(line, _outer + after.lstrip())
                 ctx.mark_dirty()
                 ctx.suppress_blur.current = True
                 ctx.set_nav_seq(ctx.nav_seq + 1)
-                _set_cursor(li, 0)
+                _set_cursor(li, len(_outer))
                 return
-            if line.block_type == BlockType.LIST_O and _RE_O_PREFIX.match(before.rstrip()):
+            if line.block_type == BlockType.LIST_O and _RE_O_PREFIX.match(
+                _inner_before.rstrip()
+            ):
                 ctx.clear_secondary_cursors()
-                _reparse_atomic(line, after.lstrip())
+                _reparse_atomic(line, _outer + after.lstrip())
                 ctx.mark_dirty()
                 ctx.suppress_blur.current = True
                 ctx.set_nav_seq(ctx.nav_seq + 1)
-                _set_cursor(li, 0)
+                _set_cursor(li, len(_outer))
                 return
 
         # 默认：分割当前行，续行加列表/引用前缀

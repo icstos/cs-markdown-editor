@@ -17,6 +17,8 @@
 - 代码块 / 数学块围栏 / 表格作为编辑单元合并，保留分隔行（对齐信息持久化）。
 """
 
+from dataclasses import dataclass
+
 from cs_text_editor.callout import (
     CALLOUT_KINDS,
     CalloutHeader,
@@ -460,12 +462,58 @@ _CALLOUT_FIELDS: tuple[str, ...] = (
 )
 
 #: 非提示卡行的默认提示卡字段值。
-_CALLOUT_DEFAULT: tuple = ("", "", "", False, -1, -1, -1, False)
+_CALLOUT_DEFAULT_FIELDS: tuple = ("", "", "", False, -1, -1, -1, False)
+
+#: 提示卡正文行中支持嵌套的**行级块类型**（单行语法：标题 / 无序列表 / 有序列表；
+#: 任务列表是 `LIST_UO + task=True`）。其余块（引用 / 围栏 / 分隔线等）仍按正文文本。
+_CALLOUT_NESTED_BLOCKS: tuple[BlockType, ...] = (
+    BlockType.HEADING,
+    BlockType.LIST_UO,
+    BlockType.LIST_O,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _CalloutNestedSpec:
+    """提示卡正文行的嵌套形态描述（纯数据，供上下文应用与单行重解析共用）。
+
+    ``block_type`` 为 ``BlockType.QUOTE`` 表示普通正文行（无内层行级语法）；
+    否则为嵌套的标题 / 列表类型，``prefix_raw`` 是内层前缀段源码
+    （如 ``"## "`` / ``"- [ ] "``），``content`` 是去掉外层引用前缀后的完整
+    内容源码（含内层前缀，可直接交给 ``_build_line`` 重建）。
+    """
+
+    block_type: BlockType
+    level: int
+    task: bool
+    checked: bool
+    prefix_raw: str
+    content: str
+
+
+#: 非提示卡行 / 非正文行的默认记录：((8 个提示卡字段), 嵌套形态)。
+_CALLOUT_DEFAULT: tuple[tuple, _CalloutNestedSpec | None] = (_CALLOUT_DEFAULT_FIELDS, None)
 
 #: 提示卡上下文应用缓存：id(lines) → (行 uid 元组 + raw 元组 + 开关签名, 每行记录)。
 _CALLOUT_APPLY_CACHE: dict[
-    int, tuple[tuple[tuple[int, ...], tuple[str, ...], bool], list[tuple]]
+    int,
+    tuple[
+        tuple[tuple[int, ...], tuple[str, ...], bool],
+        list[tuple[tuple, _CalloutNestedSpec | None]],
+    ],
 ] = {}
+
+
+def _quote_prefix_level(line: Line) -> int:
+    """行首引用前缀的层级（0 = 不是引用行）。
+
+    提示卡正文行支持行级语法嵌套后，正文行的 ``block_type`` 会是标题 / 列表，
+    但行首仍是 ``QUOTE_PREFIX`` 段；引用块范围判定统一看前缀段而不是块类型。
+    """
+    segs = line.segments
+    if segs and segs[0].seg_type == SegType.QUOTE_PREFIX:
+        return int(segs[0].level or 1)
+    return 0
 
 
 def _quote_content(line: Line) -> str:
@@ -479,26 +527,156 @@ def _quote_content(line: Line) -> str:
     return raw.lstrip(">").lstrip()
 
 
+def _nested_spec(content: str) -> _CalloutNestedSpec:
+    """由引用内容源码计算提示卡正文行的嵌套形态（纯函数，不解析行内）。
+
+    只有标题 / 无序列表 / 有序列表（含任务）会被识别为嵌套行级语法；其余
+    内容按普通正文行（``BlockType.QUOTE``）处理。前缀段由 ``_make_prefix_segment``
+    构造，与 ``_build_line`` 共用同一套前缀格式，保证 raw 拼接守恒。
+    """
+    stripped = content.lstrip()
+    if not stripped or stripped[0] not in "#-*+0123456789":
+        # 快速路径：普通正文（绝大多数行）无需逐条跑块级正则
+        return _CalloutNestedSpec(BlockType.QUOTE, 1, False, False, "", content)
+    block_type, info = _detect_block(content)
+    if block_type in _CALLOUT_NESTED_BLOCKS:
+        prefix_seg, attrs = _make_prefix_segment(block_type, info)
+        return _CalloutNestedSpec(
+            block_type=block_type,
+            level=int(attrs.get("level", info.get("level", 0))),
+            task=bool(attrs.get("task", False)),
+            checked=bool(attrs.get("checked", False)),
+            prefix_raw=prefix_seg.raw,
+            content=content,
+        )
+    return _CalloutNestedSpec(
+        block_type=BlockType.QUOTE,
+        level=1,
+        task=False,
+        checked=False,
+        prefix_raw="",
+        content=content,
+    )
+
+
+def _has_nested_quote_state(line: Line) -> bool:
+    """该行是否残留提示卡嵌套形态（不再是正文行时需要恢复为普通引用）。"""
+    segs = line.segments
+    if not segs or segs[0].seg_type != SegType.QUOTE_PREFIX:
+        return False
+    if len(segs) >= 2 and segs[1].seg_type in (
+        SegType.HEADING_PREFIX,
+        SegType.LIST_PREFIX,
+    ):
+        return True
+    return line.block_type != BlockType.QUOTE
+
+
+def _restore_quote_line(
+    line: Line, extensions: MarkdownExtensions | None = None
+) -> None:
+    """把残留嵌套形态的行恢复为普通引用行（静默更新）。"""
+    rebuilt = _build_line(line.raw, extensions)
+    sa = object.__setattr__
+    sa(line, "block_type", rebuilt.block_type)
+    sa(line, "level", rebuilt.level)
+    sa(line, "lang", rebuilt.lang)
+    sa(line, "task", rebuilt.task)
+    sa(line, "checked", rebuilt.checked)
+    sa(line, "segments", rebuilt.segments)
+
+
+def _apply_callout_nested(
+    line: Line,
+    spec: _CalloutNestedSpec,
+    extensions: MarkdownExtensions | None = None,
+) -> None:
+    """把提示卡正文行刷新为 spec 描述的嵌套形态（静默更新，幂等）。
+
+    形态已一致时直接返回（不重建 segments，热路径零额外解析）；仅在行刚被
+    重解析 / 卡片范围变化 / 内容变化时重建。
+    """
+    segs = line.segments
+    quote_seg = segs[0] if segs and segs[0].seg_type == SegType.QUOTE_PREFIX else None
+    if quote_seg is None:
+        return
+    if (
+        line.block_type == spec.block_type
+        and line.level == spec.level
+        and line.task is spec.task
+        and line.checked is spec.checked
+    ):
+        if spec.block_type == BlockType.QUOTE:
+            # 普通正文：只允许引用前缀，不能残留内层标题 / 列表前缀
+            if len(segs) < 2 or segs[1].seg_type not in (
+                SegType.HEADING_PREFIX,
+                SegType.LIST_PREFIX,
+            ):
+                return
+        elif (
+            len(segs) >= 2
+            and segs[1].seg_type in (SegType.HEADING_PREFIX, SegType.LIST_PREFIX)
+            and segs[1].raw == spec.prefix_raw
+        ):
+            return
+    sa = object.__setattr__
+    if spec.block_type == BlockType.QUOTE:
+        sa(line, "block_type", BlockType.QUOTE)
+        sa(line, "level", 1)
+        sa(line, "task", False)
+        sa(line, "checked", False)
+        sa(
+            line,
+            "segments",
+            [quote_seg, *parse_inline(spec.content, extensions=extensions)],
+        )
+        return
+    rebuilt = _build_line(spec.content, extensions)
+    sa(line, "block_type", rebuilt.block_type)
+    sa(line, "level", rebuilt.level)
+    sa(line, "task", rebuilt.task)
+    sa(line, "checked", rebuilt.checked)
+    sa(line, "segments", [quote_seg, *rebuilt.segments])
+
+
+def apply_callout_body_nested(
+    line: Line, *, extensions: MarkdownExtensions | None = None
+) -> None:
+    """单行编辑期刷新：提示卡正文行按 raw 重新解析嵌套行级语法（静默）。
+
+    由 ``reparse_line`` / ``reparse_line_atomic`` 在重建普通行后调用：编辑中的
+    正文行（``callout_role == "body"``）必须立即保持嵌套形态（任务勾选框 / 标题
+    字号 / 列表标记），否则输入瞬间会退回普通引用文本。
+    """
+    if getattr(line, "callout_role", "") != "body":
+        return
+    segs = line.segments
+    if not segs or segs[0].seg_type != SegType.QUOTE_PREFIX:
+        return
+    _apply_callout_nested(line, _nested_spec(_quote_content(line)), extensions)
+
+
 def _resolve_callout_records(
     lines: list[Line] | tuple[Line, ...], enabled: bool
-) -> list[tuple]:
+) -> list[tuple[tuple, _CalloutNestedSpec | None]]:
     """计算整篇每行的提示卡上下文记录（纯扫描，不改行）。
 
     规则见 `callout.py` 模块文档：引用块首行（前一行不是引用行）且层级为 1
     的 ``[!type]`` 才是提示卡首行；其后连续的层级 1 引用行都归入卡片正文。
+    正文行同时计算嵌套行级语法形态（``_CalloutNestedSpec``），供应用层复用。
     """
     n = len(lines)
-    records: list[tuple] = [_CALLOUT_DEFAULT] * n
+    records: list[tuple[tuple, _CalloutNestedSpec | None]] = [_CALLOUT_DEFAULT] * n
     if not enabled or n == 0:
         return records
     i = 0
     while i < n:
         line = lines[i]
-        if line.block_type != BlockType.QUOTE or line.level != 1:
+        if _quote_prefix_level(line) != 1:
             i += 1
             continue
         # 必须是引用块首行：前一行不是引用行
-        if i > 0 and lines[i - 1].block_type == BlockType.QUOTE:
+        if i > 0 and _quote_prefix_level(lines[i - 1]) > 0:
             i += 1
             continue
         header: CalloutHeader | None = parse_callout_header(_quote_content(line))
@@ -506,34 +684,36 @@ def _resolve_callout_records(
             i += 1
             continue
         j = i + 1
-        while (
-            j < n
-            and lines[j].block_type == BlockType.QUOTE
-            and lines[j].level == 1
-        ):
+        while j < n and _quote_prefix_level(lines[j]) == 1:
             j += 1
         end = j - 1
         header_uid = line.uid
         records[i] = (
-            header.kind,
-            "header",
-            header.title,
-            header.folded,
-            header_uid,
-            i,
-            end,
-            end == i,
-        )
-        for k in range(i + 1, j):
-            records[k] = (
+            (
                 header.kind,
-                "body",
-                "",
-                False,
+                "header",
+                header.title,
+                header.folded,
                 header_uid,
                 i,
                 end,
-                k == end,
+                end == i,
+            ),
+            None,
+        )
+        for k in range(i + 1, j):
+            records[k] = (
+                (
+                    header.kind,
+                    "body",
+                    "",
+                    False,
+                    header_uid,
+                    i,
+                    end,
+                    k == end,
+                ),
+                _nested_spec(_quote_content(lines[k])),
             )
         i = j
     return records
@@ -575,8 +755,12 @@ def apply_callout_context(
         _CALLOUT_APPLY_CACHE[cache_key] = (sig, records)
     sa = object.__setattr__
     for line, record in zip(lines, records, strict=True):
+        fields, nested = record
         current = tuple(getattr(line, name) for name in _CALLOUT_FIELDS)
-        if current == record:
-            continue
-        for name, value in zip(_CALLOUT_FIELDS, record, strict=True):
-            sa(line, name, value)
+        if current != fields:
+            for name, value in zip(_CALLOUT_FIELDS, fields, strict=True):
+                sa(line, name, value)
+        if nested is not None:
+            _apply_callout_nested(line, nested, ext)
+        elif _has_nested_quote_state(line):
+            _restore_quote_line(line, ext)

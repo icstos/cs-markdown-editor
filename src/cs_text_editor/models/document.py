@@ -159,6 +159,8 @@ class Line:
     # callout_owner：所属提示卡首行的行下标；
     # callout_end：首行记录卡片末行下标；
     # callout_last：本行是否卡片末行（底部圆角 / 外侧间距）。
+    # 提示卡正文行支持行级语法嵌套：嵌套标题 / 列表时 block_type 为内层块类型
+    # （HEADING / LIST_UO / LIST_O），segments[0] 仍是外层 QUOTE_PREFIX 段。
     # 这些字段不参与相等比较（上下文随文档其它行变化，不应影响行自身身份判断）。
     callout_kind: str = field(default="", compare=False)
     callout_role: str = field(default="", compare=False)

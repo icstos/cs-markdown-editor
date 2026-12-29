@@ -69,6 +69,7 @@ from cs_text_editor.views.doc_search import (
     compute_doc_matches,
     expand_doc_match,
 )
+from cs_text_editor.views.native_scope import release_foreign_focus
 from cs_text_editor.views.outline_panel import OutlineFocus
 from cs_text_editor.views.status_bar import StatusNotice, _compute_counts
 
@@ -291,6 +292,9 @@ def App():
     # 搜索/替换快捷键桥接 ref：Sidebar 渲染期写入 {replace_current, replace_all}，
     # App 稳定闭包通过此 ref 调用 Sidebar 最新回调（类似 nav_ref 模式）。
     sidebar_replace_ref = ui.use_ref({})
+    # 侧边栏搜索框导航桥接 ref：Sidebar 渲染期写入 {next, prev}，App 稳定闭包
+    # 经此路由（KeyDispatcher 在全局搜索框内拦截 Enter / Shift+Enter）。
+    sidebar_search_ref = ui.use_ref({})
     # 文档内替换桥接 ref：渲染期写入 {replace_current, replace_all}，供
     # KeyDispatcher 的 Alt+Enter / Ctrl+Alt+Enter 在替换行展开时路由到文档浮层。
     doc_replace_ref = ui.use_ref({})
@@ -711,9 +715,9 @@ def App():
         set_doc_search_focus_target("search")
         set_doc_search_active(-1)
         doc_search_active_ref.current = -1
-        # 搜索浮层输入框卸载可能不发 on_blur：清外部输入域 token，焦点交还编辑器
-        if ctx.native_input_ref is not None:
-            ctx.native_input_ref.current = None
+        # 搜索浮层输入框隐藏 / 卸载时 Flet 不一定补发 on_blur：显式释放外部输入
+        # 焦点域（清 token + 让输入框失焦），再把焦点交还编辑器。
+        release_foreign_focus(ctx.native_input_ref)
         nav = ctx.get_active_nav()
         if nav is not None and nav.current is not None:
             fn = getattr(nav.current, "focus_document", None)
@@ -836,6 +840,7 @@ def App():
     ctx.doc_search_replace_all = _ds_replace_all
     ctx.global_search = _ds_global_search
     ctx.native_input_ref = native_input_ref
+    ctx.sidebar_search_ref = sidebar_search_ref
     doc_replace_ref.current = {
         "replace_current": _ds_replace_current,
         "replace_all": _ds_replace_all,
@@ -858,6 +863,9 @@ def App():
     # 跨文件"打开后跳转"：供侧边栏跨文件搜索结果点击调用。
     # 内部转调 open_file_by_path(path, jump_to=(li, off))，由 pending_jump 机制处理时序。
     def _open_file_and_jump(path: str, li: int, off: int | None = None):
+        # 点击跨文件搜索结果 = 要去那里编辑：先释放外部输入焦点域（侧边栏搜索框），
+        # 否则打开后的定位聚焦会被「外部输入框持焦」守卫挡掉。
+        release_foreign_focus(native_input_ref)
         ctx.open_file_by_path(path, jump_to=(li, off))
 
     ctx.open_file_and_jump = _open_file_and_jump
@@ -1023,6 +1031,48 @@ def App():
                 fn()
         return _replace
 
+    # ---- 焦点域桥接（搜索框 Enter 导航 / 焦点交还编辑器）----
+    def _make_sidebar_search_nav(key: str):
+        def _nav():
+            actions = sidebar_search_ref.current
+            fn = actions.get(key) if actions else None
+            if fn is not None:
+                fn()
+        return _nav
+
+    def _make_return_to_editor():
+        def _return():
+            """把键盘焦点从外部输入框交还编辑器（搜索框 Esc / 点击搜索结果）。
+
+            先释放外部输入焦点域（清 token + 让输入框失焦）——只清 token 不 blur
+            的话，Flet 里点击容器不会让 TextField 自动失焦，后续键入仍会打进搜索框。
+            """
+            release_foreign_focus(native_input_ref)
+            nav = ctx.get_active_nav()
+            if nav is None or nav.current is None:
+                return
+            fn = getattr(nav.current, "focus_document", None)
+            if fn is None:
+                return
+            page = ctx.page_ref.current
+            if page is not None:
+                with contextlib.suppress(Exception):
+                    page.run_task(fn)
+        return _return
+
+    def _make_editor_focus_gained():
+        def _gained():
+            """编辑器真的拿到键盘焦点：清残留的外部输入焦点域 + 清文件树焦点行。
+
+            浮层 / 侧边栏输入框被隐藏、卸载或重建时 Flet 不一定补发 on_blur，
+            token 残留会让后续 Backspace / Ctrl+B 等编辑器快捷键被外部域门控
+            整段吞掉（“搜索框关不掉快捷键”）。以“编辑器真的聚焦了”为准收尾，
+            比只依赖 on_blur 可靠。
+            """
+            release_foreign_focus(native_input_ref)
+            ctx.clear_sidebar_focus()
+        return _gained
+
     # ---- 文件树动作桥接（F2 重命名 / 右键原位重命名 / Esc 取消 / 清焦点）----
     def _make_rename_focused_item():
         def _current_editor_file_path() -> str | None:
@@ -1119,6 +1169,10 @@ def App():
     ctx.request_sidebar_create = ui.use_memo(_make_request_sidebar_create, [])
     ctx.cancel_sidebar_rename = ui.use_memo(_make_cancel_sidebar_rename, [])
     ctx.clear_sidebar_focus = ui.use_memo(_make_clear_sidebar_focus, [])
+    ctx.sidebar_search_next = ui.use_memo(lambda: _make_sidebar_search_nav("next"), [])
+    ctx.sidebar_search_prev = ui.use_memo(lambda: _make_sidebar_search_nav("prev"), [])
+    ctx.return_to_editor = ui.use_memo(_make_return_to_editor, [])
+    ctx.on_editor_focus = ui.use_memo(_make_editor_focus_gained, [])
 
     keyboard_cbs = build_keyboard(ctx)
     # keyboard 组输出（dispatcher 由渲染期写入 dispatcher_ref，不落 ctx）

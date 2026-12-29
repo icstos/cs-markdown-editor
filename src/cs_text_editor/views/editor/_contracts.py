@@ -47,6 +47,7 @@ class CursorEnv(Protocol):
     input_session_ref: ui.Ref
     mark_dirty: Callable[..., None]
     math_focus_li: int
+    native_input_ref: ui.Ref | None
     nav_seq: int
     outward_sel_ref: ui.Ref
     paste_in_progress_ref: ui.Ref
@@ -292,7 +293,7 @@ class ClipboardEnv(Protocol):
 
 
 class FenceEnv(Protocol):
-    """围栏岛屿（代码 / 公式 / 表格） 的依赖契约（build_fence 实际读取的 21 个字段）。"""
+    """围栏岛屿（代码 / 公式 / 表格） 的依赖契约（build_fence 实际读取的 22 个字段）。"""
 
     code_caret_ref: ui.Ref
     code_edit_changed: bool
@@ -307,6 +308,7 @@ class FenceEnv(Protocol):
     math_edit_snapshot: Any
     math_focus_ref: ui.Ref
     maybe_push_history: Callable[..., Any]
+    native_input_ref: ui.Ref | None
     push_history: Callable[..., Any]
     restoring: bool
     set_cursor: Callable[..., None]
@@ -351,7 +353,7 @@ class RawModeEnv(Protocol):
 
 
 class FocusEnv(Protocol):
-    """光标 / 公式输入框聚焦 的依赖契约（build_focus 实际读取的 6 个字段）。"""
+    """光标 / 公式输入框聚焦 的依赖契约（build_focus 实际读取的全部字段）。"""
 
     cursor_field_ref: ui.Ref
     cursor_li: int | None
@@ -359,6 +361,7 @@ class FocusEnv(Protocol):
     line_heights_ref: ui.Ref
     math_field_ref: ui.Ref
     math_focus_li: int
+    native_input_ref: ui.Ref | None
 
 
 class KeyEnv(Protocol):

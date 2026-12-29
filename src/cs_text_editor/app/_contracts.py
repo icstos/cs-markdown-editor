@@ -152,7 +152,7 @@ class SettingsEnv(Protocol):
 
 
 class SplitEnv(Protocol):
-    """拆分编辑器开合与焦点视口（build_split_editor 实际读取的 23 个字段）。
+    """拆分编辑器开合与焦点视口（build_split_editor 实际读取的全部字段）。
 
     除标签组激活/焦点外，`_split_on` / `_split_off` 还要读**视口的浏览位置**
     （`nav_ref` / `nav_ref_split` 的 `get_top_line`），并打包成带会话号的锚点交给
@@ -182,6 +182,7 @@ class SplitEnv(Protocol):
     set_split_scroll: Callable[..., None]
     set_tabs: Callable[..., None]
     split_editor: bool
+    split_editor_ref: ui.Ref
     tabs_ref: ui.Ref
 
 
@@ -203,7 +204,7 @@ class SessionEnv(Protocol):
 
 
 class FocusRouterEnv(Protocol):
-    """焦点路由 / 跳转 / 脏状态按组同步（build_focus_router 实际读取的 14 个字段）。"""
+    """焦点路由 / 跳转 / 脏状态按组同步（build_focus_router 实际读取的全部字段）。"""
 
     active_index_left_ref: ui.Ref
     active_index_right_ref: ui.Ref
@@ -215,7 +216,7 @@ class FocusRouterEnv(Protocol):
     nav_ref: ui.Ref
     nav_ref_split: Any
     page_ref: ui.Ref
-    split_editor: bool
+    split_editor_ref: ui.Ref
     tabs_ref: ui.Ref
     update_tab: Callable[..., Any]
 
@@ -307,10 +308,9 @@ class GitEnv(Protocol):
 
 
 class KeyboardEnv(Protocol):
-    """键盘分发装配（KeyDispatcher + page 绑定）（build_keyboard 实际读取的 46 个字段）。"""
+    """键盘分发装配（KeyDispatcher + page 绑定）（build_keyboard 实际读取的全部字段）。"""
 
     active_index_ref: ui.Ref
-    active_pane: int
     arrow_repeat_ref: ui.Ref
     capturing: tuple
     clipboard_holder: Any
@@ -318,23 +318,18 @@ class KeyboardEnv(Protocol):
     close_tab: Callable[..., Any]
     cancel_sidebar_rename: Callable[..., Any]
     cycle_tab: Callable[..., Any]
-    diff_active_pane: int
-    diff_nav_left: Any
-    diff_nav_right: Any
     dispatcher_ref: ui.Ref
     doc_search_next: Any
     doc_search_open_ref: ui.Ref
     doc_search_prev: Any
     focus_mode: Callable[..., Any]
     focus_search: Callable[..., Any]
+    get_active_nav: Callable[..., Any]
     git_commit: Callable[..., Any]
     git_escape: Callable[..., Any]
     git_open_panel: Callable[..., Any]
     global_search: Any
-    is_diff_tab: bool
     native_input_ref: ui.Ref
-    nav_ref: ui.Ref
-    nav_ref_split: Any
     new_doc: Callable[..., Any]
     on_cancel_capture: Callable[..., Any]
     on_capture: Callable[..., Any]
@@ -349,10 +344,12 @@ class KeyboardEnv(Protocol):
     rename_focused_item: Callable[..., Any]
     replace_all: Callable[..., Any]
     replace_current: Callable[..., Any]
+    return_to_editor: Callable[..., Any]
     save_as_doc: Callable[..., Any]
     save_doc: Callable[..., Any]
     shortcut_mgr: Any
-    split_editor: bool
+    sidebar_search_next: Callable[..., Any]
+    sidebar_search_prev: Callable[..., Any]
     toggle_replace_bar: Callable[..., Any]
     toggle_sidebar: Callable[..., Any]
     toggle_split_editor: Callable[..., Any]

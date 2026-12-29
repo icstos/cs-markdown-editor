@@ -31,7 +31,7 @@ import contextlib
 import ui
 
 from cs_text_editor.app._contracts import KeyboardEnv
-from cs_text_editor.views.key_bindings import KeyDispatcher
+from cs_text_editor.views.key_bindings import ActiveActionsRef, KeyDispatcher
 
 
 def build_keyboard(ctx: KeyboardEnv):
@@ -42,17 +42,11 @@ def build_keyboard(ctx: KeyboardEnv):
     bind_keyboard（use_effect 回调，绑定 page.on_keyboard_event）
     """
 
-    # 拆分/对比编辑器：根据当前模式选择对应视口的 nav_ref
-    if ctx.is_diff_tab:
-        active_nav_ref = ctx.diff_nav_right if ctx.diff_active_pane == 1 else ctx.diff_nav_left
-    elif ctx.split_editor and ctx.active_pane == 1:
-        active_nav_ref = ctx.nav_ref_split
-    else:
-        active_nav_ref = ctx.nav_ref
-
+    # 拆分/对比编辑器：动作解析器每次按键现查当前焦点视口（diff > split > 单编辑器），
+    # 与跳转 / 状态栏同一口径。焦点刚切到另一侧、App 还没重渲染时键盘也已跟着走。
     dispatcher = KeyDispatcher(
         shortcut_mgr=ctx.shortcut_mgr,
-        actions_ref=active_nav_ref,
+        actions_ref=ActiveActionsRef(ctx.get_active_nav),
         clipboard_ref=ctx.clipboard_holder,
         page_ref=ctx.page_ref,
         paste_old_draft=ctx.paste_old_draft,
@@ -78,6 +72,10 @@ def build_keyboard(ctx: KeyboardEnv):
             "next_tab": lambda: ctx.cycle_tab(1),
             "prev_tab": lambda: ctx.cycle_tab(-1),
             "focus_search": ctx.focus_search,
+            # 侧边栏全局搜索框内：Enter/Shift+Enter 跳转匹配、Esc 交还焦点给编辑器
+            "search_next": ctx.sidebar_search_next,
+            "search_prev": ctx.sidebar_search_prev,
+            "return_to_editor": ctx.return_to_editor,
             "toggle_replace_bar": ctx.toggle_replace_bar,
             "replace_current": ctx.replace_current,
             "replace_all": ctx.replace_all,

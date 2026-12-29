@@ -215,6 +215,10 @@ def MarkdownEditor(
     on_dirty_change: Callable[[bool], None] | None = None,
     nav_ref: ui.Ref | None = None,
     arrow_repeat_ref: ui.Ref | None = None,
+    # 外部输入焦点域 ref（App 的 native_input_ref）：焦点在搜索框 / 对话框等原生
+    # 输入框时，程序化光标移动（文档搜索跳转等）不得把键盘焦点抢回编辑器；
+    # 点击编辑区则先释放外部焦点域再聚焦。None = 不参与（独立使用的编辑器）。
+    native_input_ref: ui.Ref | None = None,
     # Ctrl 键状态：App 传入时全应用共享同一只 ref（拆分 / 对比两侧编辑器都读它，
     # KeyDispatcher 只同步焦点侧 actions 也覆盖全部视口）；未传时局部 ref 兜底。
     ctrl_pressed_ref: ui.Ref | None = None,
@@ -628,6 +632,7 @@ def MarkdownEditor(
         suppress_blur=suppress_blur,
         cursor_pulse_ref=cursor_pulse_ref,
         arrow_repeat_ref=arrow_repeat_ref,
+        native_input_ref=native_input_ref,
         list_view_ref=list_view_ref,
         scroll_offset_ref=scroll_offset_ref,
         viewport_h_ref=viewport_h_ref,
@@ -1291,6 +1296,7 @@ def MarkdownEditor(
         "on_toggle_theme": on_toggle_theme or _noop,
         "on_raw_change": raw_mode_cbs["on_raw_change"],
         "on_raw_selection": _on_raw_selection,
+        "on_raw_focus": raw_mode_cbs["on_cursor_focus"],
     }
     _TOOL_CB_KEYS = (
         "on_new",
@@ -1309,6 +1315,7 @@ def MarkdownEditor(
         "on_toggle_theme",
         "on_raw_change",
         "on_raw_selection",
+        "on_raw_focus",
     )
     _tool_stable = ui.use_memo(
         lambda: {k: _make_stable_cb(_tool_cb_ref, k) for k in _TOOL_CB_KEYS},
@@ -1434,6 +1441,8 @@ def MarkdownEditor(
                     on_selection_change=_tool_stable["on_raw_selection"],
                     # 聚焦源码 TextField（Flutter 会把已设好的光标滚进视口）
                     field_ref=raw_field_ref,
+                    # 源码编辑框聚焦 = 编辑器拿到键盘焦点（清外部输入焦点域）
+                    on_focus=_tool_stable["on_raw_focus"],
                 )
                 if effective_raw_mode
                 # 正文外层**不能**再包 ui.SelectionArea：Flutter 框架 bug

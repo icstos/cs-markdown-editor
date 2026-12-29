@@ -105,6 +105,8 @@ def _make_ctx(calls: list, **overrides):
         content_padding_top=24,
         estimate_line_offset=lambda li: 100.0,
         diff_gaps=None,
+        # 外部输入焦点域 ref（点击编辑区要先释放它再聚焦）
+        native_input_ref=FakeRef(None),
     )
     for key, value in overrides.items():
         setattr(ctx, key, value)

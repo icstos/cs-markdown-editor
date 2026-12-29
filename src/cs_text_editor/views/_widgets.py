@@ -523,6 +523,7 @@ def _search_box(
     height: int = 30,
     on_submit: Callable[[], None] | None = None,
     on_field_focus: Callable[[], None] | None = None,
+    domain: str | None = None,
 ) -> ui.Control:
     """侧边栏搜索 / 过滤 / 替换输入框（全应用同一语言）。
 
@@ -533,13 +534,16 @@ def _search_box(
     ref：外部持有输入框控件引用，供 Ctrl+F 聚焦（App → Sidebar 桥接）。
     native_ref：外部输入焦点域 ref（非 None 时挂 on_focus/on_blur 跟踪，
     让 KeyDispatcher 把焦点在本输入框期间的按键与编辑器隔离）。
+    domain：具名焦点域（如 ``DOMAIN_GLOBAL_SEARCH``）。传了之后 KeyDispatcher
+    能分辨「焦点在哪个输入框」并适配专属键（搜索框 Enter 跳下一个匹配等）；
+    不传则仍为匿名 token（只做编辑器/外部隔离）。
     icon：左侧前置图标；替换框传 None（不需要放大镜，图标会误导为"再搜一次"）。
     height：外壳高度。替换框与搜索框同高（30），保持同一个面板里的两条输入对齐。
     on_submit：回车回调（Git 面板的「回车生效」筛选需要）。
     on_field_focus：输入框聚焦时的通知（不替代焦点域钩子，例如文件过滤框聚焦时
     清除文件树的焦点行）。
     """
-    focus_hook, blur_h = native_focus_hooks(native_ref)
+    focus_hook, blur_h = native_focus_hooks(native_ref, domain)
     if on_field_focus is not None:
 
         def focus_h(e=None):

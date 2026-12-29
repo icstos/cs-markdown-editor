@@ -218,6 +218,10 @@ class EditorContext:
     cursor_pulse_ref: ui.Ref = field(default=None)
     # 上/下键自驱动重复任务标志（asyncio.Task | None），_key.py 长按导航用
     arrow_repeat_ref: ui.Ref = field(default=None)
+    # 外部输入焦点域 ref（App 的 native_input_ref）：非 None 且持有 token 时表示
+    # 键盘焦点在外部原生输入框（文档搜索框 / 侧边栏搜索框等）上——此时程序化
+    # 光标移动不抢焦点（_focus），点击编辑区先释放该域再聚焦（_cursor）。
+    native_input_ref: ui.Ref | None = None
     # 代码块编辑框光标/选区跟踪：(value, base_offset, extent_offset) | None，
     # on_code_selection 写入，供 KeyDispatcher 代码块边界方向键跳出判定
     code_caret_ref: ui.Ref = field(default=None)
@@ -384,6 +388,8 @@ class EditorContext:
 
     # focus 组（use_effect 回调）
     focus_cursor_field: Callable[[], None] = field(default=lambda: None)
+    # 动作入口（EditorActions.focus_document）：先释放外部输入焦点域再聚焦编辑器
+    take_document_focus: Callable[[], None] = field(default=lambda: None)
     focus_math_field: Callable[[], None] = field(default=lambda: None)
 
     # key 组
@@ -605,6 +611,7 @@ _WIRING_SLOTS: frozenset[str] = frozenset(
         "on_raw_change",
         # focus 组
         "focus_cursor_field",
+        "take_document_focus",
         "focus_math_field",
         # key 组
         "on_key_down",

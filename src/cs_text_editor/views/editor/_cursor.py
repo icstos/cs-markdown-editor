@@ -56,6 +56,7 @@ from cs_text_editor.views.editor._helpers import (
     _make_code_line,
     _next_line_raw,
 )
+from cs_text_editor.views.native_scope import release_foreign_focus
 
 # 高频编辑路径用原子化重解析（仅触发 1 次 observable 通知）
 _reparse_atomic = parser.reparse_line_atomic
@@ -264,6 +265,10 @@ def build_cursor(ctx: CursorEnv):
         """
         if not (0 <= li < len(ctx.document.lines)):
             return
+        # 点击编辑区 = 明确要回编辑器：先释放外部输入焦点域（文档搜索框 /
+        # 侧边栏搜索框 / 对话框），否则残留 token 会让聚焦 effect 被「外部输入
+        # 框持焦」挡掉，而键位又仍被外部域门控吞掉（点回文档却打不了字 / 退格）。
+        release_foreign_focus(ctx.native_input_ref)
         line = ctx.document.lines[li]
         # Alt+Click / Alt+Shift+Click：多光标操作（优先于其他路由）
         # RenderedLine._on_tap 已确保 Alt 时调用此函数，此处检查 alt_pressed_ref
@@ -340,6 +345,8 @@ def build_cursor(ctx: CursorEnv):
         content_y = scroll_y + float(y) - float(ctx.content_padding_top)
         if content_y <= total_h:
             return
+        # 同 _on_tap_line：点击编辑区 = 要回编辑器，先释放外部输入焦点域
+        release_foreign_focus(ctx.native_input_ref)
         if ctx.math_focus_li is not None:
             ctx.set_math_focus_li(None)
         if ctx.outward_sel_ref.current is not None:

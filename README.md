@@ -684,7 +684,25 @@ page.on_keyboard_event → KeyDispatcher.handle(e)
 
 **关键路由点**：向外选区激活时 `cursor_li is None` → `layer=browse`，若不拦截则 `_handle_edit_nav` 不被调用、Backspace 误路由到 SelectionArea 删除分支。因此在 `handle` 顶部加拦截块，在 layer 判定前优先路由 outward_sel 相关键。
 
-**多视口 actions_ref 选择**：`actions_ref` 在每次渲染时按当前模式动态绑定——对比标签按 `diff_active_pane` 选择 `diff_nav_left` / `diff_nav_right`，拆分编辑器按 `active_pane` 选择 `nav_ref` / `nav_ref_split`，单编辑器用 `nav_ref`。优先级：diff > split > 单编辑器（`_get_active_nav()` 统一路由）。
+**多视口 actions_ref 选择**：`actions_ref` 传 `ActiveActionsRef(get_active_nav)`，**每次按键现查焦点视口**（对比标签按 `diff_active_pane` → `diff_nav_left` / `diff_nav_right`；拆分编辑器按 `active_pane` → `nav_ref` / `nav_ref_split`；否则 `nav_ref`）。优先级：diff > split > 单编辑器，与跳转 / 状态栏同一口径；读 `split_editor_ref` / `active_pane_ref` / `diff_active_pane_ref`（ref）而非渲染快照，点击另一侧后不等 App 重渲染键盘已跟着走。
+
+### 焦点域（键盘焦点归属）
+
+同一个按键在不同焦点位置语义不同，区分依据是「键盘焦点属于谁」——统一收敛在 `views/native_scope.py` 的**具名焦点域**（token 写在 App 的 `native_input_ref`，各输入框经 `native_focus_hooks(ref, name)` 登记 on_focus / on_blur）：
+
+| 焦点位置 | 具名域 | 键位适配 |
+| --- | --- | --- |
+| 编辑区（光标 TextField / 源码框 / 代码块 / 公式 / 表格） | —（无 token） | 文档编辑、选区、导航、剪贴板快捷键全部生效 |
+| 文档内搜索 / 替换浮层 | `doc_search` / `doc_replace` | Enter=下一个匹配、Shift+Enter=上一个、Esc=关闭浮层；Alt+Enter / Ctrl+Alt+Enter 替换当前 / 全部 |
+| 侧边栏全局搜索 / 替换框 | `global_search` / `global_replace` | Enter=下一个匹配、Shift+Enter=上一个、Esc=交还焦点给编辑器 |
+| 文件树过滤框 / 行内重命名 / Git 提交框 | `sidebar_filter` / `file_rename` / `git_commit` | 交输入框自身（重命名 Esc=取消、提交框 Ctrl+Enter=提交） |
+| 其它原生输入框（文件对话框等） | 匿名 token | 只放行不碰文档的窗口级快捷键（Ctrl+S / Ctrl+Tab / Ctrl+F …） |
+
+**不抢焦点 / 不漏清 token**（两边对称，缺一边就会出现“搜索框里按 Enter 后打字跑进文档”或“搜索框关了但 Backspace / 快捷键失灵”）：
+
+- 程序化光标移动（文档搜索跳匹配、大纲 / 搜索结果跳转）**不抢焦点**：`views/editor/_focus.py::_focus_cursor_field` 在 `foreign_focus_active(native_input_ref)` 时直接 return；
+- “明确要回编辑器”的入口先收回焦点域再聚焦：点击编辑区（`_cursor._on_tap_line` / `_on_tap_doc_end`）、代码块 / 公式 / 表格聚焦、`EditorActions.focus_document`（= `take_document_focus`）、App 的 `return_to_editor`（搜索框 Esc / 点击搜索结果）、编辑器 `on_editor_focus`；
+- 关闭 / 隐藏 / 卸载输入框时同样显式 `release_foreign_focus`（浮层关闭、对话框关闭、侧边栏面板切换）：Flet 在这些时机不一定补发 on_blur，残留 token 会让后续按键被外部域门控整段吞掉。
 
 ### 快捷键自定义（捕获式）
 

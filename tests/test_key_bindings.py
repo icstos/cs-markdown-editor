@@ -15,7 +15,7 @@ from cs_text_editor.models.document import BlockType, Line
 from cs_text_editor.services.shortcuts import DEFAULT_SHORTCUTS, ShortcutManager
 from cs_text_editor.views._combo import combo, extract_printable_char
 from cs_text_editor.views.key_bindings import KeyDispatcher
-from cs_text_editor.views.native_scope import DOMAIN_GIT_COMMIT
+from cs_text_editor.views.native_scope import DOMAIN_DOC_SEARCH, DOMAIN_GIT_COMMIT
 
 
 # ---------------- 测试助手 ----------------
@@ -1227,7 +1227,8 @@ def test_foreign_clear_restores_editor_scope():
 def _overlay_dispatcher(app_calls: list):
     """构造装配了浮层动作的 dispatcher（浮层打开 + 输入框聚焦 + 复选回调）。"""
     actions = make_actions([], cursor_li=None)
-    native_ref = FakeRef(object())  # 浮层输入框聚焦（外来输入域）
+    # 浮层输入框聚焦：具名焦点域 doc_search（KeyDispatcher 按域路由浮层专属键）
+    native_ref = FakeRef(DOMAIN_DOC_SEARCH)
     open_ref = FakeRef(True)  # 浮层打开
 
     def rec(name):

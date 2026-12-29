@@ -4,16 +4,30 @@
 / on_key 整块抽成 KeyDispatcher 类。main.py 持有实例并绑定到 page.on_keyboard_event。
 
 设计要点：
-- 持有 actions_ref（原 nav_ref）引用。editor.py 每次渲染写入最新 EditorActions，
-  dispatcher 读 actions_ref.current 即最新值，无需 on_key_ref 中转层。
+- 持有 actions_ref 引用（App 传 ``ActiveActionsRef(get_active_nav)``，每次按键
+  现查焦点视口：对比标签 > 拆分左右 > 单编辑器）。编辑器每次渲染写入最新
+  EditorActions，dispatcher 读 actions_ref.current 即最新值，无需 on_key_ref 中转层。
 - actions.cursor_ref.current.base / .extent / .draft_len 实时读取光标位置
   （这些值在 on_selection_change 中直接修改，非 set_state 触发，不能用渲染期快照）。
 - _combo 为模块级函数；matches 复用 services.shortcuts.matches。
+
+焦点域路由（「焦点在哪，键位就作用在哪」，具名域定义见 views.native_scope）：
+- 编辑区（光标 TextField / 源码框 / 代码块 / 公式 / 表格）→ 文档编辑、选区、
+  导航、剪贴板快捷键全部生效；
+- 文档内搜索 / 替换浮层（doc_search / doc_replace）→ Enter / Shift+Enter 跳匹配、
+  Esc 关闭浮层，其余交输入框自身 + 窗口级快捷键；
+- 侧边栏全局搜索 / 替换框（global_search / global_replace）→ Enter / Shift+Enter
+  跳匹配、Esc 把焦点交还编辑器；
+- 其余外部原生输入框（文件对话框、Git 提交框、文件树重命名 / 过滤框）→ 只放行
+  不触碰文档的窗口级快捷键（Ctrl+S / Ctrl+Tab / Ctrl+F 等），其余交输入框；
+- 拆分 / 对比：每次按键经 ActiveActionsRef 现查焦点视口，焦点刚切到另一侧、
+  App 还没重渲染时键盘也已跟着走。
 
 依赖项：
 - models.BlockType（块类型判断）
 - core.actions.EditorActions（编辑器动作集合类型注解）
 - services.shortcuts.ShortcutManager / matches（快捷键匹配）
+- views.native_scope（焦点域名 / 具名域判定）
 """
 
 import asyncio
@@ -31,7 +45,13 @@ from cs_text_editor.services.clipboard import read_smart_paste_text
 from cs_text_editor.services.shortcuts import ShortcutManager, matches, normalize
 from cs_text_editor.views._combo import combo as key_combo
 from cs_text_editor.views._combo import extract_printable_char
-from cs_text_editor.views.native_scope import DOMAIN_FILE_RENAME, DOMAIN_GIT_COMMIT
+from cs_text_editor.views.native_scope import (
+    DOC_SEARCH_DOMAINS,
+    DOMAIN_FILE_RENAME,
+    DOMAIN_GIT_COMMIT,
+    GLOBAL_SEARCH_DOMAINS,
+    focused_domain,
+)
 
 log = logging.getLogger(__name__)
 
@@ -106,6 +126,27 @@ _GLOBAL_ACTIONS: tuple[tuple[str, str, str], ...] = (
     # 源代码管理面板（VSCode workbench.view.scm 的 Ctrl+Shift+G）
     ("git_panel", "ctrl+shift+g", "cb"),
 )
+
+
+class ActiveActionsRef:
+    """动态解析「当前焦点视口」EditorActions 的 ref 代理。
+
+    拆分 / 对比模式下，键盘事件必须作用于焦点视口。旧实现由 App 在渲染期
+    按 state 快照选好 ``nav_ref`` / ``nav_ref_split`` 再构造 KeyDispatcher，
+    焦点切换（点击另一侧 / 代码块聚焦 / 标签切换）到下一次重渲染之间键盘
+    仍落到旧视口。改为每次读取时经 App 的 ``get_active_nav()`` 现查，
+    焦点在哪一侧键盘就作用在哪一侧（与跳转 / 状态栏同一口径）。
+    """
+
+    __slots__ = ("_resolver",)
+
+    def __init__(self, resolver: Callable):
+        self._resolver = resolver
+
+    @property
+    def current(self):
+        nav = self._resolver()
+        return nav.current if nav is not None else None
 
 
 class KeyDispatcher:
@@ -586,12 +627,15 @@ class KeyDispatcher:
             if _git_esc is not None and _git_esc():
                 return
 
-        # 文档内搜索浮层键盘：浮层打开且其输入框聚焦时，Enter=下一个匹配、
-        # Shift+Enter=上一个匹配、Esc=关闭浮层（都不落入文档/其他快捷键）。
-        # 浮层输入框经 native_focus_hooks 接入外来输入域，这里前置消费避免
-        # 原生 TextField 与全局分发竞态；其余按键仍走下方外来域门控。
+        # 文档内搜索浮层键盘：浮层打开**且焦点在浮层的两个输入框之一**（具名域
+        # doc_search / doc_replace）时，Enter=下一个匹配、Shift+Enter=上一个匹配、
+        # Esc=关闭浮层（都不落入文档/其他快捷键）。
+        # 必须按具名域判定而不是「任意外部输入框」：浮层开着但焦点在侧边栏搜索
+        # 框 / 对话框里时，Enter / Esc 属于那个输入框，不能拿去跳浮层匹配。
         _ds_ref = self._doc_search_open_ref
-        if _ds_ref is not None and bool(_ds_ref.current) and self._foreign_input_focused():
+        _ds_open = _ds_ref is not None and bool(_ds_ref.current)
+        _domain = self._focused_domain()
+        if _ds_open and _domain in DOC_SEARCH_DOMAINS:
             _cb = self._app_callbacks
             if norm == "escape" and not (e.ctrl or e.meta or e.alt):
                 fn = _cb.get("doc_search_close")
@@ -603,7 +647,6 @@ class KeyDispatcher:
                 if fn is not None:
                     fn()
                 return
-
         # 多光标：Escape 清空所有副光标（优先于 toggle_sidebar / clear_outward_sel）
         # KeyDispatcher 早于 editor 的 KeyboardListener 执行，此处拦截避免
         # Escape 同时触发 clear_secondary_cursors + toggle_sidebar 的双重行为。
@@ -622,7 +665,7 @@ class KeyDispatcher:
         # 文档内容的全局窗口级快捷键（保存/新建/开标签/切换侧边栏/主题等）。
         # 严格绑定「焦点在哪个区域，快捷键就作用在哪个区域」。
         if self._foreign_input_focused():
-            self._handle_foreign_only(combo, self._app_callbacks)
+            self._handle_foreign_only(combo, norm, e, self._app_callbacks)
             return
 
         # 多光标剪贴板：Ctrl+C/X/V 在多光标模式 + 有选区时同步操作所有光标选区
@@ -750,6 +793,20 @@ class KeyDispatcher:
                 actions.handle_outward_type_char(char)
                 return
 
+        # 文档内搜索浮层打开、但焦点已回到编辑区：Esc 先关浮层（VSCode 直觉）。
+        # 位置在向外选区 / 多光标 Esc 之后（那两者优先清选区 / 副光标），
+        # 补全弹层激活时让位（Esc 先关补全，见 _handle_completion_keys）。
+        if (
+            _ds_open
+            and norm == "escape"
+            and not (e.ctrl or e.meta or e.alt or e.shift)
+            and not getattr(actions, "completion_active", False)
+        ):
+            fn = self._app_callbacks.get("doc_search_close")
+            if fn is not None:
+                fn()
+                return
+
         # 全局标签快捷键：Ctrl+W / Ctrl+Tab / Ctrl+Shift+Tab 在两层均生效，
         # 置于 layer 判定之前拦截，避免被 edit 层 tab 缩进逻辑吃掉。
         cb = self._app_callbacks
@@ -798,9 +855,7 @@ class KeyDispatcher:
         ``ref.current`` 设为该字符串；未传 name 的输入框设的是匿名 object()，
         此处按非字符串过滤掉，只暴露具名域。
         """
-        ref = self._native_input_ref
-        value = ref.current if ref is not None else None
-        return value if isinstance(value, str) else None
+        return focused_domain(self._native_input_ref)
 
     def _git_commit_combo(self, action_id: str, fallback: str) -> str:
         """提交动作的有效键位：设置里的自定义值优先，未设置时用 VSCode 默认。
@@ -835,7 +890,7 @@ class KeyDispatcher:
             return True
         return False
 
-    def _handle_foreign_only(self, combo: str, cb: dict) -> None:
+    def _handle_foreign_only(self, combo: str, norm: str, e, cb: dict) -> None:
         """键盘焦点在非编辑器原生输入框时只放行全局窗口级快捷键。
 
         其余按键（含 Ctrl+A/C/V/X/Z、Ctrl+Z/Y、方向键/Home/End/Backspace/
@@ -846,13 +901,33 @@ class KeyDispatcher:
         保留的窗口级快捷键与代码块/表格原生聚焦时的语义一致（全局文件/
         视图/导航不依赖文档选区）：新建/打开/保存/另存为/设置、切标签、
         软换行/缩放/拆分/侧边栏/主题、聚焦搜索、替换栏与替换动作。
+
+        具名焦点域额外适配（同一份按键在不同输入框里语义不同）：
+        - 全局搜索 / 替换框：Enter=下一个匹配、Shift+Enter=上一个匹配、
+          Esc=交还焦点给编辑器（输入框本身仍消费文本编辑键）；
+        - 文档内搜索 / 替换浮层：Enter/Esc 已在 handle() 顶部消费；
+        - Git 提交框：Ctrl+Enter 提交（见 _handle_git_commit_box）。
         """
         browse_sc = self._shortcut_mgr.raw_layer("browse")
+        domain = self._focused_domain()
         # Git 提交框内的提交快捷键：必须早于动作表（原因见 _handle_git_commit_box）
         if self._handle_git_commit_box(combo, cb):
             return
+        # 侧边栏全局搜索 / 替换输入框：Enter 跳下一个匹配、Shift+Enter 上一个、
+        # Esc 把焦点交还编辑器（不影响输入框里的文本编辑键）。
+        if domain in GLOBAL_SEARCH_DOMAINS:
+            if norm == "enter" and not (e.ctrl or e.meta or e.alt):
+                fn = cb.get("search_prev" if e.shift else "search_next")
+                if fn is not None:
+                    fn()
+                return
+            if norm == "escape" and not (e.ctrl or e.meta or e.alt):
+                fn = cb.get("return_to_editor")
+                if fn is not None:
+                    fn()
+                return
         # 文件树行内重命名输入框：Esc 取消（不提交），其余按键交输入框 / 全局表。
-        if self._focused_domain() == DOMAIN_FILE_RENAME and combo == "esc":
+        if domain == DOMAIN_FILE_RENAME and combo == "esc":
             fn = cb.get("file_rename_cancel")
             if fn is not None:
                 fn()

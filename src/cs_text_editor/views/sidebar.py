@@ -97,6 +97,10 @@ from cs_text_editor.views._widgets import (
 )
 from cs_text_editor.views.native_scope import (
     DOMAIN_FILE_RENAME,
+    DOMAIN_GLOBAL_REPLACE,
+    DOMAIN_GLOBAL_SEARCH,
+    DOMAIN_SIDEBAR_FILTER,
+    clear_native_focus,
     native_focus_hooks,
 )
 
@@ -1326,6 +1330,7 @@ def _render_files_panel(
                     "过滤文件…",
                     c,
                     native_ref=native_ref,
+                    domain=DOMAIN_SIDEBAR_FILTER,
                     on_field_focus=on_filter_focus,
                 ),
             ),
@@ -1482,6 +1487,7 @@ def _render_replace_bar(
                         "替换为…",
                         c,
                         native_ref=native_ref,
+                        domain=DOMAIN_GLOBAL_REPLACE,
                         icon=None,
                     ),
                 ),
@@ -1570,6 +1576,7 @@ def _render_search_panel(
                     c,
                     ref=search_field_ref,
                     native_ref=native_ref,
+                    domain=DOMAIN_GLOBAL_SEARCH,
                 ),
             ),
         ],
@@ -1917,6 +1924,11 @@ def Sidebar(
     # 外部输入焦点域 ref：搜索/替换/过滤输入框聚焦时置 token，KeyDispatcher
     # 据此不再把文档编辑快捷键（Ctrl+A 等）误作用到编辑器
     native_input_ref: ui.Ref | None = None,
+    # 搜索框导航桥接：渲染期写入 {next, prev}，App 的 sidebar_search_next /
+    # sidebar_search_prev 经此路由（KeyDispatcher 在搜索框内拦截 Enter）。
+    search_actions_ref: ui.Ref | None = None,
+    # 点击搜索结果后把键盘焦点交还编辑器（App 的 return_to_editor）。
+    on_return_to_editor: Callable[[], None] | None = None,
     # 源代码管理面板：由 App 用 views/git_panel.GitPanel 构造后传入
     # （面板需要 App 持有的仓库状态，且与差异视图 / 状态栏共享同一份数据，
     # 故不在 Sidebar 内部构造）。None 时该面板不可用。
@@ -1972,6 +1984,20 @@ def Sidebar(
                 await field.focus()
 
     ui.use_effect(_focus_search_field, [search_focus_seq, active_panel])
+
+    # 面板切换时清残留焦点域：旧面板的输入框被卸载，Flet 不保证补发 on_blur，
+    # 不清 token 的话后续 Backspace / Ctrl+B 等编辑器快捷键会被外部域门控吞掉。
+    # 只在「真的换了面板」时清（首次挂载不清），避开 Ctrl+Shift+F 同 tick 内
+    # 「切面板 + 聚焦搜索框」的竞争：聚焦是异步的，token 会在 on_focus 里重新置上。
+    _last_panel_ref = ui.use_ref(active_panel)
+
+    def _release_on_panel_switch():
+        if _last_panel_ref.current == active_panel:
+            return
+        _last_panel_ref.current = active_panel
+        clear_native_focus(native_input_ref)
+
+    ui.use_effect(_release_on_panel_switch, [active_panel])
 
     # 外部 settings → 内部 width state 同步：
     # use_state 初始值仅首次挂载生效，reset_settings / 外部改 settings 后需 effect
@@ -2430,6 +2456,26 @@ def Sidebar(
         set_current_match_idx(idx)
         li, s, _e = flat_matches[idx]
         on_jump_to_line(li, s)
+
+    # 搜索框内 Enter / Shift+Enter（KeyDispatcher 经 App 的 sidebar_search_ref 路由）：
+    # 焦点留在搜索框，连续 Enter 逐条跳转（不抢焦点）；跨文件模式没有「当前匹配
+    # 索引」，两个入口都置 None（Enter 在输入框里无动作）。
+    if search_actions_ref is not None:
+        search_actions_ref.current = {
+            "next": None if _search_folder else _on_next_match,
+            "prev": None if _search_folder else _on_prev_match,
+        }
+
+    def _click_jump(li: int, off: int | None) -> None:
+        """点击搜索结果：先跳转，再把键盘焦点交还编辑器。
+
+        与搜索框内 Enter 的区别：鼠标点击是「我要去那里编辑」，焦点必须落到
+        编辑区（否则键入会继续打进搜索框）；Enter 导航是「再找下一个」，
+        焦点留在搜索框。
+        """
+        on_jump_to_line(li, off)
+        if on_return_to_editor is not None:
+            on_return_to_editor()
 
     # ---- 跨文件替换 ----
     def _do_replace_current_cross():
@@ -3184,7 +3230,7 @@ def Sidebar(
             cross_loading,
             regex_invalid,
             document,
-            on_jump_to_line,
+            _click_jump,
             _open_and_jump,
             root_dir,
             c,

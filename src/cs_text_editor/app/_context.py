@@ -220,6 +220,8 @@ class AppContext:
     request_sidebar_rename: Callable = field(default=lambda *a: False)
     cancel_sidebar_rename: Callable = field(default=lambda: None)
     clear_sidebar_focus: Callable = field(default=lambda: None)
+    # 编辑器获得键盘焦点（光标 TextField on_focus）：释放外部输入焦点域 + 清文件树焦点行
+    on_editor_focus: Callable = field(default=lambda: None)
     # 侧边栏拖拽移动文件/文件夹：(srcs, dst_dir) -> tuple[(旧路径, 新路径), ...]
     move_fs_item: Callable = field(default=lambda *a: None)
     # 强制以当前编辑器内容保存（保存失败弹窗「强制保存」）：tab_index -> bool
@@ -296,6 +298,13 @@ class AppContext:
     replace_all: Callable = field(default=lambda: None)
     focus_search: Callable = field(default=lambda: None)
     sidebar_replace_ref: Any = field(default=None)  # ft.Ref[dict]
+    # 侧边栏搜索框导航桥接（Enter/Shift+Enter）：Sidebar 渲染期写入 {next, prev}，
+    # App 稳定闭包经此路由到当前文档 / 跨文件搜索结果
+    sidebar_search_ref: Any = field(default=None)  # ft.Ref[dict]
+    sidebar_search_next: Callable = field(default=lambda: None)
+    sidebar_search_prev: Callable = field(default=lambda: None)
+    # 把键盘焦点从外部输入框交还当前焦点视口的编辑器（搜索框 Esc / 浮层关闭）
+    return_to_editor: Callable = field(default=lambda: None)
 
     # 文档内搜索浮层（Ctrl+F）与跨文件搜索（Ctrl+Shift+F）：
     # 由 app/__init__.py 装配（非控制器产物），KeyDispatcher 经这些槽位路由。

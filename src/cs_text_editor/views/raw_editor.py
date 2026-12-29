@@ -36,6 +36,7 @@ def RawEditor(
     selection: ui.TextSelection | None = None,
     on_selection_change: Callable[[Any], None] | None = None,
     field_ref: ui.Ref | None = None,
+    on_focus: Callable[[Any], None] | None = None,
 ) -> ui.Control:
     """原文模式：等宽字体的多行 TextField，受控于 raw_draft。
 
@@ -66,6 +67,9 @@ def RawEditor(
         text_size=body_font_size,
         text_style=mono_text_style(color=c.text),
         on_change=_on_change,
+        # 聚焦源码编辑框 = 编辑器拿到键盘焦点：通知宿主（清外部输入焦点域 / 清文件树
+        # 焦点行）。与光标 TextField 的 on_cursor_focus 同一语义。
+        on_focus=on_focus,
         content_padding=ui.Padding.symmetric(
             horizontal=content_padding, vertical=Spacing.SM
         ),

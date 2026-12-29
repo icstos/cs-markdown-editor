@@ -5,6 +5,17 @@
 
 ## [未发布]
 
+### 2026-12-29 重构：焦点处理（焦点域）彻底梳理——编辑区 / 全局搜索框 / 文档搜索框 / 拆分左右
+
+- **痛点**：焦点在文档搜索框 / 全局搜索框时，文档编辑异常（Backspace 不回退、快捷键失灵）；文档搜索框里 Enter 跳匹配后焦点被拉回编辑器，后续输入跑进文档；拆分 / 对比切到另一侧后键盘仍作用在旧视口。
+- **具名焦点域（`views/native_scope.py`）**：`native_focus_hooks(ref, name)` 登记域名 token——`DOMAIN_DOC_SEARCH` / `DOMAIN_DOC_REPLACE`（文档内浮层）、`DOMAIN_GLOBAL_SEARCH` / `DOMAIN_GLOBAL_REPLACE`（侧边栏搜索 / 替换框）、`DOMAIN_SIDEBAR_FILTER`、`DOMAIN_GIT_COMMIT`、`DOMAIN_FILE_RENAME`；新增 `focused_domain` / `foreign_focus_active` / `release_foreign_focus`（清 token + 让最后聚焦的控件失焦），`clear_native_focus` 转为它的别名。同一 ref 下每个输入框独立 token，A→B 焦点切换不会被旧框的 on_blur 误清。
+- **按域路由（`views/key_bindings.py`）**：文档搜索浮层专属键（Enter / Shift+Enter / Esc）只在焦点在浮层两个输入框之一时生效（按具名域判定，不再被任意外部输入框或浮层开着但焦点在编辑区的场景误触发）；侧边栏搜索 / 替换框内 Enter=下一个匹配、Shift+Enter=上一个、Esc=交还焦点给编辑器（`_handle_foreign_only`）；浮层开着但焦点已回编辑区时 Esc 先关浮层；其余外部输入框（对话框 / 过滤框 / 重命名框 / Git 提交框）只放行不碰文档的窗口级快捷键。
+- **拆分 / 对比左右**：新增 `ActiveActionsRef(get_active_nav)` 取代渲染期按快照选 `nav_ref`——每次按键现查焦点视口（diff > split > 单编辑器）；`get_active_nav` / `on_dirty_change` 改读 `split_editor_ref.current`，`_split_on` / `_split_off` 同步写 ref，切侧后不等重渲染键盘已跟着走。
+- **不抢焦点**：`views/editor/_focus.py::_focus_cursor_field` 在 `foreign_focus_active(native_input_ref)` 时直接 return（编辑器新增 `native_input_ref` prop，App 两侧公共 props 下发）——在搜索框里 Enter 跳匹配 / 大纲跳转不再把焦点抢回编辑器；只有「明确要回编辑器」的入口先收回焦点域再聚焦：点击编辑区（`_cursor._on_tap_line` / `_on_tap_doc_end`）、代码块 / 公式 / 表格聚焦（`_fence.on_code_focus` / `on_math_focus` / `on_table_focus`）、`EditorActions.focus_document`（新增 `take_document_focus` 槽位）、App `return_to_editor`、编辑器 `on_editor_focus`（= 清文件树焦点行 + 释放外部焦点域）；源码模式 TextField 补 `on_focus`（与光标框 `on_cursor_focus` 同语义）。
+- **不漏清 token**：`_ds_close`（Esc 关浮层）、对话框关闭、侧边栏面板切换（`Sidebar` effect，仅真的换面板时清，避开 Ctrl+Shift+F 同 tick 竞争）均显式 `release_foreign_focus` / `clear_native_focus`；点击搜索结果（`_click_jump`）、点击大纲条目（`_render._outline_jump`）、跨文件搜索点击（`_open_file_and_jump`）跳转后把焦点交还编辑器，搜索框内 Enter 导航则保持焦点在框内。
+- **App 装配**：`sidebar_search_ref` 桥接（Sidebar 渲染期写 `{next, prev}`）、`sidebar_search_next/prev`、`return_to_editor`、`on_editor_focus`；`KeyboardEnv` / `FocusRouterEnv` / `SplitEnv` / `EditorContext`（`native_input_ref` / `take_document_focus`）与契约同步。
+- **测试**：新增 `tests/test_focus_domains.py`（28 条：具名域原语与 A→B 竞态、按域路由、拆分左右实时解析、程序化光标不抢焦点、点击收回焦点域，以及真实 App 端到端：Ctrl+F 搜索框持焦→Enter 跳匹配不丢焦点→点击编辑区收回、Esc 关浮层释放、全局搜索框具名域、搜索框 Enter 逐条跳转）；更新 `test_key_bindings`（浮层输入框改用具名域）、`test_cursor_tap_routing` / `test_split_editor` mock ctx 补新字段、`test_render_memo` 大纲回调新鲜度改为对齐 OutlinePanel 的 `on_jump_to_line` prop（App 传的是跳转 + 还焦点包装）。
+
 ### 2026-12-28 修复：鼠标拖选涉及代码块等围栏块时 Ctrl+X 剪切 / 删除 / 回车无效
 
 - **根因**：`views/editor/_outward.py` 的 `handle_outward_cut` / `handle_outward_delete` / `handle_outward_enter` 遇选区覆盖围栏块（代码块 / 表格 / 公式 / TOC）时调用 `range_hits_fence` 直接 return，剪切既不复制也不删除；且 `_compute_delete_result` 只按 raw 偏移拼首尾行，会把半截围栏拼进相邻段落。

@@ -28,6 +28,7 @@ from cs_text_editor.utils.segment_helpers import line_raw as _line_raw
 from cs_text_editor.utils.table_helpers import ALIGN_RE, align_marker, join_row
 from cs_text_editor.views._editor_helpers import _table_cells
 from cs_text_editor.views.editor._contracts import FenceEnv
+from cs_text_editor.views.native_scope import release_foreign_focus
 
 # 高频编辑路径用原子化重解析（仅触发 1 次 observable 通知）
 _reparse_atomic = parser.reparse_line_atomic
@@ -104,6 +105,10 @@ def build_fence(ctx: FenceEnv):
             ctx.mark_dirty()
 
     def on_code_focus(li: int) -> None:
+        # 编辑器侧的输入面（代码块 / 公式 / 表格）拿到键盘焦点 = 回到编辑器域：
+        # 释放可能残留的外部输入焦点域 token（文档搜索框 / 侧边栏搜索框），
+        # 否则代码块里的 Backspace / Tab 缩进会被外部域门控挡掉。
+        release_foreign_focus(ctx.native_input_ref)
         # 同一行重复聚焦不重启撤销会话：代码块组件按 Tab 插入缩进后，需要把被 Flutter
         # 焦点遍历带走的焦点收回（组件内已抑制这次失焦，未清理聚焦态），随后编辑框会再
         # 送来一次 on_focus。此时若重新捕获快照，整个编辑会话就会多占一个撤销条目，
@@ -339,6 +344,7 @@ def build_fence(ctx: FenceEnv):
             ctx.mark_dirty()
 
     def on_math_focus(li: int) -> None:
+        release_foreign_focus(ctx.native_input_ref)
         ctx.math_focus_ref.current = li
         ctx.set_math_focus_li(li)
         # 公式聚焦时退出光标编辑态
@@ -498,6 +504,7 @@ def build_fence(ctx: FenceEnv):
             ctx.set_cursor(ts2, 0)
 
     def on_table_focus() -> None:
+        release_foreign_focus(ctx.native_input_ref)
         ctx.maybe_push_history()
 
     def on_table_blur() -> None:

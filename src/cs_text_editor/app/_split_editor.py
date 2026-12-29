@@ -95,6 +95,9 @@ def build_split_editor(ctx: SplitEnv):
         记下带会话号的锚点，由渲染层下发给对应视口），而不是停在文档首行。
         """
         ctx.set_split_editor(True)
+        # ref 立即跟上：键盘路由（get_active_nav）按 ref 现查焦点视口，
+        # 不能等下一次重渲染才认得「已拆分」。
+        ctx.split_editor_ref.current = True
         # 锚点必须在 append_and_activate 之前取——它会 bump session_right，而锚点
         # 要配的是"新右组会话"的编辑器。拆分关闭时 active_pane 恒为 0（对 pane 1
         # 调 set_active_pane 的路径全部带 split_editor 守卫），故这里就是左视口。
@@ -161,6 +164,7 @@ def build_split_editor(ctx: SplitEnv):
         ctx.active_index_right_ref.current = 0
         ctx.set_active_index_right(0)
         ctx.set_split_editor(False)
+        ctx.split_editor_ref.current = False
         _focus_pane(0)
         ctx.set_active_index(new_left)
         ctx.active_index_ref.current = new_left

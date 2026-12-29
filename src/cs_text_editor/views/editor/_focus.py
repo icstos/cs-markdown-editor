@@ -1,12 +1,23 @@
 """聚焦工厂（从 views/editor.py 闭包抽取）。
 
-闭包组：_focus_cursor_field / _focus_math_field
+闭包组：_focus_cursor_field / _take_document_focus / _focus_math_field
 
 跨组依赖（通过 ctx 装配槽，调用时读取）：
 - cursor_li / cursor_field_ref（cursor 组共享 state/ref）
 - math_focus_li / math_field_ref（math 组共享 state/ref）
 - ensure_visible / line_heights_ref（scroll 组）：ListView 懒构建下视口外行
   未挂载，需滚动使其可见后重试聚焦
+- native_input_ref（App 的外部输入焦点域 ref）：非空且持 token 时，键盘焦点
+  在文档搜索框 / 侧边栏搜索框 / 对话框上
+
+焦点域闸门（两种聚焦请求，语义不同）：
+- `_focus_cursor_field`（effect 驱动：cursor_li / nav_seq / focus_seq / 换行变化）：
+  「光标变了顺手聚焦」。外部输入框持焦时直接 return——否则在文档搜索框里按
+  Enter 跳下一个匹配后，焦点被抢回编辑器，后续输入 / Backspace 会打进文档
+  （看起来就是“搜索时编辑异常”）。
+- `_take_document_focus`（动作入口 EditorActions.focus_document）：
+  「明确把焦点交给编辑器」——先 release_foreign_focus 收回焦点域再聚焦。
+  搜索框 Esc / 点击搜索结果 / 大纲点击都走这条。
 
 ListView 懒构建下的聚焦策略：
 - build_controls_on_demand=True 时视口外的行未挂载到 Flutter 侧，cursor
@@ -28,6 +39,7 @@ import asyncio
 import contextlib
 
 from cs_text_editor.views.editor._contracts import FocusEnv
+from cs_text_editor.views.native_scope import foreign_focus_active, release_foreign_focus
 
 
 def build_focus(ctx: FocusEnv):
@@ -39,6 +51,13 @@ def build_focus(ctx: FocusEnv):
 
     async def _focus_cursor_field():
         if ctx.cursor_li is None:
+            return
+        # 键盘焦点在外部输入框（文档搜索框 / 侧边栏搜索框 / 对话框）上时，程序化
+        # 光标移动（文档搜索 Enter 跳下一个匹配、大纲 / 搜索结果跳转等）**不抢
+        # 焦点**：否则焦点被拉回编辑器，后续输入 / Backspace 会打进文档而不是
+        # 搜索框，Backspace 也可能落在空的 IME 镜像框里看起来毫无反应。
+        # 用户点击编辑区时由 _cursor._on_tap_line 先释放外部焦点域，不在此列。
+        if foreign_focus_active(ctx.native_input_ref):
             return
         # 即时聚焦（行已挂载时直接生效）
         await _try_focus()
@@ -64,6 +83,17 @@ def build_focus(ctx: FocusEnv):
             await asyncio.sleep(0.15)
             await _try_focus()
 
+    async def _take_document_focus():
+        """动作入口（EditorActions.focus_document）：先收回外部焦点域再聚焦。
+
+        与 effect 驱动的 `_focus_cursor_field` 区别：后者是「光标变了顺手聚焦」，
+        外部输入框（文档搜索框 / 侧边栏搜索框）持焦时必须让位，否则在搜索框里
+        按 Enter 跳匹配后焦点被抢回编辑器；本函数是「明确要求把焦点交给编辑器」
+        （搜索框 Esc / 点击搜索结果 / 命令式请求），先把焦点域收回再聚焦。
+        """
+        release_foreign_focus(ctx.native_input_ref)
+        await _focus_cursor_field()
+
     async def _try_focus():
         field = ctx.cursor_field_ref.current
         if field is not None:
@@ -85,5 +115,6 @@ def build_focus(ctx: FocusEnv):
 
     return {
         "focus_cursor_field": _focus_cursor_field,
+        "take_document_focus": _take_document_focus,
         "focus_math_field": _focus_math_field,
     }

@@ -280,6 +280,10 @@ def build_render(ctx) -> ui.Control:
         on_replace_all_in_doc=_call_replace_all,
         on_bump_fs_version=ctx.bump_fs_version,
         replace_actions_ref=ctx.sidebar_replace_ref,
+        # 搜索框 Enter / Shift+Enter 导航桥接（KeyDispatcher → App → Sidebar）
+        search_actions_ref=ctx.sidebar_search_ref,
+        # 点击搜索结果后把键盘焦点交还编辑器
+        on_return_to_editor=ctx.return_to_editor,
         # VSCode 风格文件树：非 md 文件用系统默认程序打开
         on_open_external=ctx.open_external,
         # 源代码管理面板（控件树由本函数构造，见上方 git_panel_props）
@@ -317,6 +321,8 @@ def build_render(ctx) -> ui.Control:
         "on_export_pdf": lambda: ctx.page_ref.current.run_task(ctx.export_doc, "pdf"),
         "clipboard_ref": ctx.clipboard_holder,
         "picker_ref": ctx.picker_holder,
+        # 外部输入焦点域：焦点在搜索框等原生输入框时，程序化光标移动不抢焦点
+        "native_input_ref": ctx.native_input_ref,
         # 上/下键长按重复的任务槽：必须与 App 的 KeyDispatcher 共用同一个 ref。
         # 不给（编辑器会自己建一个局部 ref）→ KeyUp 清的是局部 ref，KeyDispatcher
         # 里的重复任务没人叫停 → 光标持续往上/下走（拆分编辑器实测复现）。
@@ -370,7 +376,7 @@ def build_render(ctx) -> ui.Control:
                 # 光标离开编辑器 → 即时自动保存（auto_save_on_blur 开关）
                 on_editor_blur=ctx.trigger_autosave_now,
                 # 编辑器获得焦点 → 清除侧边栏文件树焦点行（焦点不在文件/文件夹上）
-                on_editor_focus=ctx.clear_sidebar_focus,
+                on_editor_focus=ctx.on_editor_focus,
                 search_hits=_ed_sp,
                 search_hits_version=_ed_ver,
                 **_editor_common,
@@ -493,11 +499,22 @@ def build_render(ctx) -> ui.Control:
     # focus：光标跟随信号（@ui.observable）。作为 prop 传入 → OutlinePanel 成为
     # 它的唯一订阅者，光标移动只重渲染这一列（详见 views/outline_panel.py）。
     _outline_root = resolve_vault_root((ctx.settings or {}).get("workspace_folder"), _sidebar_path)
+
+    def _outline_jump(li: int, off: int | None = None):
+        """大纲点击：跳转后把键盘焦点交还编辑器。
+
+        与文档搜索浮层的「跳到匹配」不同：点大纲是「我要去那里编辑」，焦点必须
+        落到编辑区（否则键入会继续打进原先聚焦的搜索框）；跳转本身的光标移动
+        受「外部输入框持焦不抢焦点」守卫保护，所以这里要显式收回焦点域。
+        """
+        ctx.jump_to_line(li, off)
+        ctx.return_to_editor()
+
     outline_panel = OutlinePanel(
         document=_sidebar_doc,
         theme_mode=ctx.theme_mode,
         open=outline_open,
-        on_jump_to_line=ctx.jump_to_line,
+        on_jump_to_line=_outline_jump,
         focus=ctx.outline_focus,
         file_path=_sidebar_path,
         vault_root=_outline_root,
@@ -774,6 +791,8 @@ def _build_diff_area(
         "on_export_pdf": lambda: ctx.page_ref.current.run_task(ctx.export_doc, "pdf"),
         "clipboard_ref": ctx.clipboard_holder,
         "picker_ref": ctx.picker_holder,
+        # 同 _editor_common：外部输入焦点域（搜索框持焦时不抢编辑器焦点）
+        "native_input_ref": ctx.native_input_ref,
         # 同 _editor_common：上/下键长按重复的任务槽必须与 KeyDispatcher 共用
         "arrow_repeat_ref": ctx.arrow_repeat_ref,
         # Ctrl 状态共享 ref：拆分 / 对比两侧共读同一份（Ctrl+左键打开超链接用）
@@ -827,7 +846,7 @@ def _build_diff_area(
                             diff_side=0,
                             on_editor_focus=lambda: (
                                 ctx.set_diff_active_pane(0),
-                                ctx.clear_sidebar_focus(),
+                                ctx.on_editor_focus(),
                             ),
                             on_editor_blur=ctx.trigger_autosave_now,
                             on_dirty_change=lambda d: ctx.on_diff_dirty_change(0, d),
@@ -856,7 +875,7 @@ def _build_diff_area(
                             diff_side=1,
                             on_editor_focus=lambda: (
                                 ctx.set_diff_active_pane(1),
-                                ctx.clear_sidebar_focus(),
+                                ctx.on_editor_focus(),
                             ),
                             on_editor_blur=ctx.trigger_autosave_now,
                             on_dirty_change=lambda d: ctx.on_diff_dirty_change(1, d),
@@ -915,7 +934,7 @@ def _build_split_area(
                     initial_scroll_line=_anchor_line(ctx.split_scroll, ctx.session_left),
                     on_editor_focus=lambda: (
                         ctx.set_active_pane(0),
-                        ctx.clear_sidebar_focus(),
+                        ctx.on_editor_focus(),
                     ),
                     on_editor_blur=ctx.trigger_autosave_now,
                     on_dirty_change=lambda d: ctx.on_dirty_change_pane(0, d),
@@ -941,7 +960,7 @@ def _build_split_area(
                     initial_scroll_line=_anchor_line(ctx.split_scroll, ctx.session_right),
                     on_editor_focus=lambda: (
                         ctx.set_active_pane(1),
-                        ctx.clear_sidebar_focus(),
+                        ctx.on_editor_focus(),
                     ),
                     on_editor_blur=ctx.trigger_autosave_now,
                     keyboard_autofocus=False,

@@ -192,14 +192,18 @@ def test_menu_resolves_callbacks_at_click_time(harness):
 
 
 def test_outline_row_callback_ref_points_to_latest(harness):
-    """大纲行被缓存后，行内跳转 ref 必须指向**最新** jump_to_line。"""
+    """大纲行被缓存后，行内跳转 ref 必须指向**最新**的 on_jump_to_line prop。
+
+    注意这里比的是「本次渲染传给 OutlinePanel 的回调」而不是 ctx.jump_to_line：
+    App 传给大纲的是包装后的 `_outline_jump`（跳转 + 把键盘焦点交还编辑器）。
+    """
     comp = _find_component(harness, "OutlinePanel")
     assert comp is not None, "渲染树里找不到 OutlinePanel 组件"
 
     press(harness, "B", ctrl=True, shift=True)  # 无关重渲染：行控件被复用
 
     comp = _find_component(harness, "OutlinePanel")
-    latest = host_ctx(harness).jump_to_line
+    latest = comp.kwargs["on_jump_to_line"]
     assert latest in _ref_currents(comp), (
         "大纲行的跳转 ref 没有指向最新回调（缓存控件会跳到旧视口）"
     )

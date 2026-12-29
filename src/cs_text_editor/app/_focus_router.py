@@ -36,7 +36,9 @@ def build_focus_router(ctx: FocusRouterEnv):
         """
         if ctx.is_diff_tab_ref.current:
             return ctx.diff_nav_right if ctx.diff_active_pane_ref.current == 1 else ctx.diff_nav_left
-        if ctx.split_editor and ctx.active_pane_ref.current == 1:
+        # split_editor 读 ref（而非渲染期快照）：按键分发器每次按键都会调本函数，
+        # 拆分刚开启 / 关闭、App 尚未重渲染的窗口里也能读到最新状态。
+        if ctx.split_editor_ref.current and ctx.active_pane_ref.current == 1:
             return ctx.nav_ref_split
         return ctx.nav_ref
 
@@ -80,7 +82,9 @@ def build_focus_router(ctx: FocusRouterEnv):
                     ctx.update_tab(j, dirty=d)
     def on_dirty_change(d: bool):
         """单编辑器（非拆分）脏状态上报：路由到焦点侧组（等价 pane=active_pane）。"""
-        on_dirty_change_pane(1 if (ctx.split_editor and ctx.active_pane_ref.current == 1) else 0, d)
+        on_dirty_change_pane(
+            1 if (ctx.split_editor_ref.current and ctx.active_pane_ref.current == 1) else 0, d
+        )
 
     return {
         "get_active_nav": get_active_nav,

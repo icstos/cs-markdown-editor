@@ -38,7 +38,11 @@ from cs_text_editor.styles import (
     focus_ring,
 )
 from cs_text_editor.views._widgets import _compact_btn, _option_pill
-from cs_text_editor.views.native_scope import native_focus_hooks
+from cs_text_editor.views.native_scope import (
+    DOMAIN_DOC_REPLACE,
+    DOMAIN_DOC_SEARCH,
+    native_focus_hooks,
+)
 
 # 输入区宽度（含放大镜）：搜索词通常不长，留够一行可见即可；再宽就会把
 # 计数与导航挤到面板边缘以外。
@@ -110,17 +114,35 @@ def FloatingSearch(
 
     ui.use_effect(_focus_field, [open, focus_seq, replace_open, focus_target])
 
-    focus_h, blur_h = native_focus_hooks(native_input_ref)
+    # 搜索框 / 替换框分别登记具名焦点域：KeyDispatcher 据此路由
+    # Enter/Shift+Enter（下一个/上一个）、Esc（关闭）等浮层专属键，
+    # 同时两者 token 不同，A→B 切换不会被对方的 on_blur 误清。
+    search_focus_h, search_blur_h = native_focus_hooks(
+        native_input_ref, DOMAIN_DOC_SEARCH
+    )
+    replace_focus_h, replace_blur_h = native_focus_hooks(
+        native_input_ref, DOMAIN_DOC_REPLACE
+    )
 
-    def _on_focus(e=None):
+    def _on_search_focus(e=None):
         set_focused(True)
-        if focus_h is not None:
-            focus_h(e)
+        if search_focus_h is not None:
+            search_focus_h(e)
 
-    def _on_blur(e=None):
+    def _on_search_blur(e=None):
         set_focused(False)
-        if blur_h is not None:
-            blur_h(e)
+        if search_blur_h is not None:
+            search_blur_h(e)
+
+    def _on_replace_focus(e=None):
+        set_focused(True)
+        if replace_focus_h is not None:
+            replace_focus_h(e)
+
+    def _on_replace_blur(e=None):
+        set_focused(False)
+        if replace_blur_h is not None:
+            replace_blur_h(e)
 
     def _divider() -> ui.Control:
         """组间分隔：1px 细线，比边框更弱，只切断节奏不制造格子。"""
@@ -204,8 +226,8 @@ def FloatingSearch(
                                 content_padding=input_padding,
                                 cursor_color=c.link,
                                 on_change=lambda e: set_query(e.control.value or ""),
-                                on_focus=_on_focus,
-                                on_blur=_on_blur,
+                                on_focus=_on_search_focus,
+                                on_blur=_on_search_blur,
                                 expand=True,
                             ),
                         ],
@@ -273,8 +295,8 @@ def FloatingSearch(
                                 content_padding=input_padding,
                                 cursor_color=c.link,
                                 on_change=lambda e: set_replace_text(e.control.value or ""),
-                                on_focus=_on_focus,
-                                on_blur=_on_blur,
+                                on_focus=_on_replace_focus,
+                                on_blur=_on_replace_blur,
                                 expand=True,
                             ),
                         ],

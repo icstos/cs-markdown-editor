@@ -21,6 +21,7 @@ def _make_ctx(active_pane=0, diff_active_pane=0, split_editor=False,
     """
     return SimpleNamespace(
         split_editor=split_editor,
+        split_editor_ref=SimpleNamespace(current=split_editor),
         set_active_pane=MagicMock(),
         set_diff_active_pane=MagicMock(),
         active_pane_ref=SimpleNamespace(current=active_pane),

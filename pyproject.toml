@@ -7,7 +7,15 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Shawn Chen", email = "cs@cstos.com" }]
-keywords = ["text-editor", "markdown", "code-editor", "editor", "cs-ui", "flet", "wysiwyg", "typora"]
+keywords = [
+    "text-editor",
+    "markdown",
+    "code-editor",
+    "editor",
+    "cs-ui",
+    "flet",
+    "wysiwyg",
+]
 
 dependencies = [
     # UI 只声明 cs-ui 这一个门面：它自带受版本约束的 flet 1.2.x，
@@ -43,6 +51,7 @@ cs-ui = { path = "../cs-ui", editable = true }
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+cache-dir = "~/.cache/ruff" # 避免项目文件夹下出现 .ruff_cache 文件夹
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
@@ -58,6 +67,7 @@ ignore = [
 pythonpath = ["src"]
 testpaths = ["tests"]
 filterwarnings = ["error::DeprecationWarning:flet.*"]
+cache_dir = "~/.cache/pytest"                         # 避免项目文件夹下出现 .pytest_cache 文件夹
 
 
 [tool.flet]

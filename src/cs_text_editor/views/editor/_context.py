@@ -91,6 +91,9 @@ class EditorContext:
     show_footer: bool
     body_font_size: int
     line_height: float
+    # 段间距（settings.paragraph_spacing，以正文行高为 1 行的倍数）：加在
+    # **段落块之间**的额外留白（默认 0.0 = 不加），口径见 utils/paragraph_spacing.py。
+    paragraph_spacing: float
     word_wrap: bool
     content_width: float  # 段落自适应宽度（word_wrap 时取 viewport_w - padding，否则 inf）
 

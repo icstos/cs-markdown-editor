@@ -39,6 +39,13 @@ from cs_text_editor.styles import (
     get_colors,
 )
 from cs_text_editor.utils.date_syntax import DATE_HIGHLIGHT_SETTING_KEYS
+from cs_text_editor.utils.paragraph_spacing import (
+    MAX_PARAGRAPH_SPACING,
+    MIN_PARAGRAPH_SPACING,
+    PARAGRAPH_SPACING_SETTING_KEY,
+    PARAGRAPH_SPACING_STEP,
+    paragraph_spacing_from_settings,
+)
 from cs_text_editor.views.frontmatter_settings import PresetEditor
 
 # ---- 语义色（与 views/status_bar.py 的状态色一致）----
@@ -49,6 +56,11 @@ _OK = "#35C759"      # 与默认一致
 # 表单行：标签宽度与数值列宽度（固定，保证各行左右边缘对齐）
 _LABEL_W = 108
 _VALUE_W = 56
+
+# 段间距滑杆的档位数：由取值范围 / 步长派生（改范围或步长时档位自动跟上，不会漂移）
+_PARAGRAPH_SPACING_DIVISIONS = round(
+    (MAX_PARAGRAPH_SPACING - MIN_PARAGRAPH_SPACING) / PARAGRAPH_SPACING_STEP
+)
 
 # 设置面板默认尺寸（逻辑像素）与靠窗时的最小留白：窗口小于默认尺寸（半屏等窄窗口）
 # 时盒子收窄到窗口内，避免 1040 宽的固定盒被窗口裁掉两侧。
@@ -663,6 +675,10 @@ def _appearance_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui
             _card(
                 c,
                 title="字体与排版",
+                desc=(
+                    "行高控制段落内部的行距；"
+                    "段间距控制段落与段落之间额外留出的空白（以正文行高为 1 行，0 = 不留）。"
+                ),
                 controls=[
                     _slider_row(c, "正文大小", settings["body_font_size"],
                                 lambda v: on_update("body_font_size", int(v)),
@@ -670,6 +686,14 @@ def _appearance_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui
                     _slider_row(c, "行高", settings["line_height"],
                                 lambda v: on_update("line_height", round(float(v), 1)),
                                 minv=1.2, maxv=2.0, divisions=8),
+                    _slider_row(c, "段间距", paragraph_spacing_from_settings(settings),
+                                lambda v: on_update(
+                                    PARAGRAPH_SPACING_SETTING_KEY, round(float(v), 1)
+                                ),
+                                minv=MIN_PARAGRAPH_SPACING,
+                                maxv=MAX_PARAGRAPH_SPACING,
+                                divisions=_PARAGRAPH_SPACING_DIVISIONS,
+                                suffix=" 行"),
                 ],
             ),
             _card(

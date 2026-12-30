@@ -58,6 +58,11 @@ DEFAULT_SETTINGS: Settings = {
     "body_font_size": 16,
     "zoom": 100,  # 界面缩放百分比（Typora 式：Ctrl+Shift+= 放大 / Ctrl+Shift+- 缩小 / Ctrl+Shift+0 重置）
     "line_height": 1.6,
+    # 段间距（以正文行高为 1 行的倍数）：段落与段落之间额外留出的垂直空白。
+    # 0.0 = 不留额外空白（默认，与未开放本设置前逐像素一致）；0.5 松一点，2.0 = 空出一整行。
+    # 只加在**段落块之间**（行内行距仍由 line_height 控制），空行不加。
+    # 口径唯一真相：utils/paragraph_spacing.py。
+    "paragraph_spacing": 0.0,
     # 字体不设项：正文/等宽字体由 cs-ui 统一提供（ui.core.fonts），应用只跟着走。
     "auto_save": True,
     "remember_focus_mode": False,

@@ -46,6 +46,7 @@ from ui.input.code import LINE_HEIGHT as _CODE_LINE_HEIGHT
 from cs_text_editor.callout import is_hidden_callout_body
 from cs_text_editor.models.document import BlockType
 from cs_text_editor.styles import block_text_size
+from cs_text_editor.utils.paragraph_spacing import block_padding_extra
 from cs_text_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_text_editor.utils.toc import compute_toc
 from cs_text_editor.views import _align_div
@@ -111,14 +112,17 @@ _ISLAND_HEIGHT_MEMO_MAX = 2000
 def _island_height_key(ctx, line, base: int) -> tuple[str, tuple] | None:
     """围栏岛屿（目录 / 公式）的实测高度记忆键；不是这类块返回 None。
 
-    键 = 决定渲染高度的那部分输入（内容 + 字号 + 相关宽度），签名一变旧实测值就作废：
+    键 = 决定渲染高度的那部分输入（内容 + 字号 + 相关宽度 + 段间距），签名一变旧实测值就作废：
     - TOC 目录卡片：条目数 + 字号（条目单行省略，与宽度无关）；
     - MATH 公式块：源码 + 字号 + 换行宽度。
+    段间距必须进键：实测高度是**整块**高度（wrap_block 的 Container，已含段间距额外留白），
+    键里不带段间距的话，改完滑杆会读到旧值、估算再叠一次新留白 → 双算。
     """
+    spacing = ctx.paragraph_spacing
     if line.block_type == BlockType.TOC:
-        return ("toc", (base, len(compute_toc(ctx.document))))
+        return ("toc", (base, len(compute_toc(ctx.document)), spacing))
     if line.block_type == BlockType.MATH:
-        return ("math", (line.raw, base, ctx.content_width))
+        return ("math", (line.raw, base, ctx.content_width, spacing))
     return None
 
 
@@ -352,7 +356,7 @@ def build_scroll(ctx: ScrollEnv):
         base = block_text_size(line.block_type, line.level, ctx.body_font_size)
         island_key = _island_height_key(ctx, line, base)
         island_h = _ISLAND_HEIGHT_MEMO.get(island_key) if island_key is not None else None
-        # 内容指纹：换行宽度 / 字号 / 行高 / 对齐槽变了，同一行的估算值也会变
+        # 内容指纹：换行宽度 / 字号 / 行高 / 段间距 / 对齐槽变了，同一行的估算值也会变
         # （软换行行数；text_align 决定对齐槽宽度 → left_pad → wrap_width）；
         # 围栏岛屿带上「上次实测高度」：实测值一到位指纹就变，不会读到旧占位估算。
         _fp = (
@@ -363,6 +367,7 @@ def build_scroll(ctx: ScrollEnv):
             ctx.content_width,
             ctx.body_font_size,
             ctx.line_height,
+            ctx.paragraph_spacing,
             getattr(line, "text_align", ""),
             getattr(line, "callout_role", ""),
             bool(getattr(line, "callout_last", False)),
@@ -377,12 +382,29 @@ def build_scroll(ctx: ScrollEnv):
         _HEIGHT_MEMO[id(line)] = (_fp, _h)
         return _h
 
+    def _padding_extra(li: int) -> tuple[float, float]:
+        """该行在段间距下额外增加的 (上, 下) 内边距（px）。
+
+        与渲染层 `wrap_block(pad_extra=…)`、布局缓存 `LineLayoutCache` 同一函数：
+        口径唯一真相 `utils.paragraph_spacing.block_padding_extra`。
+        """
+        return block_padding_extra(
+            ctx.document.lines,
+            li,
+            ctx.paragraph_spacing,
+            ctx.body_font_size,
+            ctx.line_height,
+            lambda j: _is_compact_align_div(j) or _is_hidden_callout_body(j),
+        )
+
     def _estimate_line_height_uncached(li: int, line, base: float) -> float:
+        extra_top, extra_bottom = _padding_extra(li)
+        extra = extra_top + extra_bottom
         if line.block_type == BlockType.CODE:
             code = line.segments[0].text if line.segments else ""
             code_lines = max(1, code.count("\n") + 1)
             # 头部工具栏 + 代码行（cs-ui 的行高常量）+ 容器 padding
-            return _CODE_HEADER_H + code_lines * base * _CODE_LINE_HEIGHT + 12
+            return _CODE_HEADER_H + code_lines * base * _CODE_LINE_HEIGHT + 12 + extra
         # 围栏块（MATH/TOC/TABLE）：占位单行高（实际高度由原生控件决定）
         if line.block_type == BlockType.TABLE:
             # 表格是「连续 TABLE 行合并为**一个** TableView」渲染的，而 TableView
@@ -408,11 +430,12 @@ def build_scroll(ctx: ScrollEnv):
             key = _island_height_key(ctx, line, base)
             measured = _ISLAND_HEIGHT_MEMO.get(key) if key is not None else None
             if measured is not None:
+                # 实测值是整块高度（已含段间距额外留白，且键里带了段间距）→ 不再叠 extra
                 return measured
-            return base * ctx.line_height + 4
+            return base * ctx.line_height + 4 + extra
         # HR 行：padding 8+8（与 _block_padding 一致），单视觉行文本 + 上下间距
         if line.block_type == BlockType.HR:
-            return base * ctx.line_height + 16
+            return base * ctx.line_height + 16 + extra
         # 普通行：视觉行数用**渲染层同一算法**（_line_visual_layout）算，而不是拿
         # line.raw 的宽度估。旧写法的坑：raw 含 `**` `~~` 反引号等**不渲染**的标记，
         # 宽度被系统性高估，行被算成多一个视觉行（实测 1600 行文档总高高估 73%），
@@ -421,7 +444,7 @@ def build_scroll(ctx: ScrollEnv):
         wrap_width = _line_wrap_width(line, ctx.content_width)
         vlines = _line_visual_layout(line, base, wrap_width)
         pad_top, pad_bottom, _left = _block_padding(line)
-        return len(vlines) * base * ctx.line_height + pad_top + pad_bottom
+        return len(vlines) * base * ctx.line_height + pad_top + pad_bottom + extra
 
     def _offset_prefix() -> list[float]:
         """行偏移前缀和（O(n) 一次性构建，后续 O(1)/O(log n) 复用）。
@@ -602,6 +625,7 @@ def build_scroll(ctx: ScrollEnv):
                 ctx.body_font_size,
                 fence_height=_estimate_line_height,
                 zero_height=lambda li: _is_compact_align_div(li) or _is_hidden_callout_body(li),
+                paragraph_spacing=ctx.paragraph_spacing,
             )
         return ctx.layout_cache_ref.current
 
@@ -631,6 +655,7 @@ def build_scroll(ctx: ScrollEnv):
             return None
         anchor_line = ctx.document.lines[anchor_li]
         anchor_pad_top, _anchor_pad_bottom, anchor_left_pad = _block_padding(anchor_line)
+        anchor_pad_top += _padding_extra(anchor_li)[0]
 
         # 指针相对 anchor 行**块顶**的 Y 偏移（GestureDetector 局部 y 相对内容顶）
         rel_y = anchor_pad_top + y
@@ -668,6 +693,7 @@ def build_scroll(ctx: ScrollEnv):
             return (target_li, 0)
         base = block_text_size(line.block_type, line.level, ctx.body_font_size)
         pad_top, _pad_bottom, left_pad = _block_padding(line)
+        pad_top += _padding_extra(target_li)[0]
         text_h = base * ctx.line_height
         wrap_width = _line_wrap_width(line, ctx.content_width)
         visual_lines = _line_visual_layout(

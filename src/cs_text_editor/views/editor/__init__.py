@@ -47,6 +47,7 @@ from cs_text_editor.utils.date_syntax import (
     set_active_date_highlight,
 )
 from cs_text_editor.utils.line_index import LineIndex
+from cs_text_editor.utils.paragraph_spacing import paragraph_spacing_from_settings
 from cs_text_editor.views import _align_div
 from cs_text_editor.views._row_cache import RowCache
 from cs_text_editor.views.completion_popup import CompletionPopup
@@ -283,6 +284,10 @@ def MarkdownEditor(
     _is_plain_doc = bool(getattr(document, "plain", False))
     content_padding, content_padding_top = page_padding(settings, _zoom, is_plain=_is_plain_doc)
     line_height = settings.get("line_height", 1.6)
+    # 段间距（段落块之间额外留白的倍数，默认 0.0 = 不加）：口径与钳制见
+    # utils/paragraph_spacing.py。每行的额外留白在 _render.py 逐行算好下发
+    # （pad_extra prop），渲染 / 命中 / 滚动估算同走一个函数。
+    paragraph_spacing = paragraph_spacing_from_settings(settings)
     # show_toolbar prop:None 时回落到 settings,False 时强制隐藏(用于右侧拆分编辑器)
     show_toolbar = show_toolbar if show_toolbar is not None else settings.get("show_toolbar", True)
     word_wrap = settings.get("word_wrap", True)
@@ -572,6 +577,7 @@ def MarkdownEditor(
         show_footer=show_footer,
         body_font_size=body_font_size,
         line_height=line_height,
+        paragraph_spacing=paragraph_spacing,
         word_wrap=word_wrap,
         content_width=content_width,
         # State 值
@@ -916,6 +922,16 @@ def MarkdownEditor(
             _hidden_callout_sig,
         ],
     )
+
+    # ============ use_effect:段间距变化 → 作废由行高几何派生的两个缓存 ============
+    # 段间距只改块级内边距：行尺寸变了的行会经 on_size_change 重新上报，所以不必
+    # 整张清空实测行高；但布局缓存（把每行 Y / 内边距固化在构造时）与行偏移前缀和
+    # 必须重建，否则跨行拖选命中与滚动定位会落在旧坐标上。
+    def _drop_geometry_caches_on_spacing():
+        layout_cache_ref.current = None
+        _offset_prefix_ref.current = None
+
+    ui.use_effect(_drop_geometry_caches_on_spacing, [paragraph_spacing])
 
     # ============ use_effect:侧边栏拖拽结束后同步 viewport_w ============
     # 拖拽中 _on_content_resize 跳过了 set_viewport_w(page.sidebar_dragging=True,

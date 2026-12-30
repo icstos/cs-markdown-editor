@@ -505,6 +505,7 @@ DOCS: tuple[DocEntry, ...] = (
                 items=(
                     ("content_max_width", "正文最大宽度（默认 1080）"),
                     ("body_font_size / line_height", "字号与行高（默认 16 / 1.6）"),
+                    ("paragraph_spacing", "段落间距：段落块之间额外留出的空白（倍正文行高，默认 0.0，范围 0.0–2.0）"),
                     ("zoom", "界面缩放，`Ctrl+Shift+=` 增减"),
                     ("word_wrap", "自动换行，对应 `Alt+Z`"),
                     ("auto_save / auto_save_interval", "自动保存与间隔（分钟）"),

@@ -195,6 +195,7 @@ def render_code_block(
     code_diff_ranges: dict[int, list[tuple[int, int]]] | None = None,
     diff_side: int = 0,
     is_selected: bool = False,
+    pad_extra: tuple[float, float] = (0.0, 0.0),
 ) -> ui.Control:
     """渲染一个 CODE 围栏岛屿：项目工具栏 + cs-ui CodeEditor 内核。
 
@@ -387,4 +388,6 @@ def render_code_block(
         diff_mark=diff_mark,
         pad_v=0 if is_plain_doc else None,
         highlight_current=not is_plain_doc,
+        # 段间距额外留白（只加在段落块之间；源码视图整篇一块，传 0 不加）
+        pad_extra=pad_extra,
     )

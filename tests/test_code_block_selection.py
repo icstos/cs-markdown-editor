@@ -109,6 +109,7 @@ def test_scroll_group_wires_fence_height():
     ctx.document.lines = lines
     ctx.body_font_size = 16
     ctx.line_height = 1.6
+    ctx.paragraph_spacing = 0.0
     ctx.content_width = 800.0
     ctx.viewport_h_ref.current = 600
     ctx.layout_cache_ref.current = None

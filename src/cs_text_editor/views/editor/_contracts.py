@@ -143,6 +143,7 @@ class ScrollEnv(Protocol):
     offset_prefix_ref: ui.Ref
     on_scroll_change: Callable[..., Any]
     outward_sel: tuple[int, int, int, int] | None
+    paragraph_spacing: float
     refresh_completion_position: Callable[..., None]
     refresh_selection_toolbar: Callable[..., None]
     request_line_window: Callable[..., None]

@@ -777,6 +777,7 @@ def _scroll_ctx(document, *, cursor_li=None, **overrides):
     ctx.cursor_off = 0
     ctx.body_font_size = 16
     ctx.line_height = 1.6
+    ctx.paragraph_spacing = 0.0
     ctx.content_width = 800.0
     ctx.viewport_h_ref.current = 600.0
     ctx.layout_cache_ref.current = None

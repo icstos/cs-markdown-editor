@@ -74,6 +74,7 @@ from cs_text_editor.utils.date_syntax import (
     date_highlight_from_settings,
     date_highlight_signature,
 )
+from cs_text_editor.utils.paragraph_spacing import block_padding_extra
 from cs_text_editor.views import _align_div
 from cs_text_editor.views._block_frame import line_key
 from cs_text_editor.views._editor_helpers import _outward_eol_selected
@@ -198,6 +199,7 @@ def build_line_controls(
     input_session_ref = ctx.input_session_ref
     content_width = ctx.content_width
     line_height = ctx.line_height
+    paragraph_spacing = ctx.paragraph_spacing
     flash_li = ctx.flash_li
     math_focus_li = ctx.math_focus_li
     math_field_ref = ctx.math_field_ref
@@ -259,6 +261,14 @@ def build_line_controls(
             has_secondary_cursor=(li in _secondary_lines),
             in_diff_view=_in_diff_view,
         )
+
+    def _zero_height_at(li: int) -> bool:
+        """该行渲染态是否不占行（收起的对齐标签行 / 收起的提示卡正文行）。
+
+        段间距的「同一块 / 相邻块」判定按**可见**行做：不占行的行不参与，
+        否则同一张卡片会被不可见的正文行误判成跨块（卡片底部少半截留白）。
+        """
+        return li in _hidden_callout_bodies or _compact_align_div_at(li)
 
     # 提示卡（GitHub callout）收起视图：收起的标题行下标集合 + 被隐藏的正文行集合。
     # 单一判据出口（callout.collapse_view）：滚动估算 / 布局缓存 / 高度失效签名共用。
@@ -359,6 +369,17 @@ def build_line_controls(
                 # 软换行总开关：代码块浏览态据此折行 / 横向滚动（段落走 content_width）
                 "word_wrap": ctx.word_wrap,
                 "line_height": line_height,
+                # 段间距：本行额外增加的 (上, 下) 内边距（px），加在段落块之间
+                # （块内 / 空行 / 表格不加）。默认 (0.0, 0.0) → 与改前逐像素一致。
+                # 口径唯一真相：utils/paragraph_spacing.py（命中 / 滚动估算同源）。
+                "pad_extra": block_padding_extra(
+                    document.lines,
+                    i,
+                    paragraph_spacing,
+                    ctx.body_font_size,
+                    line_height,
+                    _zero_height_at,
+                ),
                 "body_font_size": ctx.body_font_size,
                 "is_current_line": is_act,
                 "is_flash": flash_li == i,

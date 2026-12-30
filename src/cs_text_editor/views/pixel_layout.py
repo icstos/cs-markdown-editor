@@ -9,6 +9,9 @@
 
 行高模型（变量高度）：height = num_vlines * text_height + pad_top + pad_bottom；
 text_height = block_text_size * line_height（单视觉行高）。
+pad_top / pad_bottom = `_block_padding` + 段间距额外留白（settings.paragraph_spacing，
+段落块之间上下各半；默认 0.0 与原行为逐像素一致。口径唯一真相：
+utils/paragraph_spacing.py）。
 普通行 padding 2+2（与 _wrap_block 的 top=2/bottom=2 一致）。
 
 软换行：_line_visual_layout 复用 _line_raw_offsets_x（1D，含标记折叠/kerning/
@@ -51,6 +54,7 @@ from cs_text_editor.styles import (
     inline_mono_font_size,
     sup_sub_font_size,
 )
+from cs_text_editor.utils.paragraph_spacing import block_padding_extra
 from cs_text_editor.utils.segment_helpers import (
     FENCE_BLOCK_TYPES,
     LIST_INDENT_PX,
@@ -140,6 +144,7 @@ class LineLayoutCache:
         body_font_size: int = 16,
         fence_height: Callable[[int], float | None] | None = None,
         zero_height: Callable[[int], bool] | None = None,
+        paragraph_spacing: float = 0.0,
     ):
         """fence_height：围栏岛屿（代码块 / 表格 / 公式…）的**真实高度**提供者。
 
@@ -161,6 +166,9 @@ class LineLayoutCache:
         # zero_height：收起的对齐容器标签行判定（渲染态不占行 → 布局高度 0）。
         # 由持有一条同一判定的调用方（editor._scroll，与行高估算共用）传入。
         self._zero_height = zero_height
+        # 段间距（settings.paragraph_spacing）：段落块之间额外留白的倍数（0 = 不加）。
+        # 每行多出来的 (上, 下) 内边距由 block_padding_extra 算，与渲染 / 滚动估算同源。
+        self._paragraph_spacing = paragraph_spacing
 
     def _ensure_to(self, count: int) -> None:
         """按顺序补齐到前 count 行（已有结果复用，不重复测量）。"""
@@ -177,6 +185,17 @@ class LineLayoutCache:
         base = block_text_size(line.block_type, line.level, self._body_font_size)
         text_h = base * self._line_height
         pad_top, pad_bottom, left_pad = _block_padding(line)
+        # 段间距：段落块之间额外留白（与渲染层 wrap_block(pad_extra=…) / 滚动估算同源）
+        extra_top, extra_bottom = block_padding_extra(
+            self._lines,
+            li,
+            self._paragraph_spacing,
+            self._body_font_size,
+            self._line_height,
+            self._zero_height,
+        )
+        pad_top += extra_top
+        pad_bottom += extra_bottom
         is_fence = line.block_type in FENCE_BLOCK_TYPES
         wrap_width = _line_wrap_width(line, cw)
         if self._zero_height is not None and self._zero_height(li):

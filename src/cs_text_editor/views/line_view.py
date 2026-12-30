@@ -248,6 +248,7 @@ def _render_math_block(
     is_flash: bool = False,
     on_line_size_change: Callable[[float], None] | None = None,
     diff_mark: str | None = None,
+    pad_extra: tuple[float, float] = (0.0, 0.0),
 ) -> ui.Control:
     """公式块：浏览态 ft.Markdown 渲染 LaTeX；编辑态源码 + 实时预览。
 
@@ -409,6 +410,7 @@ def _render_math_block(
         is_flash=is_flash,
         on_size_change=on_line_size_change,
         diff_mark=diff_mark,
+        pad_extra=pad_extra,
     )
 
 
@@ -429,6 +431,10 @@ def LineView(
     # 软换行总开关（settings.word_wrap）：代码块浏览态据此决定折行 / 横向滚动
     word_wrap: bool = True,
     line_height: float = 1.6,
+    # 段间距额外留白 `(上, 下)`（px）：由 `_render.py` 按行用
+    # `utils.paragraph_spacing.block_padding_extra` 算好下发（只加在段落块之间，
+    # 块内 / 空行不加）。默认 `(0.0, 0.0)` = 不加（与改前逐像素一致）。
+    pad_extra: tuple[float, float] = (0.0, 0.0),
     body_font_size: int = 16,
     is_current_line: bool = False,
     is_flash: bool = False,
@@ -649,6 +655,7 @@ def LineView(
             # （见 views/_editor_helpers._build_highlight_map），所以这里只传布尔值：
             # `outward_range` 非空 = 本块被选中。
             is_selected=outward_range is not None,
+            pad_extra=pad_extra,
         )
 
     # ============ YAML 前置元数据（Obsidian 风格属性卡片）============
@@ -669,6 +676,7 @@ def LineView(
             diff_mark=diff_mark,
             presets=frontmatter_presets,
             collapsed_by_default=frontmatter_collapsed,
+            pad_extra=pad_extra,
         )
 
     # ============ 块级公式 MATH（浏览态 ft.Markdown / 编辑态 TextField）============
@@ -687,6 +695,7 @@ def LineView(
             is_flash,
             _size_cb,
             diff_mark=diff_mark,
+            pad_extra=pad_extra,
         )
 
     # ============ 块级文本对齐容器标签行（渲染态收起：不占行；激活态 fall through 显示源码）============
@@ -733,6 +742,7 @@ def LineView(
             is_flash=is_flash,
             on_size_change=_size_cb,
             diff_mark=diff_mark,
+            pad_extra=pad_extra,
         )
     # HR 激活态：fall through 到下方普通文本路径（显示 --- 源码 + 光标，可编辑）
 
@@ -774,6 +784,7 @@ def LineView(
             on_size_change=_size_cb,
             diff_mark=diff_mark,
             callout_collapsed=callout_collapsed,
+            pad_extra=pad_extra,
         )
 
     # ============ 目录 [toc] ============
@@ -881,6 +892,7 @@ def LineView(
             is_flash=is_flash,
             on_size_change=_size_cb,
             diff_mark=diff_mark,
+            pad_extra=pad_extra,
         )
 
     # ============ 普通文本行（段落/标题/列表/引用/空行）：RenderedLine + Stack ============
@@ -1125,6 +1137,7 @@ def LineView(
         gutter=gutter_ctl,
         gutter_width=gutter_w,
         callout_collapsed=callout_collapsed,
+        pad_extra=pad_extra,
     )
 
 

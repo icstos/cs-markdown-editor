@@ -61,7 +61,15 @@ def _clear_height_memo():
     _ISLAND_HEIGHT_MEMO.clear()
 
 
-def _ctx(doc, *, content_width=CONTENT_W, line_height=LINE_H, heights=None, body_font_size=BODY):
+def _ctx(
+    doc,
+    *,
+    content_width=CONTENT_W,
+    line_height=LINE_H,
+    paragraph_spacing=0.0,
+    heights=None,
+    body_font_size=BODY,
+):
     """构造 `build_scroll` 需要的最小 ctx（照 tests/test_code_block_selection.py 的手法）。
 
     闭包组要**装回 ctx**（真代码里 `setattr(ctx, slot, fn)`）：`line_padding` /
@@ -71,6 +79,7 @@ def _ctx(doc, *, content_width=CONTENT_W, line_height=LINE_H, heights=None, body
     ctx.document = doc
     ctx.body_font_size = body_font_size
     ctx.line_height = line_height
+    ctx.paragraph_spacing = paragraph_spacing
     ctx.content_width = content_width
     ctx.viewport_h_ref.current = 600.0
     ctx.layout_cache_ref.current = None

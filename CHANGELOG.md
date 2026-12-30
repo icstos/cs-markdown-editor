@@ -5,6 +5,16 @@
 
 ## [未发布]
 
+### 2026-12-30 新增：段落间距（设置 → 外观 → 字体与排版）
+
+- **设置项**：`config/settings.py::DEFAULT_SETTINGS` 新增 `paragraph_spacing`（默认 `0.0`，范围 `0.0`–`2.0`，步长 `0.1`，单位「倍正文行高」）；口径唯一真相为纯函数模块 `utils/paragraph_spacing.py`（`PARAGRAPH_SPACING_SETTING_KEY` / `normalize_paragraph_spacing` / `paragraph_spacing_from_settings` / `block_gap_px` / `same_visual_block` / `block_padding_extra`）。老 `settings.json` 缺键回退默认，**默认 0.0 时排版与改前逐像素一致**。
+- **口径**：「行高」管段落**内部**的行距（含软换行后的各行）；「段间距」管**段落块之间**额外留出的垂直空白——每个段落块上、下各加 `段间距 × 正文字号 × 行高 / 2`，相邻两块合计正好空出「段间距 × 正文单行行高」。一个「段落块」= 一个行块（正文 / 标题 / 列表项 / 引用 / 代码块 / 公式 / 目录 / 属性卡 / 分隔线）；**连续引用行**与**整张提示卡**各算一个块（块内不加，否则引用条与卡片底色会被切断）；**空行**本身就是段落之间的空白，不再加；表格由 `TableView` 自管留白，不参与（两侧段落各贡献一半）。判定按**可见**行做（收起的对齐标签行 / 收起的提示卡正文行不参与）。
+- **为什么改口径（修复「段间距配置无效」）**：首版只缩放**空行**（`BLANK` 行）的行框高度；本编辑器按回车**不会**自动插入空行，正文里的段落大多是**相邻行**（实测用户文档 43 行里 28 处是相邻段落、只有 8 个空行），于是拖滑杆几乎看不到变化。现改为加在段落块之间：有无空行都生效。
+- **渲染与几何同一把尺子**：`views/editor/_render.py` 逐行用 `block_padding_extra(...)` 算出 `(上, 下)` 额外留白作为 `pad_extra` prop 下发 → `views/_block_frame.wrap_block(pad_extra=…)` 叠在块级内边距之上（`LineView` 全部分支：普通文本 / HR / 提示卡标题 / TOC / 公式 / 代码块 `render_code_block` / 属性卡 `render_frontmatter` 均透传）；`views/pixel_layout.py::LineLayoutCache(paragraph_spacing=…)` 的 `_build_line`、`views/editor/_scroll.py` 的 `_estimate_line_height`（含 `_HEIGHT_MEMO` 指纹）/ `_hit_test_xy`、`_selection_toolbar.py` / `_completion.py` 的锚点行高同走这一个函数。
+- **缓存失效**：新增 effect——`paragraph_spacing` 变化时作废 `layout_cache_ref` 与 `offset_prefix_ref`（实测行高里非空行仍有效，块尺寸变了会重新上报）。
+- **设置面板**：外观 tab「字体与排版」卡片新增「段间距」滑杆（`0.0`–`2.0 行`，档位由范围 / 步长派生 = 20 档，数值列显示「0.0 行」），卡片说明区分「行高」与「段间距」；手改越界的值显示为钳制后的值。
+- **测试**：`tests/test_paragraph_spacing.py`（34 条：纯函数口径 / 归一化钳制 / 缺键回退 / 两块间距公式 / 同块判定（连续引用、提示卡、引用≠提示卡）/ 每行额外留白成对出（块内只在外缘、空行与表格为 0、不占行的行不参与）/ 渲染块级 padding 叠加 / 布局缓存高度与命中落点 / 滚动估算 == 渲染口径 / 估算 memo 指纹失效 / `hit_test_xy` 命中额外留白 / 目录公式实测高度不双算（`_ISLAND_HEIGHT_MEMO` 键带段间距）/ 设置面板滑杆与回调键名 / 真实 App 端到端：默认不加、拖滑杆后**相邻段落**也立刻拉开且空行不变并落盘）；`test_scroll_extent` / `test_selection_toolbar` / `test_wiki_syntax` / `test_code_block_selection` / `test_lag_diagnostics` / `test_text_align_syntax` 的 ctx 桩补 `paragraph_spacing=0.0`。
+
 ### 2026-12-29 修复：提示卡内无序列表编辑时光标位置异常（前缀空白 / 坐标映射架构梳理）
 
 - **根因**：光标 X 与命中映射依赖 `_line_raw_offsets_x` / `build_raw_to_flat_map` 的「段拼接 == 行源码」假设；当 `parse_inline` 剥离内容空白或前缀空白被规范化时（如 `> -  项` 标记后多余空格、`>  正文` 引用后多余空格、行尾空白），段拼接比 `line.raw` 短，旧兜底会把整行 raw 按正文字体/字号重测（或恒等 flat 映射），与渲染层「隐藏引用前缀 + 圆点 + 内容」的 spans 宽度分家，光标与点击位置整体漂移。

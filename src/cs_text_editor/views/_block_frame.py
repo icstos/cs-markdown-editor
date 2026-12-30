@@ -86,6 +86,7 @@ def wrap_block(
     gutter: ui.Control | None = None,
     gutter_width: float = 0.0,
     callout_collapsed: bool = False,
+    pad_extra: tuple[float, float] = (0.0, 0.0),
 ) -> ui.Control:
     """包一层块级容器：缩进、引用边框、当前行高亮、跳转脉冲高亮、diff 背景着色。
 
@@ -115,6 +116,10 @@ def wrap_block(
         槽宽固定 `gutter_width` px，位于引用强调条之外的块最左缘。槽宽与
         `pixel_layout._block_padding` 的 left_pad 同源（`segment_helpers.align_gutter`），
         保证换行 / 命中 / 光标 X 与渲染一致。不传（None）时布局与原先逐字相同。
+    pad_extra：段间距额外留白 `(上, 下)`（px，来自
+        `utils.paragraph_spacing.block_padding_extra`）：叠在块级内边距之上。
+        与 `pixel_layout._block_padding` + 同一函数的口径成对使用，
+        否则渲染高度与命中 / 滚动估算会分家。默认 `(0.0, 0.0)` = 不加（与改前一致）。
     """
     if pad_v is None:
         # HR 行 padding 8+8（与 pixel_layout._block_padding HR 分支一致，保证光标 Y 对齐）
@@ -122,6 +127,7 @@ def wrap_block(
     c = _current_colors()
     pad_left = 0
     pad_top = pad_bottom = pad_v
+    pad_extra_top, pad_extra_bottom = pad_extra
 
     # diff 背景着色：作为最底层背景包裹（在 flash/current 之前）
     if diff_mark:
@@ -187,7 +193,11 @@ def wrap_block(
     kwargs: dict = {
         "key": line_key(line),
         "content": content,
-        "padding": ui.Padding.only(left=pad_left, top=pad_top, bottom=pad_bottom),
+        "padding": ui.Padding.only(
+            left=pad_left,
+            top=pad_top + pad_extra_top,
+            bottom=pad_bottom + pad_extra_bottom,
+        ),
         "margin": ui.Margin.all(0),
         "ink": False,
     }

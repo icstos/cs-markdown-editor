@@ -51,6 +51,7 @@ def test_hit_test_xy_does_not_build_full_layout_cache_or_offset_prefix():
     ctx.document.lines = lines
     ctx.body_font_size = 16
     ctx.line_height = 1.6
+    ctx.paragraph_spacing = 0.0
     ctx.content_width = 900.0
     ctx.viewport_h_ref.current = 600
     ctx.layout_cache_ref.current = None

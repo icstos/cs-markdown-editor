@@ -199,6 +199,7 @@ def _mock_props_ctx(
         content_padding_top=_PAD_TOP,
         body_font_size=_FS,
         line_height=_LH,
+        paragraph_spacing=0.0,
         outward_drag_ref=_FakeRef(dragging),
         shift_pressed_ref=_FakeRef(shift_held),
     )

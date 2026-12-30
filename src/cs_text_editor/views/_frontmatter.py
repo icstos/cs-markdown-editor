@@ -153,6 +153,7 @@ def render_frontmatter(
     diff_mark: str | None = None,
     presets: dict[str, list[str]] | None = None,
     collapsed_by_default: bool = True,
+    pad_extra: tuple[float, float] = (0.0, 0.0),
 ) -> ui.Control:
     """YAML 前置元数据渲染（Obsidian 风格可编辑属性表格）。
 
@@ -881,6 +882,7 @@ def render_frontmatter(
         is_flash=is_flash,
         on_size_change=on_line_size_change,
         diff_mark=diff_mark,
+        pad_extra=pad_extra,
     )
 
 

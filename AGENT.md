@@ -130,6 +130,15 @@
   （表格就是因此把 `DataTable.border/border_radius/bgcolor` 全部撤掉，交给外层卡片）。
   阴影只留给真的浮在内容之上的浮层（`Elevation.OVERLAY` / `Elevation.DIALOG`）。
   护栏：`tests/test_flat_design.py`（含源码级扫描：正文区出现 `shadow=` 即失败）。
+- 禁止在渲染 / 命中 / 滚动估算任一处另写一份「段间距」公式：段间距（`settings.paragraph_spacing`）
+  是**段落块之间**额外留出的垂直空白（默认 0.0 = 不加），口径唯一真相是
+  `utils/paragraph_spacing.py::block_padding_extra`（每个块上下各半；连续引用行与整张提示卡
+  各算一个块、块内不加；空行与表格行不加；判定按可见行做）。渲染侧由 `views/editor/_render.py`
+  逐行算好后作为 `pad_extra` prop 下发 → `_block_frame.wrap_block(pad_extra=…)` 叠在块级内边距上
+  （`LineView` 全部分支含代码块 / 属性卡 / 公式都要透传）；`LineLayoutCache(paragraph_spacing=…)`、
+  `_scroll` 的行高估算（含 `_HEIGHT_MEMO` 指纹）/ `_hit_test_xy`、`_selection_toolbar` /
+  `_completion` 的锚点行高必须同走这一个函数。**别再只缩放空行**——本编辑器回车不插空行，
+  正文段落大多是相邻行（首版就是这么「配置无效」的）。护栏：`tests/test_paragraph_spacing.py`。
 - 禁止让行高估算（`views/editor/_scroll.py::_estimate_line_height`）绕过 `_HEIGHT_MEMO`：
   行数一变就要重建行偏移前缀和，绕过 memo 就是 1600 行逐行文本测量（3~10ms，且随规模线性）。
 - 禁止让大纲（或任何侧栏导航面板）自己追踪「当前项」：当前章节只由**光标上报**这一条通路回答

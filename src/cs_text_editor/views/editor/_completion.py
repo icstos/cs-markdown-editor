@@ -29,6 +29,7 @@ from cs_text_editor.knowledge.completion import (
     build_inserted_text,
 )
 from cs_text_editor.styles import block_text_size
+from cs_text_editor.utils.paragraph_spacing import block_padding_extra
 from cs_text_editor.utils.segment_helpers import is_fence as _is_fence
 from cs_text_editor.views.completion_popup import (
     POPUP_FOOTER_H,
@@ -185,6 +186,14 @@ def completion_popup_props(ctx: EditorContext) -> CompletionPopupProps | None:
     x = vline.offsets_x[local]
 
     pad_top, _pad_bottom, left_pad = _block_padding(line)
+    # 段间距：光标行顶部多出的留白（与渲染 / 命中同一口径）
+    pad_top += block_padding_extra(
+        ctx.document.lines,
+        ctx.cursor_li,
+        ctx.paragraph_spacing,
+        ctx.body_font_size,
+        ctx.line_height,
+    )[0]
     text_h = base * ctx.line_height
     doc_top = ctx.estimate_line_offset(ctx.cursor_li) + pad_top + vline.vline_idx * text_h
     scroll = ctx.scroll_offset_ref.current or 0.0

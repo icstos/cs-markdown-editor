@@ -255,22 +255,25 @@ def test_watch_ignores_content_modification(tmp_path):
     _drive_watch(str(tmp_path), base, changes, stop, [modify_unreported])
 
 
-def test_watch_ignores_hidden_and_vendor_dirs(tmp_path):
-    """隐藏目录 / node_modules 内的变化不触发（与 scan_files 同一份忽略规则）。"""
+def test_watch_reports_dot_entries_but_ignores_vendor_dirs(tmp_path):
+    """`.` 开头的目录与普通目录同样纳入监测；node_modules 仍忽略（与 scan_files 同一规则）。"""
     (tmp_path / "node_modules").mkdir()
     (tmp_path / ".hidden").mkdir()
     base = types.SimpleNamespace(current=None)
     changes: list[int] = []
     stop = {"flag": False}
 
-    async def noise_unreported():
+    async def hidden_reported():
         await asyncio.sleep(0.3)
-        (tmp_path / "node_modules" / "x.js").write_text("1", encoding="utf-8")
         (tmp_path / ".hidden" / "y.md").write_text("1", encoding="utf-8")
-        await asyncio.sleep(0.5)
-        return changes == []
+        return await _wait_for(lambda: len(changes) == 1)
 
-    _drive_watch(str(tmp_path), base, changes, stop, [noise_unreported])
+    async def vendor_unreported():
+        (tmp_path / "node_modules" / "x.js").write_text("1", encoding="utf-8")
+        await asyncio.sleep(0.5)
+        return changes == [1]
+
+    _drive_watch(str(tmp_path), base, changes, stop, [hidden_reported, vendor_unreported])
 
 
 def test_watch_falls_back_to_poll_without_watchdog(tmp_path, monkeypatch):

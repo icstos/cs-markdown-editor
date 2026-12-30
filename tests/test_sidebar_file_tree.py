@@ -1,7 +1,7 @@
 """VSCode 风格资源管理器文件树测试。
 
 覆盖：
-- services.file_tree.scan_files：全类型收录 / 跳过隐藏与忽略目录 / 保留空目录 /
+- services.file_tree.scan_files：全类型收录 / 显示 . 开头项与跳过忽略目录 / 保留空目录 /
   深度上限 / 文件数上限 / 目录在前字母序 / 无效根返回空 / OSError 静默
 - services.file_tree.flatten_tree：expanded 集合控制递归 / force_expand 全展开 /
   expanded=None 全展开 / depth 正确 / dir_path 拼接
@@ -69,24 +69,34 @@ def test_scan_files_collects_all_types(tmp_path):
     assert "config.json" in names
 
 
-# ---- scan_files：跳过隐藏与忽略目录 ----
+# ---- scan_files：显示 . 开头项，仅跳过忽略目录 ----
 
 
-def test_scan_files_skips_hidden_and_ignored(tmp_path):
-    """跳过 . 开头目录与 .git / node_modules / __pycache__。"""
-    (tmp_path / ".hidden").mkdir()
-    (tmp_path / ".hidden" / "secret.md").write_text("")
+def test_scan_files_shows_dotfiles_and_skips_ignored_dirs(tmp_path):
+    """`.` 开头的文件 / 文件夹照常收录；仅跳过 .git / node_modules / __pycache__。"""
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "ci.yml").write_text("")
+    (tmp_path / ".env").write_text("")
+    (tmp_path / ".gitignore").write_text("")
     (tmp_path / "node_modules").mkdir()
     (tmp_path / "node_modules" / "lib.js").write_text("")
     (tmp_path / ".git").mkdir()
     (tmp_path / ".git" / "config").write_text("")
+    (tmp_path / "__pycache__").mkdir()
     (tmp_path / "visible.md").write_text("")
     tree = scan_files(str(tmp_path))
     names = _tree_names(tree)
     assert "visible.md" in names
-    assert ".hidden" not in names
-    assert "node_modules" not in names
+    assert ".env" in names
+    assert ".gitignore" in names
+    assert ".github" in names
+    # 隐藏目录的子项同样递归收录
+    dot_dir = next(n for n in tree if n[0] == "dir" and n[1] == ".github")
+    assert [child[1] for child in dot_dir[2]] == ["ci.yml"]
+    # 版本库元数据与依赖 / 缓存目录仍不进入文件树
     assert ".git" not in names
+    assert "node_modules" not in names
+    assert "__pycache__" not in names
 
 
 # ---- scan_files：保留空目录 ----

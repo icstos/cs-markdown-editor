@@ -34,13 +34,20 @@ FS_EVENT_DEBOUNCE = 0.3  # 文件事件合并窗口（秒）：编辑器自身�
 # 又能在事件真的丢失时于 1 分钟内自愈。
 FS_RECONCILE_INTERVAL = 60.0
 
-# 忽略目录名（scan_files 与事件监测共用同一份来源，避免两处漂移）
+# 忽略目录名（scan_files 与事件监测共用同一份来源，避免两处漂移）。
+# 只忽略版本库元数据与依赖/缓存目录：以 `.` 开头的普通隐藏项（.github / .vscode /
+# .env / .gitignore 等）必须照常显示在文件树里（VSCode 资源管理器同口径：默认
+# 只排除 .git，不按「点开头」一刀切隐藏）。
 IGNORED_DIR_NAMES = frozenset({"__pycache__", "node_modules", ".git"})
 
 
 def is_ignored_name(name: str) -> bool:
-    """隐藏项 / 常见大目录：既不进文件树，也不触发事件驱动重扫。"""
-    return name.startswith(".") or name in IGNORED_DIR_NAMES
+    """忽略的目录名：既不进文件树，也不触发事件驱动重扫。
+
+    不再按 `.` 前缀过滤——隐藏文件 / 文件夹与普通项一样可见可操作；
+    仅排除 ``IGNORED_DIR_NAMES`` 里的版本库元数据与依赖/缓存目录。
+    """
+    return name in IGNORED_DIR_NAMES
 
 
 FILE_ICON_MAP: dict[str, str] = {
@@ -141,7 +148,7 @@ def scan_files(
     元素格式：
       ("dir", name, children_list)
       ("file", name, abs_path)
-    目录在前、字母序排序；跳过隐藏目录与常见忽略目录。失败时返回 []。
+    目录在前、字母序排序；跳过 IGNORED_DIR_NAMES 中的忽略目录。失败时返回 []。
 
     与旧 _scan_markdown_files 的差异：
     - 收录所有类型文件（不再按 Markdown 扩展名过滤），让用户看到图片/代码等资源
@@ -308,7 +315,7 @@ async def watch_fs_changes(
             if not _event_touches_tree(event):
                 return
             src = getattr(event, "src_path", "") or ""
-            # 忽略隐藏项 / 常见大目录（与 scan_files 同一份规则）
+            # 忽略常见大目录 / 版本库元数据（与 scan_files 同一份规则）
             try:
                 rel = os.path.relpath(src, root_dir)
             except ValueError:

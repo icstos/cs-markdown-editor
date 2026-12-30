@@ -330,3 +330,147 @@ def test_no_code_still_targets_the_removed_advanced_tab():
     src = (SRC / "app" / "_settings_controller.py").read_text(encoding="utf-8")
     assert '"advanced"' not in src
     assert "settings_dialog" in (SRC / "app" / "_render.py").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# 5. 滑杆设置项的「恢复默认」按钮
+# ---------------------------------------------------------------------------
+
+def _slider_rows(tree: object) -> list[tuple[str, ft.Slider, ft.Container]]:
+    """面板里所有滑杆行：(标签, 滑杆, 恢复默认按钮)。
+
+    行 = 内含滑杆、且首个文本是规格标签的 Row（外层卡片 Row 的首文本是卡片标题，
+    自然被筛掉）；行内的恢复默认按钮 = 唯一带 tooltip 的 Container。
+    """
+    out: list[tuple[str, ft.Slider, ft.Container]] = []
+    for node in walk(tree):
+        if not isinstance(node, ft.Row):
+            continue
+        sliders = [x for x in walk(node) if isinstance(x, ft.Slider)]
+        if not sliders:
+            continue
+        texts = [t.value for t in walk(node) if isinstance(t, ft.Text)]
+        if not texts or texts[0] not in [spec.label for spec in sd._SLIDER_SPECS]:
+            continue  # 外层卡片 Row（拿不到规格标签）
+        buttons = [
+            x for x in walk(node)
+            if isinstance(x, ft.Container) and getattr(x, "tooltip", None)
+        ]
+        assert len(buttons) == 1, f"「{texts[0]}」行应恰好一个恢复默认按钮"
+        out.append((texts[0], sliders[0], buttons[0]))
+    return out
+
+
+def test_slider_specs_are_consistent_with_default_settings():
+    """规格表自洽：键唯一、都在 DEFAULT_SETTINGS 里、默认值落在范围与档位上。"""
+    keys = [spec.key for spec in sd._SLIDER_SPECS]
+    assert len(keys) == len(set(keys)), "规格表里有重复键"
+    assert set(sd._SLIDER_SPEC_BY_KEY) == set(keys)
+    for spec in sd._SLIDER_SPECS:
+        assert spec.key in DEFAULT_SETTINGS, f"{spec.key} 不在 DEFAULT_SETTINGS 里"
+        default = DEFAULT_SETTINGS[spec.key]
+        assert spec.minv <= default <= spec.maxv, f"{spec.key} 的默认值不在滑杆范围内"
+        step = (spec.maxv - spec.minv) / spec.divisions
+        steps = (default - spec.minv) / step
+        assert abs(steps - round(steps)) < 1e-6, f"{spec.key} 的默认值不落在滑杆档位上"
+        # 默认值规范化后应与 DEFAULT_SETTINGS 逐值相等（恢复默认写回的就是它）
+        assert spec.default == default, f"{spec.key}: {spec.default!r} != {default!r}"
+
+
+@pytest.mark.parametrize("tab", ["edit", "appearance", "behavior"])
+def test_every_slider_row_has_a_reset_button(tab):
+    """对话框里**每一个**滑杆行都带「恢复默认」按钮（新加滑杆忘了配规格会挂这里）。"""
+    with rendered(tab=tab) as (_harness, tree, _):
+        rows = _slider_rows(tree)
+        assert rows, f"tab={tab} 没有任何滑杆行"
+        for label, _slider, button in rows:
+            # 按钮定尺寸（不用 ft.IconButton：Material 固有高 40 会顶开行高）
+            assert (button.width, button.height) == (sd._RESET_W, sd._RESET_W)
+            assert any(spec.label == label for spec in sd._SLIDER_SPECS), (
+                f"「{label}」滑杆不在规格表里（拿不到默认值）"
+            )
+
+
+def test_reset_button_is_disabled_when_value_is_default():
+    """已是默认值：按钮置灰、不可点，tooltip 直接报出默认值。"""
+    with rendered(tab="appearance") as (_harness, tree, calls):
+        for label, _slider, button in _slider_rows(tree):
+            spec = next(s for s in sd._SLIDER_SPECS if s.label == label)
+            assert button.on_click is None, f"「{label}」已是默认值却可点"
+            assert button.ink is False
+            assert button.tooltip == f"默认 {spec.text(spec.default)}"
+        assert not calls, "只是渲染面板，不该写任何设置"
+
+
+def test_reset_button_restores_default_value():
+    """改过的项：按钮点亮，点一下就把默认值写回（整数项写 int）。"""
+    settings = _settings(content_max_width=900, line_height=1.9)
+    with rendered(tab="edit", settings=settings) as (_harness, tree, _calls):
+        row = next(r for r in _slider_rows(tree) if r[0] == "内容宽度")
+        button = row[2]
+        assert button.on_click is not None, "改过的项应可点恢复默认"
+        assert button.ink is True
+        assert button.tooltip == "恢复默认 1080 px"
+    with rendered(tab="appearance", settings=settings) as (harness2, tree2, calls2):
+        row = next(r for r in _slider_rows(tree2) if r[0] == "行高")
+        harness2.interact(invoke, row[2].on_click, types.SimpleNamespace(control=None))
+        assert calls2[-1] == ("line_height", 1.6), calls2
+        assert isinstance(calls2[-1][1], float)
+
+
+def test_reset_button_writes_every_default_back():
+    """端到端（面板层）：每个规格项都改到非默认 → 点恢复默认 → 写回 DEFAULT_SETTINGS。"""
+    modified = {
+        "content_max_width": 900,
+        "content_padding": 20,
+        "content_padding_top": 10,
+        "body_font_size": 18,
+        "line_height": 1.9,
+        "paragraph_spacing": 1.4,
+        "auto_save_interval": 20,
+        "backup_interval": 30,
+        "backup_retention_days": 60,
+        "recover_untitled_days": 14,
+    }
+    assert set(modified) == {spec.key for spec in sd._SLIDER_SPECS}, "规格有增减，测试的样例值要跟上"
+    settings = _settings(**modified)
+    for tab in ("edit", "appearance", "behavior"):
+        with rendered(tab=tab, settings=settings) as (harness, tree, calls):
+            for label, _slider, button in _slider_rows(tree):
+                spec = next(s for s in sd._SLIDER_SPECS if s.label == label)
+                assert button.on_click is not None, f"「{label}」改过却不可恢复默认"
+                harness.interact(
+                    invoke, button.on_click, types.SimpleNamespace(control=None)
+                )
+                assert calls[-1] == (spec.key, spec.default)
+                assert calls[-1][1] == DEFAULT_SETTINGS[spec.key]
+
+
+def test_slider_change_and_display_share_one_normalization():
+    """滑杆回调与右侧数值文案同一把尺子：int 项给 int，小数项按 decimals 取整。"""
+    with rendered(tab="appearance") as (harness, tree, calls):
+        row = next(r for r in _slider_rows(tree) if r[0] == "行高")
+        harness.interact(
+            invoke,
+            row[1].on_change,
+            types.SimpleNamespace(control=types.SimpleNamespace(value=1.6666)),
+        )
+        assert calls[-1] == ("line_height", 1.7)
+    with rendered(tab="edit") as (harness2, tree2, calls2):
+        row = next(r for r in _slider_rows(tree2) if r[0] == "内容宽度")
+        harness2.interact(
+            invoke,
+            row[1].on_change,
+            types.SimpleNamespace(control=types.SimpleNamespace(value=1000.0)),
+        )
+        assert calls2[-1] == ("content_max_width", 1000)
+        assert isinstance(calls2[-1][1], int)
+
+
+def test_out_of_range_setting_is_clamped_for_slider_and_text():
+    """手改成越界值：滑杆 / 数值文案都按规格钳制后显示，恢复默认仍可用。"""
+    settings = _settings(backup_retention_days=999)
+    with rendered(tab="behavior", settings=settings) as (_harness, tree, _):
+        row = next(r for r in _slider_rows(tree) if r[0] == "备份保留天数")
+        assert row[1].value == 90
+        assert "90 天" in _texts(tree)

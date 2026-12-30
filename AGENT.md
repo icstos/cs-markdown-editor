@@ -131,14 +131,21 @@
   阴影只留给真的浮在内容之上的浮层（`Elevation.OVERLAY` / `Elevation.DIALOG`）。
   护栏：`tests/test_flat_design.py`（含源码级扫描：正文区出现 `shadow=` 即失败）。
 - 禁止在渲染 / 命中 / 滚动估算任一处另写一份「段间距」公式：段间距（`settings.paragraph_spacing`）
-  是**段落块之间**额外留出的垂直空白（默认 0.0 = 不加），口径唯一真相是
-  `utils/paragraph_spacing.py::block_padding_extra`（每个块上下各半；连续引用行与整张提示卡
-  各算一个块、块内不加；空行与表格行不加；判定按可见行做）。渲染侧由 `views/editor/_render.py`
+  是**段落块之间**额外留出的垂直空白（默认 `0.0` = 不加），口径唯一真相是
+  `utils/paragraph_spacing.py::block_padding_extra`（每个块上下各半；连续引用行、整张提示卡、
+  同一个列表的连续列表项各算一个块，块内不加；空行与表格行不加；判定按可见行做）。渲染侧由 `views/editor/_render.py`
   逐行算好后作为 `pad_extra` prop 下发 → `_block_frame.wrap_block(pad_extra=…)` 叠在块级内边距上
   （`LineView` 全部分支含代码块 / 属性卡 / 公式都要透传）；`LineLayoutCache(paragraph_spacing=…)`、
   `_scroll` 的行高估算（含 `_HEIGHT_MEMO` 指纹）/ `_hit_test_xy`、`_selection_toolbar` /
   `_completion` 的锚点行高必须同走这一个函数。**别再只缩放空行**——本编辑器回车不插空行，
   正文段落大多是相邻行（首版就是这么「配置无效」的）。护栏：`tests/test_paragraph_spacing.py`。
+- 禁止在设置面板的滑杆行里另写一份默认值 / 范围 / 单位：全部滑杆设置项的唯一清单是
+  `views/settings_dialog.py::_SLIDER_SPECS`（`SliderSpec`：键名 / 标签 / 范围 / 档位 / 单位 /
+  小数位）。**默认值不在表里写**——一律取自 `config/settings.py::DEFAULT_SETTINGS[key]`，
+  「恢复默认」按钮写回的就是它；行内那个小按钮在值等于默认时置灰不可点（不隐藏：保证各行
+  右缘对齐、值一改即点亮）。新加滑杆必须往 `_SLIDER_SPECS` 里填一条（用 `_slider_setting(c,
+  settings, key, on_update)` 渲染），否则没有恢复默认入口。护栏：`tests/test_settings_dialog.py`
+  第 5 节（规格表自洽 + 每个滑杆行恰好一个按钮 + 点一下写回 `DEFAULT_SETTINGS`）。
 - 禁止让行高估算（`views/editor/_scroll.py::_estimate_line_height`）绕过 `_HEIGHT_MEMO`：
   行数一变就要重建行偏移前缀和，绕过 memo 就是 1600 行逐行文本测量（3~10ms，且随规模线性）。
 - 禁止让大纲（或任何侧栏导航面板）自己追踪「当前项」：当前章节只由**光标上报**这一条通路回答

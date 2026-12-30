@@ -25,6 +25,10 @@ from typing import Any
 from cs_text_editor._paths import settings_path
 from cs_text_editor.services.frontmatter import DEFAULT_PRESETS, normalize_presets
 from cs_text_editor.services.shortcuts import DEFAULT_SHORTCUTS
+from cs_text_editor.utils.paragraph_spacing import (
+    DEFAULT_PARAGRAPH_SPACING,
+    PARAGRAPH_SPACING_SETTING_KEY,
+)
 
 # PEP 695 类型别名：应用设置字典
 type Settings = dict[str, Any]
@@ -59,10 +63,11 @@ DEFAULT_SETTINGS: Settings = {
     "zoom": 100,  # 界面缩放百分比（Typora 式：Ctrl+Shift+= 放大 / Ctrl+Shift+- 缩小 / Ctrl+Shift+0 重置）
     "line_height": 1.6,
     # 段间距（以正文行高为 1 行的倍数）：段落与段落之间额外留出的垂直空白。
-    # 0.0 = 不留额外空白（默认，与未开放本设置前逐像素一致）；0.5 松一点，2.0 = 空出一整行。
-    # 只加在**段落块之间**（行内行距仍由 line_height 控制），空行不加。
-    # 口径唯一真相：utils/paragraph_spacing.py。
-    "paragraph_spacing": 0.0,
+    # 默认 0.0 = 不留额外空白（与未开放本设置前逐像素一致），2.0 = 空出整整一行。
+    # 只加在**段落块之间**（行内行距仍由 line_height 控制），
+    # 空行 / 同一列表的连续列表项 / 连续引用 / 同一张提示卡内不加。
+    # 默认值与口径的唯一真相：utils/paragraph_spacing.py。
+    PARAGRAPH_SPACING_SETTING_KEY: DEFAULT_PARAGRAPH_SPACING,
     # 字体不设项：正文/等宽字体由 cs-ui 统一提供（ui.core.fonts），应用只跟着走。
     "auto_save": True,
     "remember_focus_mode": False,

@@ -6,15 +6,16 @@
 覆盖五层（每层只断言「可复算的口径」，不靠"改前长什么样"）：
 
 1. **纯函数**（utils/paragraph_spacing.py）：设置键 / 默认值 / 归一化钳制 /
-   两块间距公式 / 「同一视觉块」判定（连续引用、同一张提示卡）/ 每行 (上, 下)
-   额外内边距（空行 / 表格不加；不占行的行不参与判定）。
+   两块间距公式 / 「同一视觉块」判定（连续引用、同一张提示卡、同一个列表的
+   连续列表项）/ 每行 (上, 下) 额外内边距（空行 / 表格不加；不占行的行不参与判定）。
 2. **渲染**（views/line_view.py + _block_frame）：额外留白落到块级 Container 的
-   padding 上（默认 0 时 padding 与改前逐位相同）。
+   padding 上（0 时 padding 与改前逐位相同）。
 3. **命中与滚动估算**（views/pixel_layout.py / editor/_scroll.py）：布局缓存高度、
    命中落点、行高估算与渲染同一把尺子；估算 memo 指纹含段间距。
-4. **设置面板**：外观 tab 的「段间距」滑杆（范围 / 档位 / 数值显示 / 回调键名）。
-5. **真实 App 端到端**：默认 0.0 逐像素不变；拖滑杆后**相邻段落**（无空行）也立刻
-   拉开，空行不变，且落盘到 settings.json。
+4. **设置面板**：外观 tab 的「段间距」滑杆（范围 / 档位 / 数值显示 / 回调键名 /
+   行内「恢复默认」按钮）。
+5. **真实 App 端到端**：默认 0.0 不额外留白；拖滑杆后**相邻段落**（无空行）
+   立刻拉开、空行不变、落盘到 settings.json；点「恢复默认」回到 0.0。
 """
 
 from __future__ import annotations
@@ -109,14 +110,20 @@ def _extras(md: str = MD, spacing: float = 1.0, **kw):
 # ---------------------------------------------------------------------------
 
 
-def test_setting_key_is_declared_once_with_zero_default():
-    """设置键名唯一真相；默认 0.0 = 不留额外空白（与未开放本设置前逐像素一致）。"""
+def test_setting_key_and_default_are_declared_once():
+    """设置键名与默认值的唯一真相：settings.py 与 paragraph_spacing.py 同值。
+
+    默认 0.0 = 不留额外空白（与未开放本设置之前逐像素一致）；
+    它必须落在滑杆档位上（否则「恢复默认」按钮回到的值滑杆显示不出来）。
+    """
     assert PARAGRAPH_SPACING_SETTING_KEY == "paragraph_spacing"
-    assert DEFAULT_SETTINGS[PARAGRAPH_SPACING_SETTING_KEY] == 0.0
     assert DEFAULT_PARAGRAPH_SPACING == 0.0
+    assert DEFAULT_SETTINGS[PARAGRAPH_SPACING_SETTING_KEY] == DEFAULT_PARAGRAPH_SPACING
     assert MIN_PARAGRAPH_SPACING <= DEFAULT_PARAGRAPH_SPACING <= MAX_PARAGRAPH_SPACING
     divisions = (MAX_PARAGRAPH_SPACING - MIN_PARAGRAPH_SPACING) / PARAGRAPH_SPACING_STEP
     assert divisions == int(divisions)
+    steps = (DEFAULT_PARAGRAPH_SPACING - MIN_PARAGRAPH_SPACING) / PARAGRAPH_SPACING_STEP
+    assert steps == int(steps), "默认值必须落在滑杆档位上"
 
 
 @pytest.mark.parametrize(
@@ -139,7 +146,7 @@ def test_normalize_clamps_rounds_and_falls_back(raw: object, expected: float) ->
 
 
 def test_from_settings_defaults_when_key_missing_or_broken():
-    """老 settings.json 缺键 / 非字典 → 默认 0.0（升级后排版不变）。"""
+    """老 settings.json 缺键 / 非字典 → 回退默认值。"""
     assert paragraph_spacing_from_settings({}) == DEFAULT_PARAGRAPH_SPACING
     assert paragraph_spacing_from_settings(None) == DEFAULT_PARAGRAPH_SPACING
     assert paragraph_spacing_from_settings({"paragraph_spacing": 0.8}) == 0.8
@@ -157,18 +164,34 @@ def test_block_gap_px_formula():
 
 
 def test_same_visual_block_rules():
-    """只有「连续引用」与「同一张提示卡」算同一块（块内不加段间距）。"""
+    """「连续引用」「同一张提示卡」「同一个列表的连续列表项」算同一块（块内不加段间距）。"""
     lines = _lines()
     quote_a, quote_b = lines[4], lines[5]
     card_header, card_body = lines[10], lines[11]
-    para, list_a = lines[0], lines[7]
+    para, list_a, list_b = lines[0], lines[7], lines[8]
     assert same_visual_block(quote_a, quote_b) is True
     assert same_visual_block(card_header, card_body) is True
     assert same_visual_block(card_body, lines[12]) is True
+    assert same_visual_block(list_a, list_b) is True  # 同一个列表：列表是一个块
     assert same_visual_block(para, para) is False  # 相邻两个段落各自成块
     assert same_visual_block(para, quote_a) is False
     assert same_visual_block(quote_b, list_a) is False
     assert same_visual_block(quote_a, card_header) is False  # 普通引用 ≠ 提示卡
+
+
+def test_same_visual_block_keeps_different_list_kinds_apart():
+    """无序列表紧跟有序列表 = 两个块（列表种类不同就分开）。"""
+    lines = _lines("- a\n- b\n\n1. x\n2. y\n")
+    unordered, ordered = lines[0], lines[3]
+    assert same_visual_block(unordered, lines[1]) is True
+    assert same_visual_block(ordered, lines[4]) is True
+    assert same_visual_block(unordered, ordered) is False
+
+
+def test_same_visual_block_mixes_list_into_paragraph_boundary():
+    """列表最后一项与紧随其后的正文段落是两个块（两侧各出半）。"""
+    lines = _lines("- a\n- b\n结尾\n")
+    assert same_visual_block(lines[1], lines[2]) is False
 
 
 def test_extras_pair_up_between_blocks():
@@ -184,9 +207,9 @@ def test_extras_pair_up_between_blocks():
     # 连续引用：整段引用只在首行上方、末行下方出
     assert ex[4] == (half, 0.0)
     assert ex[5] == (0.0, half)
-    # 列表项各自成块
-    assert ex[7] == (half, half)
-    assert ex[8] == (half, half)
+    # 列表：整张列表一个块，只在首项上方、末项下方出（项间不空段间距）
+    assert ex[7] == (half, 0.0)
+    assert ex[8] == (0.0, half)
     # 提示卡：卡内行不加，只在卡片首尾
     assert ex[10] == (half, 0.0)
     assert ex[11] == (0.0, 0.0)
@@ -197,8 +220,8 @@ def test_extras_pair_up_between_blocks():
     assert lines[10].callout_role == "header" and lines[11].callout_role == "body"
 
 
-def test_extras_are_zero_when_spacing_is_default():
-    """默认 0.0：整篇额外留白恒为 0（不改既有排版）。"""
+def test_extras_are_zero_when_spacing_is_zero():
+    """段间距 0.0：整篇额外留白恒为 0（与未开放本设置前逐像素一致）。"""
     assert all(pair == (0.0, 0.0) for pair in _extras(spacing=0.0))
 
 
@@ -474,6 +497,25 @@ def _slider_in_row(tree: object, label: str) -> ft.Slider:
     return next(x for x in walk(row) if isinstance(x, ft.Slider))
 
 
+def _reset_button(tree: object, label: str) -> object:
+    """滑杆行里的「恢复默认」按钮（按标签找到行，再取行内带 tooltip 的按钮）。"""
+    rows = [
+        n
+        for n in walk(tree)
+        if isinstance(n, ft.Row)
+        and label in [t.value for t in walk(n) if isinstance(t, ft.Text)]
+        and any(isinstance(x, ft.Slider) for x in walk(n))
+    ]
+    row = min(rows, key=lambda n: len(list(walk(n))))
+    buttons = [
+        n
+        for n in walk(row)
+        if isinstance(n, ft.Container) and getattr(n, "tooltip", None)
+    ]
+    assert len(buttons) == 1, f"「{label}」行应恰好一个恢复默认按钮，实际 {len(buttons)}"
+    return buttons[0]
+
+
 def _row_texts(tree: object, label: str) -> list[str]:
     rows = [
         n
@@ -521,14 +563,14 @@ def test_appearance_panel_exposes_paragraph_spacing_slider():
             MAX_PARAGRAPH_SPACING,
             20,
         )
-        assert slider.value == 0.0
-        assert "0.0 行" in _row_texts(tree, "段间距")
+        assert slider.value == DEFAULT_PARAGRAPH_SPACING
+        assert f"{DEFAULT_PARAGRAPH_SPACING} 行" in _row_texts(tree, "段间距")
         harness.interact(
             invoke,
             slider.on_change,
-            types.SimpleNamespace(control=types.SimpleNamespace(value=0.5)),
+            types.SimpleNamespace(control=types.SimpleNamespace(value=1.2)),
         )
-        assert ("paragraph_spacing", 0.5) in calls
+        assert ("paragraph_spacing", 1.2) in calls
     finally:
         harness.dispose()
 
@@ -572,7 +614,7 @@ APP_MD = "段落一\n段落二\n\n段落三\n"
 def test_app_default_settings_leave_layout_untouched(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """老 settings.json（缺 paragraph_spacing）→ 整篇不加额外留白（排版不变）。"""
+    """老 settings.json（缺 paragraph_spacing）→ 走默认 0.0：整篇不加额外留白。"""
     path = tmp_path / "settings.json"
     path.write_text(
         json.dumps({"sample_shown": False, "sidebar_open": False}), encoding="utf-8"
@@ -602,7 +644,8 @@ def test_app_setting_change_adds_gap_between_adjacent_paragraphs(
     harness = RenderHarness()
     try:
         harness.render(App)
-        assert all(extra == (0.0, 0.0) for _kind, extra in _line_view_props(harness.tree))
+        props = _line_view_props(harness.tree)
+        assert all(extra == (0.0, 0.0) for _kind, extra in props), "默认 0.0 不该留白"
 
         handler = harness.page.on_keyboard_event
         assert handler is not None
@@ -625,23 +668,29 @@ def test_app_setting_change_adds_gap_between_adjacent_paragraphs(
         harness.interact(
             invoke,
             slider.on_change,
-            types.SimpleNamespace(control=types.SimpleNamespace(value=0.5)),
-        )
-
-        # 0.5 行 × 16 × 1.6 = 12.8 → 每侧 6.4
-        props = _line_view_props(harness.tree)
-        assert {extra for kind, extra in props if kind == "PARAGRAPH"} == {(6.4, 6.4)}
-        assert {extra for kind, extra in props if kind == "BLANK"} == {(0.0, 0.0)}
-        saved = json.loads(path.read_text(encoding="utf-8"))
-        assert saved["paragraph_spacing"] == 0.5
-
-        # 再调大：1.0 行 → 每侧 12.8
-        harness.interact(
-            invoke,
-            _slider_in_row(harness.tree, "段间距").on_change,
             types.SimpleNamespace(control=types.SimpleNamespace(value=1.0)),
         )
+
+        # 1.0 行 × 16 × 1.6 = 25.6 → 每侧 12.8
         props = _line_view_props(harness.tree)
         assert {extra for kind, extra in props if kind == "PARAGRAPH"} == {(12.8, 12.8)}
+        assert {extra for kind, extra in props if kind == "BLANK"} == {(0.0, 0.0)}
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        assert saved["paragraph_spacing"] == 1.0
+
+        # 点「恢复默认」按钮 → 回到默认 0.0（不再留白）并落盘
+        harness.interact(
+            invoke,
+            _reset_button(harness.tree, "段间距").on_click,
+            types.SimpleNamespace(control=None),
+        )
+        props = _line_view_props(harness.tree)
+        assert all(extra == (0.0, 0.0) for _kind, extra in props)
+        assert json.loads(path.read_text(encoding="utf-8"))["paragraph_spacing"] == (
+            DEFAULT_PARAGRAPH_SPACING
+        )
+        # 面板跟着状态走：滑杆回落到默认档，按钮回到置灰不可点
+        assert _slider_in_row(harness.tree, "段间距").value == DEFAULT_PARAGRAPH_SPACING
+        assert _reset_button(harness.tree, "段间距").on_click is None
     finally:
         harness.dispose()

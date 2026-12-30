@@ -17,16 +17,25 @@
 4. **快捷键「已修改」标记**：以 `services/shortcuts.ACTION_REGISTRY` 的
    `default` 为基准逐项比对，偏离默认的项打角标，并在分类标题上汇总条数；
    顶部提供「只看已修改」开关（组件内 `use_state`，不引入 App 级状态）。
+5. **滑杆「恢复默认」**：所有滑杆设置项集中在 `_SLIDER_SPECS`（`SliderSpec`：
+   键名 / 标签 / 范围 / 档位 / 单位 / 小数位），**默认值不另写**——取自
+   `config.settings.DEFAULT_SETTINGS[key]`。行尾那个 24×24 图标按钮在当前值
+   等于默认值时置灰不可点、改过后点亮，点一下写回默认值（与拖滑杆同一个
+   `on_update` 出口）；悬停提示直接报出默认值。
 
 数据来源：`services.shortcuts.ShortcutManager`（动作注册表 / 冲突检测）、
-`config/app_meta`（关于页的版本与外链）。
+`config/app_meta`（关于页的版本与外链）、`config.settings.DEFAULT_SETTINGS`
+（滑杆默认值 + 「恢复默认」目标）。
 """
 
+import math
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import ui
 
 from cs_text_editor.config import app_meta
+from cs_text_editor.config.settings import DEFAULT_SETTINGS
 from cs_text_editor.parser.options import EXTENSION_SETTING_KEYS
 from cs_text_editor.services.frontmatter import PRESET_FIELDS, normalize_presets
 from cs_text_editor.services.shortcuts import ShortcutManager, normalize
@@ -44,7 +53,6 @@ from cs_text_editor.utils.paragraph_spacing import (
     MIN_PARAGRAPH_SPACING,
     PARAGRAPH_SPACING_SETTING_KEY,
     PARAGRAPH_SPACING_STEP,
-    paragraph_spacing_from_settings,
 )
 from cs_text_editor.views.frontmatter_settings import PresetEditor
 
@@ -308,29 +316,188 @@ def _switch_row(c, label: str, value: bool, on_change, *, desc: str = "") -> ui.
     )
 
 
-def _slider_row(
-    c, label: str, value, on_change, *,
-    minv: float, maxv: float, divisions: int, suffix: str = "",
+def _as_number(value: object) -> float | None:
+    """任意输入 → 有限浮点数；非数值 / 布尔 / NaN / 无穷返回 None（绝不抛）。
+
+    settings.json 可被手改成任意内容（"1.6"、null、true…），读取端一律宽容。
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+@dataclass(frozen=True, slots=True)
+class SliderSpec:
+    """一个滑杆设置项的声明式描述：键名 / 标签 / 范围 / 档位 / 单位 / 小数位。
+
+    **默认值不写在这里**：一律取自 `config.settings.DEFAULT_SETTINGS[key]`
+    （唯一真相）——改默认值只需改 settings.py 一处，本表与「恢复默认」按钮
+    自动跟上，不会出现第二份默认值漂移。
+
+    decimals：0 = 整数设置项；>0 = 保留该位小数的浮点项。
+    """
+
+    key: str
+    label: str
+    minv: float
+    maxv: float
+    divisions: int
+    suffix: str = ""
+    decimals: int = 0
+
+    @property
+    def default(self) -> int | float:
+        """该项的默认值（与滑杆同口径规范化后，可直接写回 settings）。"""
+        return self.normalize(DEFAULT_SETTINGS.get(self.key))
+
+    def normalize(self, value: object) -> int | float:
+        """任意输入 → 合法设置值：钳到 [minv, maxv]、按 decimals 取整；非法值回退默认。"""
+        number = _as_number(value)
+        if number is None:
+            number = _as_number(DEFAULT_SETTINGS.get(self.key))
+        if number is None:
+            number = self.minv
+        return self._cast(min(max(number, self.minv), self.maxv))
+
+    def text(self, value: object) -> str:
+        """滑杆右侧的数值文案（按 decimals 定点格式化，不出现 1.6000000000000001）。"""
+        number = self.normalize(value)
+        shown = f"{float(number):.{self.decimals}f}" if self.decimals else f"{int(number)}"
+        return f"{shown}{self.suffix}"
+
+    def _cast(self, number: float) -> int | float:
+        """规范化后的 Python 值：整数项 → int（写回 settings 不出现 1080.0）。"""
+        return round(number, self.decimals) if self.decimals else round(number)
+
+
+# 全部滑杆设置项的唯一清单（顺序即面板里的分组顺序）：
+# 编辑（页面布局）→ 外观（字体与排版）→ 行为（自动保存 / 备份与恢复）。
+# 范围 / 档位 / 单位只在这里写一份；默认值取自 DEFAULT_SETTINGS。
+_SLIDER_SPECS: tuple[SliderSpec, ...] = (
+    # 编辑 → 页面布局
+    SliderSpec("content_max_width", "内容宽度", 680, 1200, 13, " px"),
+    SliderSpec("content_padding", "左右边距", 12, 64, 13, " px"),
+    SliderSpec("content_padding_top", "顶部边距", 8, 48, 10, " px"),
+    # 外观 → 字体与排版
+    SliderSpec("body_font_size", "正文大小", 14, 20, 6, " px"),
+    SliderSpec("line_height", "行高", 1.2, 2.0, 8, "", 1),
+    SliderSpec(
+        PARAGRAPH_SPACING_SETTING_KEY,
+        "段间距",
+        MIN_PARAGRAPH_SPACING,
+        MAX_PARAGRAPH_SPACING,
+        _PARAGRAPH_SPACING_DIVISIONS,
+        " 行",
+        1,
+    ),
+    # 行为 → 自动保存 / 备份与恢复
+    SliderSpec("auto_save_interval", "保存间隔", 1, 30, 29, " 分钟"),
+    SliderSpec("backup_interval", "备份间隔", 5, 60, 55, " 分钟"),
+    SliderSpec("backup_retention_days", "备份保留天数", 7, 90, 83, " 天"),
+    SliderSpec("recover_untitled_days", "草稿保留天数", 1, 30, 29, " 天"),
+)
+_SLIDER_SPEC_BY_KEY: dict[str, SliderSpec] = {spec.key: spec for spec in _SLIDER_SPECS}
+
+# 「恢复默认」按钮的定尺寸方宽（与 _LABEL_W / _VALUE_W 同一套对齐口径：
+# 24 = 点击热区够大，又不把行高顶开——不用 ft.IconButton，它的固有高是 40）
+_RESET_W = 24
+
+
+def _slider_reset_button(
+    c: Colors, *, enabled: bool, tooltip: str, on_click: Callable[[], None]
 ) -> ui.Control:
-    """滑杆行：标签 / 滑杆 / 右对齐数值（数值列定宽，各行右边缘对齐）。"""
+    """滑杆行的「恢复默认」小按钮（定尺寸 Container，与 `_icon_button` 同一惯例）。
+
+    enabled=False（已是默认值）：置灰、不可点、无悬停反馈——但**不隐藏**：
+    位置恒定，各行右缘对齐；值一改按钮立即点亮，不产生布局跳动。
+    """
+    return ui.Container(
+        width=_RESET_W,
+        height=_RESET_W,
+        border_radius=Radius.MD,
+        alignment=ui.Alignment.CENTER,
+        ink=enabled,
+        tooltip=tooltip,
+        on_click=(lambda e: on_click()) if enabled else None,
+        content=ui.Icon(
+            ui.Icons.RESTART_ALT,
+            size=14,
+            color=c.muted if enabled else ui.Colors.with_opacity(0.25, c.muted),
+        ),
+    )
+
+
+def _slider_row(
+    c: Colors,
+    spec: SliderSpec,
+    value: int | float,
+    on_change: Callable[[float], None],
+    on_reset: Callable[[], None],
+) -> ui.Control:
+    """滑杆行：标签 / 滑杆 / 右对齐数值 / 恢复默认。
+
+    数值列与按钮列定宽，各行左右边缘对齐（标签列 _LABEL_W、数值列 _VALUE_W）。
+    「恢复默认」只在当前值与默认值不同时点亮；悬停提示直接写出默认值
+    （“恢复默认 1080 px”），不用打开 settings.json 就知道会回到哪里。
+    """
+    is_default = value == spec.default
+    default_text = spec.text(spec.default)
     return ui.Row(
         controls=[
-            ui.Text(label, width=_LABEL_W, size=13, color=c.text),
+            ui.Text(spec.label, width=_LABEL_W, size=13, color=c.text),
             ui.ft.Slider(
-                min=minv, max=maxv, divisions=divisions,
+                min=spec.minv, max=spec.maxv, divisions=spec.divisions,
                 value=value, expand=True,
                 on_change=lambda e: on_change(e.control.value),
             ),
-            ui.Text(
-                f"{value}{suffix}",
-                width=_VALUE_W,
-                size=12,
-                color=c.muted,
-                text_align=ui.TextAlign.RIGHT,
+            ui.Row(
+                spacing=Spacing.SM,
+                vertical_alignment=ui.CrossAxisAlignment.CENTER,
+                controls=[
+                    ui.Text(
+                        spec.text(value),
+                        width=_VALUE_W,
+                        size=12,
+                        color=c.muted,
+                        text_align=ui.TextAlign.RIGHT,
+                    ),
+                    _slider_reset_button(
+                        c,
+                        enabled=not is_default,
+                        tooltip=(
+                            f"默认 {default_text}" if is_default
+                            else f"恢复默认 {default_text}"
+                        ),
+                        on_click=on_reset,
+                    ),
+                ],
             ),
         ],
         spacing=Spacing.LG,
         vertical_alignment=ui.CrossAxisAlignment.CENTER,
+    )
+
+
+def _slider_setting(
+    c: Colors, settings: dict, key: str, on_update: Callable[[str, object], None]
+) -> ui.Control:
+    """渲染一行滑杆设置（声明式：键名 → 规格查表）。
+
+    改值与「恢复默认」都只走 on_update(key, value) 这一个出口：
+    - 拖动滑杆：on_update(key, 规范化后的值)
+    - 点恢复默认：on_update(key, spec.default)（即 DEFAULT_SETTINGS 里的值）
+    """
+    spec = _SLIDER_SPEC_BY_KEY[key]
+    return _slider_row(
+        c,
+        spec,
+        spec.normalize(settings.get(key)),
+        lambda v: on_update(key, spec.normalize(v)),
+        lambda: on_update(key, spec.default),
     )
 
 
@@ -611,15 +778,9 @@ def _edit_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui.Contr
                 title="页面布局",
                 desc="控制正文书写区域的宽度与留白。",
                 controls=[
-                    _slider_row(c, "内容宽度", settings["content_max_width"],
-                                lambda v: on_update("content_max_width", int(v)),
-                                minv=680, maxv=1200, divisions=13, suffix=" px"),
-                    _slider_row(c, "左右边距", settings["content_padding"],
-                                lambda v: on_update("content_padding", int(v)),
-                                minv=12, maxv=64, divisions=13, suffix=" px"),
-                    _slider_row(c, "顶部边距", settings["content_padding_top"],
-                                lambda v: on_update("content_padding_top", int(v)),
-                                minv=8, maxv=48, divisions=10, suffix=" px"),
+                    _slider_setting(c, settings, "content_max_width", on_update),
+                    _slider_setting(c, settings, "content_padding", on_update),
+                    _slider_setting(c, settings, "content_padding_top", on_update),
                 ],
             ),
             _card(
@@ -680,20 +841,9 @@ def _appearance_panel(settings: dict, theme_mode: ui.ThemeMode, on_update) -> ui
                     "段间距控制段落与段落之间额外留出的空白（以正文行高为 1 行，0 = 不留）。"
                 ),
                 controls=[
-                    _slider_row(c, "正文大小", settings["body_font_size"],
-                                lambda v: on_update("body_font_size", int(v)),
-                                minv=14, maxv=20, divisions=6, suffix=" px"),
-                    _slider_row(c, "行高", settings["line_height"],
-                                lambda v: on_update("line_height", round(float(v), 1)),
-                                minv=1.2, maxv=2.0, divisions=8),
-                    _slider_row(c, "段间距", paragraph_spacing_from_settings(settings),
-                                lambda v: on_update(
-                                    PARAGRAPH_SPACING_SETTING_KEY, round(float(v), 1)
-                                ),
-                                minv=MIN_PARAGRAPH_SPACING,
-                                maxv=MAX_PARAGRAPH_SPACING,
-                                divisions=_PARAGRAPH_SPACING_DIVISIONS,
-                                suffix=" 行"),
+                    _slider_setting(c, settings, "body_font_size", on_update),
+                    _slider_setting(c, settings, "line_height", on_update),
+                    _slider_setting(c, settings, PARAGRAPH_SPACING_SETTING_KEY, on_update),
                 ],
             ),
             _card(
@@ -771,11 +921,7 @@ def _behavior_panel(
                         c, "启用自动保存", settings["auto_save"],
                         lambda e: on_update("auto_save", e.control.value),
                     ),
-                    _slider_row(
-                        c, "保存间隔", settings.get("auto_save_interval", 5),
-                        lambda v: on_update("auto_save_interval", int(v)),
-                        minv=1, maxv=30, divisions=29, suffix=" 分钟",
-                    ),
+                    _slider_setting(c, settings, "auto_save_interval", on_update),
                     _switch_row(
                         c, "窗口失焦时立即保存", settings.get("auto_save_on_blur", True),
                         lambda e: on_update("auto_save_on_blur", e.control.value),
@@ -794,21 +940,9 @@ def _behavior_panel(
                         c, "启用自动备份", settings.get("backup_enabled", True),
                         lambda e: on_update("backup_enabled", e.control.value),
                     ),
-                    _slider_row(
-                        c, "备份间隔", settings.get("backup_interval", 10),
-                        lambda v: on_update("backup_interval", int(v)),
-                        minv=5, maxv=60, divisions=55, suffix=" 分钟",
-                    ),
-                    _slider_row(
-                        c, "备份保留天数", settings.get("backup_retention_days", 30),
-                        lambda v: on_update("backup_retention_days", int(v)),
-                        minv=7, maxv=90, divisions=83, suffix=" 天",
-                    ),
-                    _slider_row(
-                        c, "草稿保留天数", settings.get("recover_untitled_days", 7),
-                        lambda v: on_update("recover_untitled_days", int(v)),
-                        minv=1, maxv=30, divisions=29, suffix=" 天",
-                    ),
+                    _slider_setting(c, settings, "backup_interval", on_update),
+                    _slider_setting(c, settings, "backup_retention_days", on_update),
+                    _slider_setting(c, settings, "recover_untitled_days", on_update),
                     _switch_row(
                         c, "检测外部修改", settings.get("detect_external_changes", True),
                         lambda e: on_update("detect_external_changes", e.control.value),

@@ -5,6 +5,14 @@
 
 ## [未发布]
 
+### 2026-12-30 新增：滑杆设置项行内「恢复默认」按钮（列表算一个块）
+
+- **恢复默认按钮**：`views/settings_dialog.py` 每个滑杆行尾加一个 22×22 定尺寸图标按钮（`RESTART_ALT`，不用 `ft.IconButton`——Material 固有高 40 会顶开行高）。当前值等于默认值时置灰不可点（悬停提示「默认 1080 px」），改过之后点亮（「恢复默认 1080 px」）；不隐藏是因为要保证各行右缘对齐、值一改按钮即亮而不产生布局跳动。点一下走 `on_update(key, DEFAULT_SETTINGS[key])`（与拖滑杆同一个出口）。
+- **声明式规格表**：新增 `SliderSpec`（键名 / 标签 / 范围 / 档位 / 单位 / 小数位）与 `_SLIDER_SPECS` 唯一清单，10 个滑杆设置项（内容宽度 / 左右边距 / 顶部边距 / 正文大小 / 行高 / 段间距 / 保存间隔 / 备份间隔 / 备份保留天数 / 草稿保留天数）集中一处；**默认值不写在表里**，一律取自 `config/settings.py::DEFAULT_SETTINGS[key]`，由 `_slider_setting(c, settings, key, on_update)` 一处渲染（改值、显示文案、钳制、恢复默认共用同一个 `normalize`）。
+- **默认值单一来源**：`config/settings.py` 的 `paragraph_spacing` 改为直接引用 `utils/paragraph_spacing.py::DEFAULT_PARAGRAPH_SPACING`（一份默认值，不再两处各写一个数）；**默认 `0.0`**（不留额外空白，与未开放本设置之前逐像素一致），想要段落间留白由用户在滑杆里自己调。
+- **列表算一个块**：`same_visual_block` 补一条——同一个列表的连续列表项（同类列表块）算一个视觉块，项间不空段间距（列表是一个块，项间只按行距排，调大段间距也不会把列表拉松）。列表与前后段落之间照常空。
+- **测试**：`tests/test_settings_dialog.py` 新增第 5 节（规格表与 `DEFAULT_SETTINGS` 自洽——键唯一 / 默认值在范围与档位上 / 规范化后逐值相等；每个 tab 的每个滑杆行恰好一个恢复默认按钮；默认时置灰不可点、改过后点亮并写回默认值且类型正确；10 项逐一点恢复默认写回 `DEFAULT_SETTINGS`；滑杆回调与文案同一套规范化；越界值钳制显示）；`tests/test_paragraph_spacing.py` 补「列表算一个块 / 无序与有序各自成块 / 列表与段落是块界」并更新 e2e（默认 0.0 不留白 → 拖滑杆拉开 → 真实 App 点恢复默认按钮回到 0.0 并落盘）。
+
 ### 2026-12-30 新增：段落间距（设置 → 外观 → 字体与排版）
 
 - **设置项**：`config/settings.py::DEFAULT_SETTINGS` 新增 `paragraph_spacing`（默认 `0.0`，范围 `0.0`–`2.0`，步长 `0.1`，单位「倍正文行高」）；口径唯一真相为纯函数模块 `utils/paragraph_spacing.py`（`PARAGRAPH_SPACING_SETTING_KEY` / `normalize_paragraph_spacing` / `paragraph_spacing_from_settings` / `block_gap_px` / `same_visual_block` / `block_padding_extra`）。老 `settings.json` 缺键回退默认，**默认 0.0 时排版与改前逐像素一致**。

@@ -6,11 +6,12 @@
 - 「段间距」（settings.paragraph_spacing）管**段落块之间**额外留出的空白：
   每个段落块的上、下各加一半（`段间距 × 正文字号 × 行高 / 2`），相邻两块之间
   合计正好空出「段间距 × 正文单行行高」的距离。
-  0.0 = 不留额外空白（默认，与未开放本设置之前逐像素一致）。
-- 一个「段落块」= 一个行块（正文 / 标题 / 列表项 / 引用 / 代码块 / 公式 / 目录 /
-  属性卡 / 分隔线）。**连续引用行**与**整张提示卡**各算一个块（块内不加，否则
-  引用条与卡片底色会被切断）；**空行**本身就是段落之间的空白，不再加；表格由
-  TableView 自管留白，不参与（它两侧的段落各贡献一半）。
+  默认 0.0 = 不留额外空白（与未开放本设置之前逐像素一致）；需要段落间留白时
+  在「设置 → 外观 → 字体与排版 → 段间距」里调大。
+- 一个「段落块」= 一个行块（正文 / 标题 / 引用 / 代码块 / 公式 / 目录 /
+  属性卡 / 分隔线）。**连续引用行**、**整张提示卡**、**同一个列表的连续列表项**
+  各算一个块（块内不加，否则引用条 / 卡片底色 / 列表会被切断）；**空行**本身就是
+  段落之间的空白，不再加；表格由 TableView 自管留白，不参与（它两侧的段落各贡献一半）。
 - 基准是「正文单行行高」（正文字号 × 行高）：段间距与字号 / 行高 / 界面缩放联动。
 - 判定按**可见**行做：收起的对齐容器标签行、收起的提示卡正文行不参与（它们不占行，
   否则「同一块」会被不可见的行误判成跨块）。
@@ -34,6 +35,9 @@ from typing import Any
 from cs_text_editor.models.document import BlockType, Line
 
 PARAGRAPH_SPACING_SETTING_KEY: str = "paragraph_spacing"
+# 默认 0.0 = 不留额外空白（与未开放本设置之前逐像素一致）：默认排版不做改动，
+# 想要段落间留白由用户在设置里自己调（滑杆 0.0–2.0 行，0.1 一档）。
+# 列表 / 连续引用 / 提示卡内恒不空（同一个视觉块），调大也不会把列表拉松。
 DEFAULT_PARAGRAPH_SPACING: float = 0.0
 MIN_PARAGRAPH_SPACING: float = 0.0
 MAX_PARAGRAPH_SPACING: float = 2.0
@@ -42,6 +46,9 @@ PARAGRAPH_SPACING_STEP: float = 0.1
 # 整张表格由 TableView 一个控件承载（自管留白、不上报尺寸），不参与段间距的逐行加白：
 # 它两侧的段落各贡献一半，表格自身的上下留白由 `_TB_H` / 组高公式负责。
 _NO_EXTRA_BLOCK_TYPES = frozenset({BlockType.BLANK, BlockType.TABLE})
+
+# 列表块类型：同一个列表的连续列表项算一个视觉块（项与项之间不空段间距）。
+_LIST_BLOCK_TYPES = frozenset({BlockType.LIST_UO, BlockType.LIST_O})
 
 
 def normalize_paragraph_spacing(value: object) -> float:
@@ -60,7 +67,7 @@ def normalize_paragraph_spacing(value: object) -> float:
 
 
 def paragraph_spacing_from_settings(settings: dict[str, Any] | None) -> float:
-    """从设置字典读段间距（缺键 / 非字典 / 非法值回退默认 0.0）。"""
+    """从设置字典读段间距（缺键 / 非字典 / 非法值回退默认值）。"""
     if not isinstance(settings, dict):
         return DEFAULT_PARAGRAPH_SPACING
     return normalize_paragraph_spacing(settings.get(PARAGRAPH_SPACING_SETTING_KEY))
@@ -76,8 +83,9 @@ def block_gap_px(paragraph_spacing: float, body_font_size: float, line_height: f
 def same_visual_block(prev_line: Line, line: Line) -> bool:
     """两行是否属于同一个视觉块（块内不加段间距）。
 
-    只有两种「多行一块」的情形：连续引用行（共用左侧强调条与底色）、
-    同一张提示卡的连续行（共用卡片底色，卡片在头尾才有圆角）。
+    三种「多行一块」的情形：连续引用行（共用左侧强调条与底色）、
+    同一张提示卡的连续行（共用卡片底色，卡片在头尾才有圆角）、
+    同一个列表的连续列表项（列表是一个块，项间按行距排、不空段间距）。
     """
     prev_card = bool(getattr(prev_line, "callout_role", ""))
     cur_card = bool(getattr(line, "callout_role", ""))
@@ -85,7 +93,13 @@ def same_visual_block(prev_line: Line, line: Line) -> bool:
         return False  # 提示卡与普通引用不是同一块
     if cur_card:
         return True  # 提示卡内：连续行同属一张卡
-    return prev_line.block_type == BlockType.QUOTE and line.block_type == BlockType.QUOTE
+    if prev_line.block_type == BlockType.QUOTE and line.block_type == BlockType.QUOTE:
+        return True
+    # 同一个列表：同类列表项连续（无序 / 有序分别成块；嵌套项也是同类）
+    return (
+        prev_line.block_type in _LIST_BLOCK_TYPES
+        and line.block_type == prev_line.block_type
+    )
 
 
 def _visible_neighbor(

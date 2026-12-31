@@ -138,8 +138,8 @@ def uses_simple_edit(is_plain_doc: bool, line_count: int) -> bool:
     """纯文本大文件编辑态走单层可见编辑框（性能关键分支）。
 
     叠层每次击键都要逐行重建高亮（约 0.8ms/行），超过阈值后让 Flutter 自己
-    排版可见文字，击键成本与行数无关；代价是编辑期间没有语法高亮与行号，
-    退出编辑立即恢复。
+    排版可见文字，击键成本与行数无关；代价是编辑期间没有语法高亮（行号槽由
+    cs-ui 内核独立保留，退出编辑立即恢复高亮）。
     """
     return bool(is_plain_doc) and line_count > _PLAIN_SIMPLE_EDIT_LINES
 

@@ -5,6 +5,12 @@
 
 ## [未发布]
 
+### 2026-12-31 修复：非 Markdown 大文件（如 .log）点击进入编辑态后行号消失
+
+- **根因**：纯文本超过 `_PLAIN_SIMPLE_EDIT_LINES`（80 行）后走单层可见编辑框（`CodeEditor(simple_edit=True)`）以保证击键性能；该分支此前只渲染原生 `TextField`，不绘制高亮正文层，行号槽也一并丢失，点击文档进入编辑态后左侧只剩一段留白。
+- **修复（cs-ui 通用能力）**：`ui/input/code.py::CodeEditor` 的单层编辑态独立保留行号槽——按逻辑行渲染静态行号列（每行底板高度 = 该行视觉行数 × 行盒高），当前行高亮带按实际视觉行定位；编辑框 `strut_style` 强制固定行高，避免 CJK 回退字形行高差导致行号逐行漂移。`ui/input/_code_text.py` 新增 `line_visual_row_count`（与点击定位同源的折行判据）与 `edit_strut(force_strut_height=…)`。静态行号列与折行行数均按签名/行文本缓存：单次击键仅重测改动行，行号控件树在布局不变时整体复用，大文件击键成本仍与行数无关；语法高亮仍按原策略在退出编辑后恢复。
+- **测试**：`tests/test_plain_text_docs.py` 新增 `test_large_plain_doc_edit_keeps_line_numbers`（120 行 .log 浏览态与编辑态行号 1..N 完整且不重复）；cs-ui `scripts/_code_logic.py` 67 项（新增折行行数与强制行高用例）与本仓库纯文本 / 代码块定向测试通过。
+
 ### 2026-12-30 新增：滑杆设置项行内「恢复默认」按钮（列表算一个块）
 
 - **恢复默认按钮**：`views/settings_dialog.py` 每个滑杆行尾加一个 22×22 定尺寸图标按钮（`RESTART_ALT`，不用 `ft.IconButton`——Material 固有高 40 会顶开行高）。当前值等于默认值时置灰不可点（悬停提示「默认 1080 px」），改过之后点亮（「恢复默认 1080 px」）；不隐藏是因为要保证各行右缘对齐、值一改按钮即亮而不产生布局跳动。点一下走 `on_update(key, DEFAULT_SETTINGS[key])`（与拖滑杆同一个出口）。

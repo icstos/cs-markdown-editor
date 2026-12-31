@@ -638,6 +638,44 @@ def test_plain_doc_line_count_from_body():
     assert doc.lines[0].segments[0].text.count("\n") + 1 == 1500
 
 
+def test_large_plain_doc_edit_keeps_line_numbers():
+    """大文件单层编辑态仍显示行号（不能再以丢行号换击键性能）。"""
+    from cs_text_editor.views.editor import MarkdownEditor
+
+    line_total = blk._PLAIN_SIMPLE_EDIT_LINES + 40
+    body = "\n".join(f"2026-12-31 INFO line {i}" for i in range(1, line_total + 1))
+    doc = parser.parse_plain_text(body, "")
+    harness = RenderHarness()
+    try:
+        harness.render(
+            MarkdownEditor,
+            document=doc,
+            settings={"word_wrap": True},
+            show_toolbar=False,
+        )
+
+        def _numbers() -> list[str]:
+            return [
+                n.value
+                for n in harness.find(lambda node: isinstance(node, ft.Text))
+                if isinstance(n.value, str) and n.value.isdigit()
+            ]
+
+        assert _numbers() == [str(i) for i in range(1, line_total + 1)]
+        entry = next(
+            n
+            for n in harness.find(lambda node: getattr(node, "on_tap", None) is not None)
+            if _block_frame.is_line_key(
+                getattr(getattr(n, "content", None), "key", None)
+            )
+        )
+        harness.interact(entry.on_tap, None)
+        assert harness.find(lambda node: isinstance(node, ft.TextField)), "未进入编辑态"
+        assert _numbers() == [str(i) for i in range(1, line_total + 1)]
+    finally:
+        harness.dispose()
+
+
 # ============================ 9. 侧边栏点击分流 ============================
 
 
